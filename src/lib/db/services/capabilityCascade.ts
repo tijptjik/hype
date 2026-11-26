@@ -28,7 +28,7 @@ export function buildOrganisationCapabilityCascade(
 ): [BatchItem<'sqlite'>, BatchItem<'sqlite'>] {
   const allowed = new Set(getCapabilityKeysFromDefinitions(definitions))
   // Normalize supported keys while clamping each live value to the new definitions.
-  const projectCapabilities = sql`json_object(${sql.join(
+  const flags = sql`json_object(${sql.join(
     CAPABILITY_KEYS.map(key => {
       const enabled = allowed.has(key)
         ? sql`json_type(${project.capabilities}, ${`$.${key}`}) = 'true'`
@@ -37,6 +37,13 @@ export function buildOrganisationCapabilityCascade(
     }),
     sql`, `,
   )})`
+  // Preserve the project-owned field binding only while assessment stays available.
+  const projectCapabilities = allowed.has('assessFieldSessions')
+    ? sql`CASE WHEN json_type(${project.capabilities}, '$.assessFieldSessions')='true'
+        AND json_type(${project.capabilities}, '$.assessmentPropertyId')='text'
+        THEN json_set(${flags}, '$.assessmentPropertyId', json_extract(${project.capabilities}, '$.assessmentPropertyId'))
+        ELSE ${flags} END`
+    : flags
   const projects = db
     .update(project)
     .set({ capabilities: projectCapabilities })

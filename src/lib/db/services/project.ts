@@ -951,6 +951,7 @@ export const mergeOrganisationCapabilities = async (
     merged[key] = false
   }
 
+  if (!merged.assessFieldSessions) delete merged.assessmentPropertyId
   return merged
 }
 

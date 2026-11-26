@@ -73,7 +73,7 @@ export const project = sqliteTable('project', {
   // Null inherits the user's marker preference; layers may override it.
   markerStyleCode: text('markerStyleCode').$type<MarkerStyleCode>(),
   // Project-level capability availability map.
-  // Keys set to true are available for assignment in projectRole.capabilities.
+  // True capability flags are assignable. assessmentPropertyId binds assessment to a project-owned boolean field.
   capabilities: text('capabilities', {
     mode: 'json',
   })

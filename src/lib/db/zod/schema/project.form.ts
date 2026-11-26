@@ -47,6 +47,8 @@ export const ProjectCapabilitiesSchema: z.ZodType<ProjectCapabilities> = z.objec
   manageBakeries: FormBoolean.default(false),
   manageVolunteers: FormBoolean.default(false),
   manageDropOffs: FormBoolean.default(false),
+  assessFieldSessions: FormBoolean.default(false),
+  assessmentPropertyId: z.string().min(1).max(100).optional(),
   viewAnalytics: FormBoolean.default(false),
 })
 
@@ -55,6 +57,7 @@ export const ProjectRoleCapabilitiesSchema: z.ZodType<ProjectRoleCapabilities> =
     manageBakeries: FormBoolean.optional(),
     manageVolunteers: FormBoolean.optional(),
     manageDropOffs: FormBoolean.optional(),
+    assessFieldSessions: FormBoolean.optional(),
     viewAnalytics: FormBoolean.optional(),
   })
 

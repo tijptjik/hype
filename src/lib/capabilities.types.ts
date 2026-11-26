@@ -8,6 +8,7 @@ export type CapabilityKey =
   | 'manageVolunteers'
   | 'manageDropOffs'
   | 'viewAnalytics'
+  | 'assessFieldSessions'
 
 export type CapabilityDefinition = {
   i18n?: CapabilityI18nRoot

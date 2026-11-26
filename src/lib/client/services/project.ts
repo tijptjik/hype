@@ -499,10 +499,12 @@ export function normalizeProjectCapabilitiesForSubmit(params: {
     params.submittedCapabilities ?? params.fallbackCapabilities,
   )
   for (const capabilityKey of Object.keys(normalized)) {
+    if (capabilityKey === 'assessmentPropertyId') continue
     if (!availableCapabilitySet.has(capabilityKey as CapabilityKey)) {
       normalized[capabilityKey as CapabilityKey] = false
     }
   }
+  if (!normalized.assessFieldSessions) delete normalized.assessmentPropertyId
   return normalized
 }
 
