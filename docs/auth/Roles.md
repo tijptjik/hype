@@ -326,3 +326,16 @@ Shared physical map drafts, connection edits, publication and rollback currently
 `superAdmin`. All commands enforce this server-side; Feature or Organisation editing
 rights do not implicitly grant authority over a shared physical map. Public readers see
 only releases with a publication receipt and public, unscoped occupancy presentation.
+
+## Field session assessment
+
+A project member can be a **Field session assessor** through the **Assess field
+sessions** capability. The project enables the capability and binds it to a
+project-owned boolean Toggle field in the Capabilities tab. The member receives access
+through their individual capability assignment. Project managers can also use the
+assessment view for their configured projects.
+
+The assessment view lists active sessions and their assessable records. Keep writes
+true, Reject writes false, and Clear restores the unassessed value. The decision belongs
+to the recorded Feature and saves an attributed revision. Assessment grants no session
+configuration, capture, archive or publication rights.

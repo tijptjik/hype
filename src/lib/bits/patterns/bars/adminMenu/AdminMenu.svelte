@@ -217,6 +217,40 @@ const adminMenuItems = $derived.by((): AdminMenuItem[] => {
     onClick: () => navigateOnAdmin(adminCtx, FirstClassResource.location),
   })
 
+  const managesFieldSessions =
+    actor.superAdmin ||
+    actor.roles?.some(
+      role =>
+        (role.type === 'project' && ['maintainer', 'owner'].includes(role.role)) ||
+        (role.type === 'organisation' && role.role === 'owner') ||
+        (role.type === 'hub' && role.role === 'admin'),
+    )
+  if (managesFieldSessions) {
+    items.push({
+      href: `${ADMIN_PATH}/field-recorder`,
+      label: 'Field Sessions',
+      compactLabel: 'Field\nSessions',
+      icon: FieldResearchIcon,
+    })
+  }
+
+  if (
+    managesFieldSessions ||
+    actor.roles?.some(
+      role =>
+        role.type === 'project' &&
+        role.role !== 'user' &&
+        role.capabilities?.assessFieldSessions === true,
+    )
+  ) {
+    items.push({
+      href: `${ADMIN_PATH}/field-assessments`,
+      label: 'Field assessments',
+      compactLabel: 'Assessments',
+      icon: FieldResearchIcon,
+    })
+  }
+
   if (canViewAnalytics(adminCtx.view.user)) {
     items.push({
       href: `${ADMIN_PATH}/analytics`,
@@ -249,23 +283,6 @@ const adminMenuItems = $derived.by((): AdminMenuItem[] => {
   }
   if (adminCtx.view.isSuperAdmin())
     items.push({ href: `${ADMIN_PATH}/docs`, label: 'Docs', icon: BookOpenIcon })
-
-  if (
-    adminCtx.view.isSuperAdmin() ||
-    adminCtx.view.user?.roles?.some(
-      role =>
-        (role.type === 'project' && ['maintainer', 'owner'].includes(role.role)) ||
-        (role.type === 'organisation' && role.role === 'owner') ||
-        (role.type === 'hub' && role.role === 'admin'),
-    )
-  ) {
-    items.push({
-      href: `${ADMIN_PATH}/field-recorder`,
-      label: 'Field Sessions',
-      compactLabel: 'Field\nSessions',
-      icon: FieldResearchIcon,
-    })
-  }
 
   items.push({
     href: `${ADMIN_PATH}/catalogue`,
