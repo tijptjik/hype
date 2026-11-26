@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { expect, it } from 'vitest'
 import {
+  listAssessmentProjects,
   listAssessmentSessions,
   listAssessmentRecords,
   assessRecord,
@@ -14,6 +15,8 @@ it('restricts assessment to the configured project field and records all three d
   try {
     sqlite.exec(`ALTER TABLE organisation ADD COLUMN capabilities TEXT DEFAULT '{"assessFieldSessions":{}}';
       ALTER TABLE project ADD COLUMN capabilities TEXT DEFAULT '{"assessFieldSessions":true,"assessmentPropertyId":"shortlist"}';
+      ALTER TABLE project ADD COLUMN imageId TEXT;
+      CREATE TABLE resourceLogoImageHead(imageId TEXT PRIMARY KEY,imageRevisionId TEXT);
       ALTER TABLE project ADD COLUMN modifiedAt TEXT DEFAULT 'setup';
       ALTER TABLE project ADD COLUMN code TEXT DEFAULT 'signs';
       CREATE TABLE projectRole(projectId TEXT,userId TEXT,role TEXT,capabilities TEXT);
@@ -32,9 +35,40 @@ it('restricts assessment to the configured project field and records all three d
     const { content: baseline } = await f.initialize(false)
     const ctx = { db, user: { id: 'assessor' }, userRoles: [] }
     const page = () => listAssessmentRecords(ctx, 'session')
-    expect(await listAssessmentSessions(ctx)).toEqual([])
+    expect((await listAssessmentSessions(ctx)).sessions).toEqual([])
     sqlite.exec(`UPDATE projectRole SET capabilities='{"assessFieldSessions":true}'`)
-    expect((await listAssessmentSessions(ctx)).map(row => row.id)).toEqual(['session'])
+    expect((await listAssessmentSessions(ctx)).sessions.map(row => row.id)).toEqual([
+      'session',
+    ])
+    expect(await listAssessmentProjects(ctx)).toEqual([
+      { id: 'project', name: 'signs' },
+    ])
+    expect(
+      (await listAssessmentSessions(ctx, { projectId: 'other-project' })).sessions,
+    ).toEqual([])
+    expect(
+      (await listAssessmentSessions(ctx, { search: 'SIGNS' })).sessions[0],
+    ).toMatchObject({
+      id: 'session',
+      projectId: 'project',
+      projectImage: null,
+    })
+    // Exercise both pages in an isolated fixture, then restore its single-session setup.
+    sqlite.exec(`INSERT INTO fieldResearchSession
+      WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<20)
+      SELECT printf('extra-%02d',x),'Another session','project','org',0 FROM n`)
+    const firstPage = await listAssessmentSessions(ctx)
+    expect(firstPage.sessions).toHaveLength(20)
+    expect(firstPage.hasMore).toBe(true)
+    const lastPage = await listAssessmentSessions(ctx, { page: 1 })
+    expect(lastPage.sessions.map(row => row.id)).toEqual(['session'])
+    expect(lastPage.hasMore).toBe(false)
+    expect(
+      (await listAssessmentSessions(ctx, { search: 'Test session' })).sessions.map(
+        row => row.id,
+      ),
+    ).toEqual(['session'])
+    sqlite.exec("DELETE FROM fieldResearchSession WHERE id LIKE 'extra-%'")
     await expect(requireResearchSessionAccess(ctx, 'session')).rejects.toMatchObject({
       status: 403,
     })
@@ -79,7 +113,9 @@ it('restricts assessment to the configured project field and records all three d
       "UPDATE project SET modifiedAt='rebound',capabilities=json_remove(capabilities,'$.assessmentPropertyId') WHERE id='project'",
     )
     expect((await page()).records[0].canAssess).toBe(false)
-    expect((await listAssessmentSessions(ctx)).map(row => row.id)).toEqual(['session'])
+    expect((await listAssessmentSessions(ctx)).sessions.map(row => row.id)).toEqual([
+      'session',
+    ])
     await expect(assessRecord(ctx, input)).rejects.toMatchObject({ status: 404 })
     sqlite.exec(`UPDATE projectRole SET capabilities='{}'`)
     await expect(page()).rejects.toMatchObject({ status: 404 })

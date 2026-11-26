@@ -1,6 +1,9 @@
 <script lang="ts">
 // SVELTE
 import { page } from '$app/state'
+// BITS COMPONENTS
+import Avatar from '#lib/bits/core/avatar/Avatar.svelte'
+import { getRowRootClass } from '#lib/bits/custom/rows/row.styles.js'
 // ICONS
 import ThumbsUp from 'virtual:icons/lucide/thumbs-up'
 import ThumbsDown from 'virtual:icons/lucide/thumbs-down'
@@ -10,11 +13,13 @@ import { getAdminCtx } from '#lib/context/admin.svelte.js'
 import { getHeaderCtrl } from '#lib/context/header.svelte.js'
 // API
 import {
+  getAssessmentProjects,
   getAssessmentRecords,
   getAssessmentSessions,
   setAssessmentDecision,
 } from '#lib/api/fieldAssessment.remote.js'
 // DOMAIN
+import { getImageSrc } from '#lib/client/services/image.js'
 import { recorderPhotoThumbnailTransform } from '#lib/fieldResearch/recorderPhotos.js'
 
 const admin = getAdminCtx()
@@ -22,7 +27,44 @@ const header = getHeaderCtrl()
 const path = '/admin/field-assessments'
 const sessionId = $derived(page.url.searchParams.get('session'))
 const cursor = $derived(Number(page.url.searchParams.get('before')))
-const sessions = $derived(!sessionId ? getAssessmentSessions({}) : null)
+const search = $derived((page.url.searchParams.get('q') ?? '').trim().slice(0, 200))
+const projectId = $derived(page.url.searchParams.get('project') ?? '')
+const pageNumber = $derived(Number(page.url.searchParams.get('page')))
+const indexPage = $derived(
+  Number.isSafeInteger(pageNumber) && pageNumber > 0 && pageNumber <= 1_000_000
+    ? pageNumber
+    : 0,
+)
+const projects = $derived(!sessionId ? getAssessmentProjects({}) : null)
+const sessions = $derived(
+  !sessionId
+    ? getAssessmentSessions({
+        search: search || undefined,
+        projectId: projectId || undefined,
+        page: indexPage,
+      })
+    : null,
+)
+const control = 'bg-panel border-border w-full min-w-0 rounded-md border px-3 py-2'
+const rowClass = getRowRootClass({
+  className: 'min-h-16 grid-cols-[auto_minmax(0,1fr)] gap-3 px-3 py-2',
+})
+
+/** Keep the current list filters while opening records or changing pages.
+ * @param index Zero-based session list page.
+ * @param session Optional session to open.
+ * @param before Optional record cursor.
+ * @returns A shareable URL for the selected view.
+ */
+function viewUrl(index: number, session?: string, before?: number): string {
+  const params = new URLSearchParams()
+  if (search) params.set('q', search)
+  if (projectId) params.set('project', projectId)
+  if (index) params.set('page', String(index))
+  if (session) params.set('session', session)
+  if (before) params.set('before', String(before))
+  return params.size ? `${path}?${params}` : path
+}
 const records = $derived(
   sessionId
     ? getAssessmentRecords({
@@ -88,9 +130,49 @@ async function decide(
     <p role="alert">{failure}</p>
   {/if}
   {#if sessionId}
-    <a class="text-primary underline" href={path}>All assessment sessions</a>
+    <a class="text-primary underline" href={viewUrl(indexPage)}
+      >All assessment sessions</a
+    >
   {/if}
-  {#if sessions?.error || records?.error}
+  {#if !sessionId}
+    <form
+      method="GET"
+      action={path}
+      aria-label="Filter assessment sessions"
+      class="grid items-end gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto]"
+    >
+      <label class="grid gap-1 text-sm font-medium">
+        Search sessions
+        <input
+          class={control}
+          type="search"
+          name="q"
+          maxlength="200"
+          value={search}
+          placeholder="Session or project name"
+        >
+      </label>
+      <label class="grid gap-1 text-sm font-medium">
+        Project
+        <select class={control} name="project" value={projectId}>
+          <option value="">All projects</option>
+          {#each projects?.current ?? [] as project (project.id)}
+            <option value={project.id}>{project.name}</option>
+          {/each}
+        </select>
+      </label>
+      <button
+        class="bg-primary text-primary-content rounded-md px-4 py-2 text-sm font-medium"
+        type="submit"
+      >
+        Apply filters
+      </button>
+    </form>
+    {#if search || projectId}
+      <a class="text-primary w-fit text-sm underline" href={path}>Clear filters</a>
+    {/if}
+  {/if}
+  {#if sessions?.error || records?.error || projects?.error}
     <p role="alert">
       Assessment unavailable. Check your project access and reopen the session.
     </p>
@@ -167,26 +249,62 @@ async function decide(
     {#if result.next}
       <a
         class="text-primary underline"
-        href={path +
-          '?session=' +
-          encodeURIComponent(sessionId ?? '') +
-          '&before=' +
-          result.next}
+        href={viewUrl(indexPage, sessionId ?? undefined, result.next)}
         >Next records</a
       >
     {/if}
   {:else if sessions?.current}
-    {#each sessions.current as session (session.id)}
-      <a
-        class="border-border hover:bg-base-200 grid gap-1 rounded-lg border p-4"
-        href={`${path}?session=${encodeURIComponent(session.id)}`}
+    <ul class="grid gap-2">
+      {#each sessions.current.sessions as session (session.id)}
+        <li>
+          <a class={rowClass} href={viewUrl(indexPage, session.id)}>
+            <span aria-hidden="true" class="flex">
+              <Avatar
+                src={getImageSrc(session.projectImage, {
+                  transformation: 'c_fill,h_128,w_128',
+                })}
+                fallbackSeed={session.projectId}
+                name={session.projectName}
+                shape="square"
+                class="rounded-md"
+              />
+            </span>
+            <span class="min-w-0 break-words">
+              <strong class="block">{session.name}</strong>
+              <span class="text-muted-foreground block text-sm"
+                >{session.projectName}</span
+              >
+            </span>
+          </a>
+        </li>
+      {:else}
+        <li>
+          {search || projectId
+            ? 'No sessions match these filters.'
+            : indexPage
+              ? 'No sessions on this page.'
+              : 'No field sessions are available for assessment.'}
+        </li>
+      {/each}
+    </ul>
+    {#if indexPage || sessions.current.hasMore}
+      <nav
+        class="flex items-center gap-4 text-sm"
+        aria-label="Assessment session pages"
       >
-        <strong>{session.name}</strong
-        ><span class="text-sm">{session.projectName}</span>
-      </a>
-    {:else}
-      <p>No field sessions are available for assessment.</p>
-    {/each}
+        {#if indexPage}
+          <a class="text-primary underline" href={viewUrl(indexPage - 1)}
+            >Previous sessions</a
+          >
+        {/if}
+        <span>Page {indexPage + 1}</span>
+        {#if sessions.current.hasMore}
+          <a class="text-primary underline" href={viewUrl(indexPage + 1)}
+            >Next sessions</a
+          >
+        {/if}
+      </nav>
+    {/if}
   {:else}
     <div
       role="status"

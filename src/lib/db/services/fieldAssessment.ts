@@ -53,15 +53,61 @@ function recordScope(ctx: Context): SQL {
 const label = sql`COALESCE((SELECT label FROM propertyI18n WHERE propertyId=field.id
   ORDER BY locale='en' DESC,locale LIMIT 1),field.key)`
 
-/** @param ctx Authenticated request. @returns Sessions available for assessment, including empty sessions. */
-export function listAssessmentSessions(ctx: Context) {
-  return ctx.db.all<{
+const projectName = sql`COALESCE((SELECT name FROM projectI18n WHERE projectId=p.id
+  ORDER BY locale='en' DESC,locale LIMIT 1),p.code)`
+
+/** List only projects with sessions the actor can open.
+ * @param ctx Authenticated request.
+ * @returns Project identities and labels for the assessment filter.
+ */
+export function listAssessmentProjects(ctx: Context) {
+  return ctx.db.all<{ id: string; name: string }>(
+    sql`SELECT DISTINCT p.id,${projectName} name ${sessionScope(ctx)} ORDER BY name COLLATE NOCASE,p.id`,
+  )
+}
+
+/** Browse assessment sessions, including empty sessions.
+ * @param ctx Authenticated request.
+ * @param options Project, case-insensitive search and zero-based page.
+ * @returns Up to twenty sessions and whether another page is available.
+ */
+export async function listAssessmentSessions(
+  ctx: Context,
+  options: { projectId?: string; search?: string; page?: number } = {},
+) {
+  const size = 20
+  const search = options.search?.trim()
+  const rows = await ctx.db.all<{
     id: string
     name: string
+    projectId: string
     projectName: string
-  }>(sql`SELECT s.id,s.name,
-    COALESCE((SELECT name FROM projectI18n WHERE projectId=p.id ORDER BY locale='en' DESC,locale LIMIT 1),p.code) projectName
-    ${sessionScope(ctx)} ORDER BY projectName,s.name,s.id`)
+    projectImage: string | null
+  }>(sql`SELECT s.id,s.name,p.id projectId,${projectName} projectName,
+    (SELECT json_object('imageRevisionId',h.imageRevisionId,'publicId',i.publicId,
+      'version',i.version,'cdn',i.cdn,'env',i.env)
+      FROM image i LEFT JOIN resourceLogoImageHead h ON h.imageId=i.id
+      WHERE i.id=p.imageId AND i.isArchived=0) projectImage
+    ${sessionScope(ctx)} WHERE 1
+    ${options.projectId ? sql`AND p.id=${options.projectId}` : sql``}
+    ${search ? sql`AND (instr(lower(s.name),lower(${search})) OR instr(lower(${projectName}),lower(${search})))` : sql``}
+    ORDER BY projectName COLLATE NOCASE,p.id,s.name COLLATE NOCASE,s.id
+    LIMIT ${size + 1} OFFSET ${(options.page ?? 0) * size}`)
+  return {
+    sessions: rows.slice(0, size).map(({ projectImage, ...session }) => ({
+      ...session,
+      projectImage: projectImage
+        ? (JSON.parse(projectImage) as {
+            imageRevisionId: string | null
+            publicId: string
+            version: number | null
+            cdn: string
+            env: string
+          })
+        : null,
+    })),
+    hasMore: rows.length > size,
+  }
 }
 
 /** @param ctx Authenticated request. @param sessionId Requested session. @param before Exclusive record cursor.

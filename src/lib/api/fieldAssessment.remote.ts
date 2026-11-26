@@ -5,15 +5,26 @@ import { guardedCommand, guardedQuery } from './server/guarded.js'
 // SERVICES
 import {
   assessRecord,
+  listAssessmentProjects,
   listAssessmentRecords,
   listAssessmentSessions,
 } from '#lib/db/services/fieldAssessment.js'
 
 const id = z.string().min(1).max(128)
 
-/** @param input Empty query. @returns Sessions in the actor's assessment scope. */
-export const getAssessmentSessions = guardedQuery(z.object({}), (_, ctx) =>
-  listAssessmentSessions(ctx),
+/** @param input Empty query. @returns Accessible projects with assessment sessions. */
+export const getAssessmentProjects = guardedQuery(z.object({}), (_, ctx) =>
+  listAssessmentProjects(ctx),
+)
+
+/** @param input Search terms, selected project and page. @returns A scoped session page. */
+export const getAssessmentSessions = guardedQuery(
+  z.object({
+    projectId: id.optional(),
+    search: z.string().max(200).optional(),
+    page: z.number().int().min(0).max(1_000_000).optional(),
+  }),
+  (input, ctx) => listAssessmentSessions(ctx, input),
 )
 
 /** @param input Session and optional exclusive cursor. @returns A page of assessable captures. */
