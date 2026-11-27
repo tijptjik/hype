@@ -259,6 +259,11 @@ export const saveLocationInterior = guardedCommand(
     if (footprint) {
       bundle.data.source = 'Reviewed Lands Department building footprint draft'
       for (const feature of bundle.data.level_polygon.features) {
+        const floor = input.extraction.floors.find(
+          row => row.id === feature.properties.level_id,
+        )
+        if (floor)
+          feature.properties.north_clockwise_degrees = floor.alignment?.rotation ?? 0
         feature.properties.source_footprint_id =
           source.receipt.source?.feature?.properties.csuid
         feature.properties.source_metres_per_pixel =

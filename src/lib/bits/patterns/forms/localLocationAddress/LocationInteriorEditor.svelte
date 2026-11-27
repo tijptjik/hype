@@ -28,6 +28,7 @@ import { StationState } from '#lib/indoor/station.svelte.js'
 import StationIndexes from '#lib/bits/patterns/station/StationIndexes.svelte'
 import StationScene from '#lib/bits/patterns/station/StationScene.svelte'
 import InteriorPlanComparison from './InteriorPlanComparison.svelte'
+import LocationPlanCalibration from './LocationPlanCalibration.svelte'
 import InteriorFootprintPicker from './InteriorFootprintPicker.svelte'
 import { Button } from '#lib/bits/core/index.js'
 // ICONS
@@ -44,6 +45,7 @@ let creatingPart = $state(false)
 let pages = $state<string[]>([])
 let cleanedPages = $state<string[]>([])
 let showingMap = $state(false)
+let calibrating = $state(false)
 let floorIndex = $state(0)
 let unitIndex = $state(-1)
 let drawing = $state(false)
@@ -347,6 +349,27 @@ async function save(): Promise<void> {
 </script>
 
 <div class="bg-panel text-foreground flex min-h-0 flex-1 flex-col">
+  {#if current?.canEdit && current.map?.publishedHash}
+    <div class="border-b p-4">
+      <button
+        type="button"
+        class="rounded border px-3 py-2 text-sm"
+        aria-expanded={calibrating}
+        onclick={() => (calibrating = !calibrating)}
+      >
+        Calibrate plan and model
+      </button>
+    </div>
+    {#if calibrating}
+      {#key current.map.publishedHash}
+        <LocationPlanCalibration
+          {locationId}
+          mapId={current.map.id}
+          hash={current.map.publishedHash}
+        />
+      {/key}
+    {/if}
+  {/if}
   {#if message}
     <p role="alert" class="text-error px-5 py-3 text-sm">{message}</p>
     {#if failedJob}

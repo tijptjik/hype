@@ -87,6 +87,8 @@ export const floorplanExtractionSchema = z
           holes: z.array(ring).max(100).optional(),
           locationId: z.string().min(1).max(200).optional(),
           sourceFloorId: z.string().max(100).optional(),
+          // Clockwise from the top of the original page, before floor registration.
+          northDegrees: z.number().finite().min(-360).max(360).optional(),
           outlineOnly: z.literal(true).optional(),
           alignment: z
             .object({
@@ -250,6 +252,9 @@ export function floorplanBundle(input: unknown): MapBundle {
         level_short_name_en: floor.label,
         level_ordinal: index,
         source_page: floor.page,
+        ...(floor.northDegrees === undefined
+          ? {}
+          : { north_clockwise_degrees: floor.northDegrees + alignment.rotation }),
         source_floor_id: floor.sourceFloorId ?? floor.id,
         review_required: true,
       },

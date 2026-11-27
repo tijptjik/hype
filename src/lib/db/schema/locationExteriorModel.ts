@@ -3,6 +3,7 @@ import { sql } from 'drizzle-orm'
 import { check, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 // SCHEMA
 import { location } from './location'
+import { premisesMap } from './premisesMap'
 // TYPES
 import type { FloorLine } from '#lib/locations/exterior/floorAlignment.js'
 
@@ -40,5 +41,37 @@ export const locationExteriorAlignment = sqliteTable(
     }),
     check('locationExteriorAlignment_positive_revision', sql`${table.revision}>0`),
     check('locationExteriorAlignment_valid_json', sql`json_valid(${table.alignment})`),
+  ],
+)
+
+/** Append-only plan calibration, fenced to the exact published plan and exterior asset. */
+export const locationPlanCalibration = sqliteTable(
+  'locationPlanCalibration',
+  {
+    locationId: text('locationId')
+      .notNull()
+      .references(() => location.id, { onDelete: 'restrict' }),
+    mapId: text('mapId')
+      .notNull()
+      .references(() => premisesMap.id, { onDelete: 'restrict' }),
+    hash: text('hash').notNull(),
+    assetId: text('assetId').notNull(),
+    revision: integer('revision').notNull(),
+    calibration: text('calibration', { mode: 'json' })
+      .$type<import('#lib/indoor/planCalibration.js').PlanCalibration>()
+      .notNull(),
+    actorId: text('actorId').notNull(),
+    savedAt: text('savedAt').notNull(),
+  },
+  table => [
+    primaryKey({
+      columns: [
+        table.locationId,
+        table.mapId,
+        table.hash,
+        table.assetId,
+        table.revision,
+      ],
+    }),
   ],
 )

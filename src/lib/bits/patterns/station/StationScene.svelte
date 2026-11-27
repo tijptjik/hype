@@ -589,8 +589,11 @@ function move(event: PointerEvent): void {
       return
     }
     if (zoom > MIN_ZOOM) pinchCanExplode = false
-    station.bearing =
-      pinch.bearing + ((Math.atan2(b.y - a.y, b.x - a.x) - pinch.angle) * 180) / Math.PI
+    // A flat plan has no 3D rotation gesture; reserve two-finger twist for buildings.
+    if (station.exploded)
+      station.bearing =
+        pinch.bearing +
+        ((Math.atan2(b.y - a.y, b.x - a.x) - pinch.angle) * 180) / Math.PI
     panX = pinch.px - ((a.x + b.x) / 2 - pinch.x) * pinch.scale
     panY = pinch.py - ((a.y + b.y) / 2 - pinch.y) * pinch.scale
     dragged = true
@@ -708,8 +711,8 @@ function chooseFloor(id: string): void {
     data-station-transition={modeAnimating ? 'moving' : 'settled'}
     role="application"
     aria-label={station.exploded
-      ? 'Exploded station levels. Drag to rotate and tilt, Shift-drag to pan, scroll to zoom. Select a floor to open its plan.'
-      : 'Station floor plan. Drag to pan, scroll to zoom.'}
+      ? 'Exploded station levels. Touch: one finger to pan; two fingers to pan and zoom, twist to rotate. Mouse: drag to rotate and tilt, Shift-drag to pan, scroll to zoom. Select a floor to open its plan.'
+      : 'Station floor plan. Touch: one finger to pan; two fingers to pan and zoom. Mouse: drag to pan, scroll to zoom.'}
     oncontextmenu={e => e.preventDefault()}
     ondragstart={e => e.preventDefault()}
     onwheel={wheel}
@@ -749,17 +752,19 @@ function chooseFloor(id: string): void {
       }
       dragged = false
       const mode =
-        e.button === 1 || (station.exploded && e.shiftKey)
+        e.pointerType === 'touch'
           ? 'pan'
-          : e.altKey
-            ? 'tilt'
-            : e.ctrlKey || e.button === 2
-              ? 'orbit'
-              : e.shiftKey
-                ? 'spin'
-                : station.exploded
-                  ? 'orbit'
-                  : 'pan'
+          : e.button === 1 || (station.exploded && e.shiftKey)
+            ? 'pan'
+            : e.altKey
+              ? 'tilt'
+              : e.ctrlKey || e.button === 2
+                ? 'orbit'
+                : e.shiftKey
+                  ? 'spin'
+                  : station.exploded
+                    ? 'orbit'
+                    : 'pan'
       const center: [number, number] = [
         viewport[0] + viewport[2] / 2,
         viewport[1] + viewport[3] / 2,

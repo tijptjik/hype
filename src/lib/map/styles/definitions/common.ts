@@ -2,7 +2,7 @@ import type { NamedProtomapsFlavor } from '../flavors'
 import { layers, namedFlavor, type Flavor } from '@protomaps/basemaps'
 import type { StyleSpecification, ExpressionSpecification } from 'maplibre-gl'
 
-import { toProtomapLocale } from '#lib/i18n.js'
+import { toProtomapLocale } from '../protomapLocale'
 import type { LocaleKey } from '#lib/types.js'
 import type { MapMarkerTheme } from '../catalog'
 
