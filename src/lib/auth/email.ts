@@ -82,10 +82,6 @@ export function buildAuthEmail(params: {
   recipientName?: string | null
 }): { fromName: string; subject: string; text: string; html: string } {
   const hubName = getHubName(params.hub)
-  const hubUrl = new URL('/', params.baseURL).toString()
-  const privacyUrl = new URL('/policy/privacy', params.baseURL).toString()
-  const termsUrl = new URL('/policy/terms', params.baseURL).toString()
-  const logoUrl = getHubLogoUrl(params.hub, params.baseURL)
   const isVerification = params.kind === 'verification'
   const isSignIn = params.kind === 'sign-in'
   const subject = isSignIn
@@ -121,6 +117,84 @@ export function buildAuthEmail(params: {
     : isVerification
       ? 'For your security, this verification link can only be used once.'
       : 'For your security, this reset link will expire soon and can only be used once.'
+  return renderEmail({
+    ...params,
+    hubName,
+    fromName: hubName,
+    subject,
+    heading,
+    actionLabel,
+    intro,
+    greeting,
+    expiryNote,
+    reassurance,
+  })
+}
+
+/**
+ * Builds a personal invitation in the same visual language as Hype account mail.
+ * @param params - Trusted sender, resource label, issuing hub and private acceptance URL.
+ * @returns Transport-ready subject, sender display name and both message bodies.
+ */
+export function buildInvitationEmail(params: {
+  inviter: string
+  target: string | null
+  actionUrl: string
+  baseURL: string
+  hub?: HubOptsExtended
+}) {
+  const hubName = getHubName(params.hub)
+  const destination = params.target ? `${params.target} on ${hubName}` : hubName
+  const subject = `${params.inviter} is inviting you to join ${destination}`
+  return renderEmail({
+    ...params,
+    hubName,
+    fromName: `${params.inviter} via ${hubName}`,
+    subject,
+    heading: "You're invited",
+    greeting: 'Hello,',
+    intro: `${subject}.`,
+    actionLabel: 'View invitation',
+    expiryNote:
+      'This private invitation expires in seven days. Sign in or create an account to accept it.',
+    reassurance:
+      'You can choose another sign-in address using this link. Keep it private, as it grants the access assigned to you.',
+  })
+}
+
+/**
+ * Renders the shared branded transactional email layout.
+ * @param params - Display copy and issuing hub details.
+ * @returns Plain text, HTML and message headers.
+ */
+function renderEmail(params: {
+  actionUrl: string
+  baseURL: string
+  hub?: HubOptsExtended
+  hubName: string
+  fromName: string
+  subject: string
+  heading: string
+  actionLabel: string
+  intro: string
+  greeting: string
+  expiryNote: string
+  reassurance: string
+}): { fromName: string; subject: string; text: string; html: string } {
+  const {
+    hubName,
+    subject,
+    heading,
+    actionLabel,
+    intro,
+    greeting,
+    expiryNote,
+    reassurance,
+  } = params
+  const hubUrl = new URL('/', params.baseURL).toString()
+  const privacyUrl = new URL('/policy/privacy', params.baseURL).toString()
+  const termsUrl = new URL('/policy/terms', params.baseURL).toString()
+  const logoUrl = getHubLogoUrl(params.hub, params.baseURL)
   const text = [
     greeting,
     '',
@@ -150,7 +224,7 @@ export function buildAuthEmail(params: {
     : ''
 
   return {
-    fromName: hubName,
+    fromName: params.fromName,
     subject,
     text,
     html: `<!doctype html>

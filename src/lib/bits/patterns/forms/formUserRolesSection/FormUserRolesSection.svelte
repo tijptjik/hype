@@ -7,6 +7,7 @@ import { m } from '#lib/i18n.js'
 import { DestructiveDialog } from '#lib/bits/core/index.js'
 import { SectionHeader, Search, TransitionStack } from '#lib/bits/custom/index.js'
 import { SectionHeaderPrimitive } from '#lib/bits/custom/form/index.js'
+import InvitationAction from '#lib/bits/patterns/invitations/InvitationAction.svelte'
 import FormGrid from '#lib/bits/patterns/layout/formGrid/FormGrid.svelte'
 import { OrganisationRoleType } from '#lib/enums.js'
 import { resolveAvatarImageSrc } from '#lib/utils/avatar.js'
@@ -51,6 +52,7 @@ let {
     { value: OrganisationRoleType.owner as Role, label: m.profile__role_type__owner() },
   ],
   userQueryParams,
+  invitationTarget,
   onAddUser,
   onRemoveUser,
   onRoleChange,
@@ -216,7 +218,15 @@ $effect(() => {
                   user.username ? `@${user.displayUsername ?? user.username}` : null,
               }}
               class="w-full [&_.bits-search-bar]:mb-0"
-            />
+            >
+              {#snippet searchAction(email)}
+                {#if invitationTarget}
+                  {#key invitationTarget.id + email}
+                    <InvitationAction target={invitationTarget} {email} />
+                  {/key}
+                {/if}
+              {/snippet}
+            </Search>
           </div>
         </div>
       </div>

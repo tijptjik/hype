@@ -30,6 +30,11 @@ database_name = "hype-db-local"
 database_id = "6757bbf2-ac2c-4323-b73a-0a48f0c41d62"
 migrations_dir = "migrations"
 
+# Miniflare captures local messages and returns the mail transport acknowledgement.
+[[send_email]]
+name = "EMAIL"
+remote = false
+
 [[queues.producers]]
 binding = "MAP_RENDER_QUEUE"
 queue = "hype-map-render-jobs-local"
@@ -82,6 +87,7 @@ simple = { limit = 30, period = 60 }
 [vars]
 CLOUDFLARE_ACCOUNT_ID = "a6eeace4b6d9f8e07ab307964e74d801"
 ENVIRONMENT = "local"
+AUTH_EMAIL_FROM = "accounts@hype.hk"
 PRODUCT_USAGE_DATASET = "hype_product_usage_production"
 WHATSOVER_VOICE_URL = "ws://127.0.0.1:8793/voice"
 TELEGRAM_CALLS_URL = "ws://127.0.0.1:8795/calls"

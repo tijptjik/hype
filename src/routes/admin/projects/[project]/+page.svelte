@@ -3064,6 +3064,11 @@ $effect(() => {
 
         <div class={formSectionDividerStyles}>
           <FormUserRolesSection
+            invitationTarget={isCurrentRefLoaded &&
+            !isNewProjectRef &&
+            activeProjectData?.id
+              ? { scope: 'project', id: activeProjectData.id }
+              : undefined}
             icon={MembersIcon}
             layout="list"
             currentUserId={authActor.userId}

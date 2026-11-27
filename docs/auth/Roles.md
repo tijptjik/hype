@@ -5,6 +5,20 @@
 Roles are used to define the permissions that a user has to a specific resource. A role
 can be assigned to a user, and a user can have multiple roles.
 
+## Invitations
+
+In the Users directory, an administrator can invite a new address to Hype. On a saved
+Hub, Organisation or Project, a manager can invite someone from the member search and
+select the role and available capabilities before sending. Searching for that address
+again shows the pending invitation and its withdrawal action.
+
+The invitation email names the sender and resource. The verified sending address is
+Hype’s account address. Replies go to the inviter when their account email is verified.
+Invitations expire after seven days. Signing in with the verified invited address
+accepts its pending grants. A recipient who uses another account opens the private link
+and confirms that account to accept the grants for that invitation. Each link can be
+claimed once. The normal resource role controls manage access after acceptance.
+
 ## Staff save semantics
 
 An authorised staff edit takes effect on Save and records its history in the same

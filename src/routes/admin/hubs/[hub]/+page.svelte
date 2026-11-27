@@ -1713,6 +1713,9 @@ $effect(() => {
           {#snippet children(localeState)}
             <div class={formSectionDividerStyles}>
               <FormUserRolesSection
+                invitationTarget={isCurrentRefLoaded && !isNewHubRef && hub?.data?.id
+                  ? { scope: 'hub', id: hub?.data.id }
+                  : undefined}
                 icon={AdminIcon}
                 layout="list"
                 currentUserId={currentActor.userId}

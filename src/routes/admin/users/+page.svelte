@@ -8,6 +8,7 @@ import { getHeaderCtrl } from '#lib/context/header.svelte.js'
 import { searchUsers } from '#lib/api/user.remote.js'
 import { refreshRemoteQuery, runRemoteQuery } from '#lib/remote/index.js'
 // BITS
+import InvitationAction from '#lib/bits/patterns/invitations/InvitationAction.svelte'
 import UserDirectoryControls from '#lib/bits/patterns/userDirectory/UserDirectoryControls.svelte'
 import UserDirectory from '#lib/bits/patterns/userDirectory/UserDirectory.svelte'
 // ICONS
@@ -180,6 +181,11 @@ onMount(() => {
 })
 </script>
 
+{#if query && !loading && !failed}
+  {#key query}
+    <InvitationAction email={query} target={{ scope: 'platform', id: 'platform' }} />
+  {/key}
+{/if}
 <UserDirectory
   {users}
   {totalCount}

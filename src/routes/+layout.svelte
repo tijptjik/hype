@@ -283,9 +283,11 @@ const localeKey = $derived(getLocaleKey())
 const isShelllessRoute = $derived(
   Boolean(
     page.url.pathname === '/embed' ||
+      page.route.id === '/recorder/connect/app' ||
       page.url.pathname === '/themes' ||
       page.url.pathname.startsWith('/themes/') ||
       page.route.id?.startsWith('/policy') ||
+      page.route.id?.startsWith('/invite/') ||
       page.route.id?.startsWith('/account'),
   ),
 )
@@ -293,7 +295,10 @@ const isShelllessRoute = $derived(
 const isAppReady = true
 const shelllessClass = $derived(
   cx(
-    'bits-theme min-h-screen w-full overflow-y-auto bg-canvas text-base-content',
+    'bits-theme w-full text-base-content',
+    page.route.id === '/recorder/connect/app'
+      ? 'h-dvh overflow-clip bg-[#181721]'
+      : 'min-h-screen overflow-y-auto bg-canvas',
     localeKey === 'zhHant' ? 'font-(--font-hant)' : '',
     localeKey === 'zhHans' ? 'font-(--font-hans)' : '',
   ),

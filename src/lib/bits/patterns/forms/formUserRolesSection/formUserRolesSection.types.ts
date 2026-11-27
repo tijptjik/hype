@@ -24,6 +24,7 @@ export interface FormUserRolesSectionProps<Role extends string = OrganisationRol
   isSubmitRequested?: boolean
   startInAddingMode?: boolean
   availableRoles?: Array<{ value: Role; label: string }>
+  invitationTarget?: import('#lib/invitations/model.js').InvitationTarget
   userQueryParams?: UserSearchQueryOptions
   onAddUser: (user: User) => void
   onRemoveUser: (userId: string) => void

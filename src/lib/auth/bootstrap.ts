@@ -81,6 +81,7 @@ export function shouldBootstrapAnonymous(pathname: string): boolean {
     '/headless',
     '/embed',
     '/signin',
+    '/invite',
     '/policy',
     '/proxy',
   ].some(prefix => pathname === prefix || pathname.startsWith(`${prefix}/`))

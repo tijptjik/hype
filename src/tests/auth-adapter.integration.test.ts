@@ -16,6 +16,7 @@ import {
 } from '#lib/db/schema/user.js'
 // AUTH
 import { getAuthForRequest } from '#lib/auth.js'
+import { recorderDigest, recorderNonce } from '#lib/auth/recorder-pkce.js'
 import { toLinkedAccountSelector } from '#lib/auth/account-selector.js'
 import { generateDisplayUsernameFromId } from '#lib/utils/username-generator.server.js'
 // FIXTURES
@@ -141,6 +142,59 @@ describe('Better Auth production Drizzle adapter', () => {
       { userId: user.id },
     ])
     expect((await auth.api.getSession({ headers }))?.user.id).toBe(user.id)
+  })
+
+  it('binds a single-use Recorder authorization to the approving account and PKCE verifier', async () => {
+    sqlite.exec(migration)
+    const auth = createAuth()
+    const origin = new URL((await auth.$context).baseURL).origin
+    const credentials = {
+      email: 'field@example.com',
+      password: 'valid-recorder-password',
+    }
+    const { user } = await auth.api.signUpEmail({
+      body: { ...credentials, name: 'Field' },
+    })
+    sqlite.prepare('UPDATE user SET emailVerified = 1 WHERE id = ?').run(user.id)
+    const browser = await auth.api.signInEmail({ body: credentials, asResponse: true })
+    const cookie = (response: Response) =>
+      response.headers
+        .getSetCookie()
+        .map(value => value.split(';')[0])
+        .join('; ')
+    const headers = new Headers({ cookie: cookie(browser), origin })
+    const account = (await auth.api.getSession({ headers }))!.user.id
+    const verifier = recorderNonce()
+    const state = recorderNonce()
+    const body = { account, state, challenge: await recorderDigest(verifier) }
+    const approve = () => auth.api.authorizeRecorder({ headers, body })
+    const exchange = (code: string, secret = verifier, expectedState = state) =>
+      auth.api.exchangeRecorder({
+        headers: new Headers({ origin, 'x-hype-recorder': '1' }),
+        body: { code, verifier: secret, state: expectedState },
+        asResponse: true,
+      })
+    await expect(
+      auth.api.authorizeRecorder({ headers: new Headers({ origin }), body }),
+    ).rejects.toThrow()
+    await expect(
+      auth.api.authorizeRecorder({ headers, body: { ...body, account: 'changed' } }),
+    ).rejects.toThrow()
+    const { code } = await approve()
+    expect((await exchange(code, recorderNonce())).status).toBe(401)
+    expect((await exchange(code, verifier, recorderNonce())).status).toBe(401)
+    const responses = await Promise.all([exchange(code), exchange(code)])
+    expect(responses.map(r => r.status).sort()).toEqual([200, 401])
+    const device = new Headers({ cookie: cookie(responses.find(r => r.ok)!) })
+    const nativeSession = await auth.api.getSession({ headers: device })
+    const browserSession = await auth.api.getSession({ headers })
+    expect(nativeSession?.user.id).toBe(account)
+    expect(nativeSession?.session.id).not.toBe(browserSession?.session.id)
+    await auth.api.signOut({ headers: device })
+    expect((await auth.api.getSession({ headers }))?.user.id).toBe(account)
+    const expired = await approve()
+    sqlite.prepare('UPDATE verification SET expiresAt = 0').run()
+    expect((await exchange(expired.code)).status).toBe(401)
   })
 
   it('registers consecutive accounts without a client-supplied username', async () => {
