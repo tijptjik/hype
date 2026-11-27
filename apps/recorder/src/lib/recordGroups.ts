@@ -1,22 +1,36 @@
+// ADDRESS
+import { researchStreetAddresses } from '../../../../src/lib/fieldResearch/locationStreets'
 // I18N
 import { t } from './i18n'
-// TYPES
-import type {
-  RecorderRecord,
-  RecorderLocation,
-  RecorderPlace,
+// DOMAIN
+import {
+  unnamedRecorderBuilding,
+  type RecorderRecord,
+  type RecorderLocation,
+  type RecorderPlace,
 } from '../../../../src/lib/fieldResearch/recorder'
 
+export const recordSortFields = [
+  'update_time',
+  'street_name',
+  'street_address',
+  'building',
+] as const
+type SortField = (typeof recordSortFields)[number]
+
 export type IndexView = {
+  layout?: 'list' | 'card' | 'grid'
+  search?: string
   mode: 'all' | 'building' | 'floor'
-  oldestFirst: boolean
+  sort: SortField
+  ascending: boolean
   collapsed: string[]
 }
 export type IndexRow = { record: RecorderRecord; number: number }
 export type RecordSection = { key: string; label: string; rows: IndexRow[] }
 export type PlanFloor = { label: string; ordinal?: number }
 type FloorSection = RecordSection & { ordinal?: number; missing: boolean }
-type BuildingSection = RecordSection & { sort: string; floors: FloorSection[] }
+type BuildingSection = RecordSection & { missing: boolean; floors: FloorSection[] }
 const collator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
 
 /** Connect assigned units and readable parent buildings by identity.
@@ -35,10 +49,84 @@ function buildingOwners(places: RecorderLocation[]): Map<string, RecorderPlace> 
   return owners
 }
 
+/** Sort the filtered records without changing capture numbers or the server's creation order.
+ * @param rows Visible rows with their original sequence. @param places Assigned locations and readable parents.
+ * @param view Sort field and direction. @returns Sorted rows, with missing values last in either direction.
+ */
+export function sortRecordRows(
+  rows: IndexRow[],
+  places: RecorderLocation[],
+  view: IndexView,
+): IndexRow[] {
+  const owners = buildingOwners(places)
+  const locations = new Map<string, RecorderPlace>()
+  for (const place of places) {
+    for (const location of [place.premises, place.building, place]) {
+      if (location) locations.set(location.id, location)
+    }
+  }
+  const keyed = rows.map(row => {
+    const { locationId, pin, updatedAt } = row.record
+    const owner = owners.get(locationId ?? '')
+    const place = locations.get(locationId ?? '')
+    const unitAddress = pin?.realm === 'interior' && pin.unitAddress
+    const address = unitAddress || place?.address || owner?.address || ''
+    let key: string | number = ''
+    switch (view.sort) {
+      case 'street_name':
+        key =
+          (!unitAddress && (place?.streetName || owner?.streetName)) ||
+          researchStreetAddresses(address)[0].street
+        break
+      case 'street_address': {
+        const parsed = researchStreetAddresses(address)[0]
+        key = parsed.street ? [parsed.street, parsed.number].join(' ').trim() : address
+        break
+      }
+      case 'building':
+        key = owner?.name ?? ''
+        break
+      case 'update_time': {
+        const timestamp = Date.parse(updatedAt ?? '')
+        if (Number.isFinite(timestamp)) key = timestamp
+        break
+      }
+    }
+    return { row, key }
+  })
+  const sign = view.ascending ? 1 : -1
+  return keyed
+    .sort(
+      (a, b) =>
+        Number(a.key === '') - Number(b.key === '') ||
+        sign *
+          ((typeof a.key === 'number' && typeof b.key === 'number'
+            ? a.key - b.key
+            : collator.compare(String(a.key), String(b.key))) ||
+            a.row.number - b.row.number),
+    )
+    .map(item => item.row)
+}
+
+/** @param owner Building that contains these records. @returns Its name or the best available fallback. */
+function buildingHeading(owner?: RecorderPlace): string {
+  if (!owner) return t('no_record_building')
+  const name = owner.name?.trim()
+  if (
+    name &&
+    name !== owner.id &&
+    name.toLowerCase() !== unnamedRecorderBuilding.toLowerCase()
+  )
+    return name
+  return owner.address?.trim() || unnamedRecorderBuilding
+}
+
 /** Reconcile common indoor and facade names for the same physical storey. */
 function floorName(name: string, ordinal?: number): PlanFloor {
   if (/^(?:g(?:\/?f)?|ground(?: floor)?)$/i.test(name))
     return { label: t('ground_floor'), ordinal: 0 }
+  if (/^(?:m(?:\/?f)?|mezz(?:anine)?(?: floor| level)?|閣樓)$/i.test(name.trim()))
+    return { label: t('mezzanine'), ordinal: 0.5 }
   const numbered = /^(?:floor[ -]?(\d+)|(\d+)\s*\/f)$/i.exec(name)
   if (numbered) {
     const n = Number(numbered[1] ?? numbered[2])
@@ -58,7 +146,7 @@ function floorName(name: string, ordinal?: number): PlanFloor {
  * @param places Session location catalogue.
  * @param byFloor Include nested floor sections.
  * @param plans Floor labels keyed by immutable plan release hash and floor ID.
- * @returns Buildings in street and number order with missing placements last.
+ * @returns Buildings in first matching record order, with missing placements last.
  */
 export function recordGroups(
   rows: IndexRow[],
@@ -75,11 +163,10 @@ export function recordGroups(
     const key = JSON.stringify([owner?.id ?? null])
     let building = buildings.get(key)
     if (!building) {
-      const label = owner?.address || owner?.name || t('no_record_building')
       building = {
         key,
-        label,
-        sort: owner ? owner.addressSortKey || label : '',
+        label: buildingHeading(owner),
+        missing: !owner,
         rows: [],
         floors: [],
       }
@@ -129,11 +216,5 @@ export function recordGroups(
         collator.compare(a.label, b.label),
     )
   }
-  return [...buildings.values()].sort(
-    (a, b) =>
-      Number(!a.sort) - Number(!b.sort) ||
-      collator.compare(a.sort, b.sort) ||
-      collator.compare(a.label, b.label) ||
-      a.key.localeCompare(b.key),
-  )
+  return [...buildings.values()].sort((a, b) => Number(a.missing) - Number(b.missing))
 }

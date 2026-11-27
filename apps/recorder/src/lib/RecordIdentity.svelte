@@ -10,12 +10,14 @@ let {
   title,
   realm,
   heading = false,
+  archived = false,
 }: {
   address: string
   tags: string[]
   title: string
   realm?: SpatialRealm | null
   heading?: boolean
+  archived?: boolean
 } = $props()
 </script>
 
@@ -31,6 +33,9 @@ let {
     {:else}
       <span class="text-sm">{title}</span>
     {/each}
+    {#if archived}
+      <span class="text-muted text-sm">{t('archived')}</span>
+    {/if}
     {#if realm}
       <span class="text-muted text-sm">{t(realm)}</span>
     {/if}

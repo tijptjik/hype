@@ -46,6 +46,7 @@ vi.mock('#lib/db/services/property.js', () => ({
 
 const stores: ReturnType<typeof lifecycleFixture>[] = []
 afterEach(() => {
+  vi.useRealTimers()
   endpointContext.user.superAdmin = true
   endpointContext.userRoles = []
   for (const store of stores.splice(0)) store.sqlite.close()
@@ -91,6 +92,9 @@ async function fixture(legacyRecords = 0) {
   )
   f.sqlite.exec(
     readFileSync('migrations/0276_field_research_record_archive.sql', 'utf8'),
+  )
+  f.sqlite.exec(
+    readFileSync('migrations/0277_field_research_capture_title.sql', 'utf8'),
   )
   await f.db.insert(fieldResearchSession).values({
     id: 'session',
@@ -267,6 +271,198 @@ it('filters and bulk manages receipts within the session and enforces delete aut
 })
 
 describe('mobile provisional Feature creation', () => {
+  it('removes only the selected Recorder gallery pin with contributor and revision checks', async () => {
+    const { db, sqlite, initialize } = await fixture()
+    const ctx = {
+      db,
+      user: { id: 'researcher', superAdmin: false },
+      userRoles: [{ type: 'project', role: 'maintainer', projectId: 'project' }],
+    } as unknown as Parameters<typeof createRecorderRecord>[0]
+    const { code, ...config } = researchConfigurationSchema.parse({
+      code: 'TEST',
+      properties: {},
+    })
+    sqlite
+      .prepare(
+        "UPDATE fieldResearchSession SET configuration=?,code=?,layerId='layer',configurationVersion=1",
+      )
+      .run(JSON.stringify(config), code)
+    sqlite.exec(
+      "INSERT INTO fieldResearchSessionLayer VALUES('session','layer',1,'{}')",
+    )
+    await initialize(false)
+    sqlite.exec(
+      "INSERT INTO fieldResearchRecord(id,sessionId,featureId) VALUES('receipt','session','f')",
+    )
+    const { readRecorderEditor, deleteRecorderPhoto } = await import(
+      '#lib/db/services/recorderEditor.js'
+    )
+    const record = await readRecorderEditor(ctx, 'receipt')
+    const [photo, other] = record.photoRevisions
+    const command = {
+      id: record.id,
+      revisionId: record.revisionId,
+      version: record.version,
+      photoRevision: photo,
+    }
+    await expect(
+      deleteRecorderPhoto({ ...ctx, userRoles: [] }, command),
+    ).rejects.toMatchObject({ status: 404 })
+    await expect(
+      deleteRecorderPhoto(ctx, { ...command, version: record.version + 1 }),
+    ).rejects.toMatchObject({ status: 409 })
+    await expect(
+      deleteRecorderPhoto(ctx, { ...command, photoRevision: 'absent' }),
+    ).rejects.toMatchObject({ status: 404 })
+    const updated = await deleteRecorderPhoto(ctx, command)
+    expect(updated.photoRevisions).toEqual([other])
+    expect(updated.version).toBeGreaterThan(record.version)
+    expect(
+      sqlite.prepare('SELECT id FROM imageRevision WHERE id=?').get(photo),
+    ).toBeTruthy()
+    expect((await readRecorderEditor(ctx, 'receipt')).photoRevisions).toEqual([other])
+    await expect(deleteRecorderPhoto(ctx, command)).rejects.toMatchObject({
+      status: 409,
+    })
+  })
+  it('lets an editor archive, restore and delete a capture while rejecting stale and unauthorized requests', async () => {
+    const { sqlite, db } = await fixture()
+    const ctx = {
+      db,
+      user: { id: 'researcher', superAdmin: false },
+      userRoles: [{ type: 'project', role: 'maintainer', projectId: 'project' }],
+    } as unknown as Parameters<typeof createRecorderRecord>[0]
+    const { code, ...config } = researchConfigurationSchema.parse({
+      code: 'TEST',
+      properties: {},
+    })
+    sqlite
+      .prepare(
+        "UPDATE fieldResearchSession SET configuration=?,code=?,layerId='layer',configurationVersion=1",
+      )
+      .run(JSON.stringify(config), code)
+    sqlite.exec(
+      "INSERT INTO fieldResearchSessionLayer VALUES('session','layer',1,'{}')",
+    )
+    await createRecorderRecord(ctx, 'session', 'removable')
+    const { readRecorderEditor, manageRecorderRecord, saveRecorderEditor } =
+      await import('#lib/db/services/recorderEditor.js')
+    const original = await readRecorderEditor(ctx, 'removable')
+    const command = {
+      id: original.id,
+      revisionId: original.revisionId,
+      version: original.version,
+    }
+    await expect(
+      manageRecorderRecord({ ...ctx, userRoles: [] }, { ...command, action: 'delete' }),
+    ).rejects.toMatchObject({ status: 404 })
+    await expect(
+      manageRecorderRecord(ctx, {
+        ...command,
+        version: command.version + 1,
+        action: 'delete',
+      }),
+    ).rejects.toMatchObject({ status: 409 })
+    await manageRecorderRecord(ctx, { ...command, action: 'archive' })
+    expect(await readRecorderEditor(ctx, original.id)).toMatchObject({
+      editable: false,
+      manageable: true,
+    })
+    await expect(saveRecorderEditor(ctx, original)).rejects.toMatchObject({
+      status: 404,
+    })
+    await manageRecorderRecord(ctx, { ...command, action: 'restore' })
+    expect((await readRecorderEditor(ctx, original.id)).editable).toBe(true)
+    await manageRecorderRecord(ctx, { ...command, action: 'delete' })
+    expect(
+      sqlite.prepare('SELECT id FROM fieldResearchRecord WHERE id=?').get(original.id),
+    ).toBeUndefined()
+    expect(
+      sqlite
+        .prepare('SELECT id FROM fieldResearchDeletedRecord WHERE id=?')
+        .get(original.id),
+    ).toBeTruthy()
+    await expect(readRecorderEditor(ctx, original.id)).rejects.toMatchObject({
+      status: 404,
+    })
+    await expect(
+      createRecorderRecord(ctx, 'session', original.id),
+    ).rejects.toMatchObject({ status: 409 })
+  })
+  it('duplicates a renamed capture atomically with its own sequence, revision and timestamp', async () => {
+    const { sqlite, db } = await fixture()
+    const ctx = { db, user: { id: 'researcher', superAdmin: true }, userRoles: [] }
+    const { code, ...config } = researchConfigurationSchema.parse({
+      code: 'TEST',
+      properties: {},
+    })
+    sqlite
+      .prepare(
+        "UPDATE fieldResearchSession SET configuration=?,code=?,layerId='layer',configurationVersion=1",
+      )
+      .run(JSON.stringify(config), code)
+    sqlite.exec(
+      "INSERT INTO fieldResearchSessionLayer VALUES('session','layer',1,'{}')",
+    )
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-01-01'))
+    await createRecorderRecord(ctx, 'session', 'original')
+    const { readRecorderEditor, saveRecorderEditor } = await import(
+      '#lib/db/services/recorderEditor.js'
+    )
+    const original = await readRecorderEditor(ctx, 'original')
+    const changed = await saveRecorderEditor(ctx, {
+      ...original,
+      title: 'Market stall',
+      description: 'Blue door',
+      status: { ...original.status, isDraft: false },
+    })
+    vi.setSystemTime(new Date('2026-01-02'))
+    const copy = () =>
+      createRecorderRecord(
+        ctx,
+        'session',
+        'copy',
+        undefined,
+        undefined,
+        undefined,
+        'original',
+      )
+    await copy()
+    await copy()
+    const copied = await readRecorderEditor(ctx, 'copy')
+    expect(copied).toMatchObject({
+      title: changed.title,
+      description: changed.description,
+      status: changed.status,
+      values: changed.values,
+      photoRevisions: changed.photoRevisions,
+    })
+    expect(copied.revisionId).not.toBe(changed.revisionId)
+    const rows = sqlite
+      .prepare(
+        'SELECT r.captureTitle,o.recordedAt FROM fieldResearchRecord r JOIN featureOrigin o ON o.featureId=r.featureId ORDER BY r.rowid',
+      )
+      .all()
+    expect(rows.map(row => row.captureTitle)).toEqual(['TEST-001', 'TEST-002'])
+    expect(rows[1].recordedAt).not.toBe(rows[0].recordedAt)
+    await expect(
+      createRecorderRecord(
+        ctx,
+        'session',
+        'third',
+        undefined,
+        undefined,
+        undefined,
+        'absent',
+      ),
+    ).rejects.toMatchObject({ status: 404 })
+    expect(
+      sqlite
+        .prepare("SELECT recordSequence n FROM fieldResearchSession WHERE id='session'")
+        .get()?.n,
+    ).toBe(2)
+  })
   it('applies session and layer defaults to one unpublished Feature per device request', async () => {
     const { sqlite, db } = await fixture()
     const ctx = { db, user: { id: 'researcher', superAdmin: true }, userRoles: [] }
@@ -328,6 +524,31 @@ describe('mobile provisional Feature creation', () => {
     )
     const editor = await readRecorderEditor(ctx, 'capture')
     await saveRecorderEditor(ctx, { ...editor, title: 'Market stall', values: {} })
+    // Placement-only saves keep the receipt and revision atomic and reject a stale editor.
+    const relocation = await readRecorderEditor(ctx, 'capture')
+    sqlite.exec(
+      "INSERT INTO location(id) VALUES('old-location'); UPDATE fieldResearchRecord SET locationId='old-location',spatialRealm='exterior',pin='{\"realm\":\"exterior\",\"point\":[114,22]}' WHERE id='capture'",
+    )
+    const cleared = await saveRecorderEditor(ctx, {
+      ...relocation,
+      values: {},
+      placement: { locationId: null, spatialRealm: null, pin: null },
+    })
+    expect(cleared.modifiedAt).not.toBe(relocation.modifiedAt)
+    expect(
+      sqlite
+        .prepare(
+          "SELECT locationId,spatialRealm,pin FROM fieldResearchRecord WHERE id='capture'",
+        )
+        .get(),
+    ).toEqual({ locationId: null, spatialRealm: null, pin: null })
+    await expect(
+      saveRecorderEditor(ctx, {
+        ...relocation,
+        values: {},
+        placement: { locationId: null, spatialRealm: null, pin: null },
+      }),
+    ).rejects.toMatchObject({ status: 409 })
     for (const search of ['#001', 'Market stall']) {
       const filters = { sessionId: 'session', search }
       expect(await getMatchingResearchRecordIds(filters)).toEqual(['capture'])

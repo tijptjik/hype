@@ -1,4 +1,6 @@
 <script lang="ts">
+// SVELTE
+import { onMount } from 'svelte'
 // I18N
 import { t } from './i18n'
 import { selectorIcons } from './selectorIcons'
@@ -15,12 +17,14 @@ let {
   wheel = false,
   searchable = false,
   showLabel = true,
+  autoOpen = false,
 }: {
   label: string
   icon: keyof typeof selectorIcons
   options: Option[]
   value: string
   onchange: (id: string) => void
+  autoOpen?: boolean
   showLabel?: boolean
   searchable?: boolean
   wheel?: boolean
@@ -51,12 +55,21 @@ let filtered = $derived(
 function open(): void {
   search = ''
   dialog.showModal()
+  if (searchable && !window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+    dialog.animate(
+      [{ transform: 'translateY(100%)' }, { transform: 'translateY(0)' }],
+      { duration: 180, easing: 'ease-out' },
+    )
   expanded = true
   const current =
     dialog.querySelector<HTMLButtonElement>('[aria-pressed="true"]') ??
     dialog.querySelector<HTMLButtonElement>('[aria-pressed]')
   current?.focus()
 }
+
+onMount(() => {
+  if (autoOpen && !disabled) open()
+})
 
 let startY: number | null = null
 let swiped = false
@@ -154,7 +167,7 @@ $effect(() => {
     <span class="font-semibold break-words"
       >{selected?.name ?? t('choose_field', { field: label.toLowerCase() })}</span
     >
-    {#if selected?.address}
+    {#if selected?.address && selected.address !== selected.name}
       <small class="text-muted text-sm break-words">{selected.address}</small>
     {/if}
   </span>
@@ -174,9 +187,15 @@ $effect(() => {
 
 <dialog
   bind:this={dialog}
+  closedby={searchable ? 'any' : 'closerequest'}
   aria-label={label}
   onclose={() => (expanded = false)}
-  class="border-line bg-panel text-ink m-auto w-[min(92vw,28rem)] max-w-none overflow-hidden rounded-2xl border p-0 shadow-xl backdrop:bg-black/65"
+  class={[
+    'border-line bg-panel text-ink overflow-hidden border p-0 shadow-xl backdrop:bg-black/65',
+    searchable
+      ? 'fixed inset-x-0 top-auto bottom-0 m-0 mx-auto w-full max-w-lg rounded-t-2xl pb-[env(safe-area-inset-bottom)]'
+      : 'm-auto w-[min(92vw,28rem)] max-w-none rounded-2xl',
+  ]}
 >
   <header
     class="border-line flex items-center justify-between gap-4 border-b py-2 pr-2 pl-5"
@@ -237,7 +256,7 @@ $effect(() => {
         >
         <span class="grid min-w-0 gap-0.5 break-words whitespace-normal">
           <span class="font-semibold">{option.name}</span>
-          {#if option.address}
+          {#if option.address && option.address !== option.name}
             <small class="text-muted text-sm">{option.address}</small>
           {/if}
         </span>

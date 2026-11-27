@@ -1,3 +1,5 @@
+import type { RecorderPlacement } from './recorder'
+
 /** Small wire contract keeps database and web-editor dependencies out of the device bundle. */
 export type RecorderField = {
   id: string
@@ -35,6 +37,7 @@ export type RecorderEditor = {
   version: number
   modifiedAt: string
   photoRevisions: string[]
+  manageable?: boolean
   editable: boolean
   status: RecorderStatus
   types: { id: string; label: string; kind?: string }[]
@@ -45,4 +48,6 @@ export type RecorderEdit = Pick<
   RecorderEditor,
   'id' | 'revisionId' | 'version' | 'modifiedAt' | 'status' | 'values'
 > &
-  Partial<Pick<RecorderEditor, 'title' | 'description'>>
+  Partial<Pick<RecorderEditor, 'title' | 'description'>> & {
+    placement?: RecorderPlacement
+  }

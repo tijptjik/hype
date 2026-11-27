@@ -1,6 +1,5 @@
 // TAURI
 import { fetch as nativeFetch } from '@tauri-apps/plugin-http'
-import { openUrl } from '@tauri-apps/plugin-opener'
 // TYPES
 import type { RecorderEditor } from '../../../../src/lib/fieldResearch/recorderEditor'
 import { recorderPhotoThumbnailTransform } from '../../../../src/lib/fieldResearch/recorderPhotos'
@@ -13,7 +12,6 @@ const origin =
     ? 'https://fi.tailb49776.ts.net:9443'
     : 'https://hype.hk'
 export { origin as recorderOrigin }
-const clientId = 'hk.hype.recorder'
 
 /**
  * Bounds the full request, including a server that accepts TCP but never replies.
@@ -66,14 +64,16 @@ export function installRemoteTransport(): void {
   }
 }
 
-/** @param revision Immutable gallery image revision. @returns Target environment's thumbnail URL. */
-export function photoThumbnail(revision: string): string {
+/** @param revision Immutable image revision. @param project Use the square project logo rendition.
+ * @returns Target environment's thumbnail URL.
+ */
+export function photoThumbnail(revision: string, project = false): string {
   return (
     origin +
     '/api/images/revisions/' +
     encodeURIComponent(revision) +
     '?t=' +
-    recorderPhotoThumbnailTransform
+    (project ? 'c_fill,h_128,w_128' : recorderPhotoThumbnailTransform)
   )
 }
 
@@ -95,6 +95,7 @@ export function retryOriginal(image: Element): void {
 export async function uploadRecorderPhoto(
   recordId: string,
   photo: PendingPhoto,
+  signal?: AbortSignal,
 ): Promise<RecorderEditor> {
   const url = new URL(
     '/api/recorder/records/' + encodeURIComponent(recordId) + '/photos/' + photo.id,
@@ -109,7 +110,9 @@ export async function uploadRecorderPhoto(
       'x-photo-size': String(photo.file.size),
     },
     body: photo.file,
-    signal: AbortSignal.timeout(120000),
+    signal: signal
+      ? AbortSignal.any([signal, AbortSignal.timeout(120000)])
+      : AbortSignal.timeout(120000),
     maxRedirections: 0,
   })
   if (!response.ok) throw new Error(t('photo_save_failed'))
@@ -135,65 +138,20 @@ async function authRequest(
   })
 }
 
-/**
- * Opens HYPE's account approval page and redeems the single-use device grant.
- * @param showCode - Displays the browser comparison code in Recorder.
- * @param signal - Cancels an abandoned or superseded sign-in.
- * @returns Once HYPE issues the device session.
+/** Exchange an app-bound browser authorization for a separate native session.
+ * @param code One-time callback code. @param verifier Original app secret.
+ * @param state Correlation value of the pending request. @returns When the cookie has been issued.
  */
-export async function connect(
-  showCode: (code: string) => void,
-  signal: AbortSignal,
+export async function exchangeSignIn(
+  code: string,
+  verifier: string,
+  state: string,
 ): Promise<void> {
-  const response = await authRequest(
-    'device/code',
-    { client_id: clientId },
-    signal,
-  ).catch(() => {
-    throw new Error(connectionHint)
-  })
-  if (!response.ok) throw new Error(t('could_not_start_sign_in_try_again'))
-  const grant = await response.json()
-  showCode(grant.user_code)
-  const expires = Date.now() + grant.expires_in * 1000
-  let interval = grant.interval * 1000
-  await openUrl(
-    origin + '/recorder/connect?user_code=' + encodeURIComponent(grant.user_code),
-  )
-
-  // Android can suspend WebView networking while the approval browser is in front.
-  // Wait for Recorder to be visible before consuming the single-use grant.
-  while (Date.now() < expires) {
-    const delay = Math.min(interval, expires - Date.now())
-    await new Promise(resolve => setTimeout(resolve, delay))
-    signal.throwIfAborted()
-    if (Date.now() >= expires) break
-    if (document.hidden) continue
-    const result = await authRequest(
-      'device/token',
-      {
-        client_id: clientId,
-        device_code: grant.device_code,
-        grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
-      },
-      signal,
+  const response = await authRequest('recorder/exchange', { code, verifier, state })
+  if (!response.ok)
+    throw new Error(
+      response.status === 401 ? t('sign_in_expired_try_again') : connectionHint,
     )
-    const data = await result.json()
-    if (result.ok && typeof data.access_token === 'string') {
-      signal.throwIfAborted()
-      return
-    }
-    // A pending grant and a polling slowdown are both retryable until expiry.
-    if (data.error === 'slow_down') interval += 5000
-    else if (data.error !== 'authorization_pending') {
-      throw new Error(
-        data.error === 'access_denied'
-          ? t('connection_declined')
-          : t('sign_in_expired_try_again'),
-      )
-    }
-  }
-  throw new Error(t('sign_in_expired_try_again'))
 }
 
 /** @returns Once HYPE revokes this device session. */

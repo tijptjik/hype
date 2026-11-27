@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 326 50" role="img" aria-labelledby="title">
+  <title id="title">Recorder</title>
+  <defs>
+    <!-- Reuse the R and E outlines to keep the repeating strokes identical. -->
+    <path id="r" fill-rule="evenodd" d="M0 0h34v28H23l14 20H27L13 28H7v20H0Zm7 7v14h20V7Z"/>
+    <path id="e" d="M0 0h29v7H7v13h18v7H7v14h22v7H0Z"/>
+  </defs>
+  <g transform="translate(1 1)" fill="#211a2c">
+    <use href="#r"/>
+    <use href="#e" x="41"/>
+    <path id="c" transform="translate(76)" d="M0 0h33v13h-7V7H7v34h19v-6h7v13H0Z"/>
+    <!-- The O is the original Hype mark, scaled uniformly to the cap height. -->
+    <g transform="translate(115) scale(.1568627451) translate(-105 -105)">
+      <path fill-rule="evenodd" d="M105 105H407V329H187V188H325V285H363V149H149V367H363V411H105ZM231 232V285H280V232Z"/>
+    </g>
+    <use href="#r" x="169"/>
+    <path id="d" transform="translate(210)" fill-rule="evenodd" d="M0 0h25l11 11v26L25 48H0Zm7 7v34h15l7-7V14l-7-7Z"/>
+    <use href="#e" x="252"/>
+    <use href="#r" x="287"/>
+  </g>
+</svg>

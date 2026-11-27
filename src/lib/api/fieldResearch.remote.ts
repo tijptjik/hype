@@ -37,7 +37,7 @@ import { recorderLocationAddresses } from '#lib/fieldResearch/recorder.js'
 import {
   listRecorderLocations,
   recorderCardFields,
-  recorderCaptureTitle,
+  captureTitleExpression,
 } from '#lib/db/services/recorderSessions.js'
 import {
   firstResearchLayerSQL,
@@ -739,7 +739,7 @@ async function recordScope(
   input: z.infer<typeof recordFilters>,
   ctx: GuardedBaseContext,
   showAddresses: boolean,
-): Promise<{ scope: SQL; address: SQL }> {
+): Promise<{ scope: SQL; address: SQL; captureTitle: SQL }> {
   requireResearch(ctx)
   if (input.archived && !ctx.user.superAdmin)
     error(403, 'Archived records require super admin access.')
@@ -764,6 +764,7 @@ async function recordScope(
     (SELECT nullif(trim(i.displayAddress),'') FROM featureI18n i WHERE i.featureId=f.id AND trim(i.displayAddress)!=''
      ORDER BY i.locale='en' DESC,i.locale LIMIT 1))`
   const search = input.search
+  const captureTitle = await captureTitleExpression(ctx.db)
   const sequence = search?.match(/^#(\d+)$/)?.[1]
   const predicates = and(
     sql`r.sessionId=${input.sessionId}`,
@@ -778,7 +779,7 @@ async function recordScope(
     search
       ? sql`(instr(lower(r.id),lower(${search}))>0 OR instr(lower(${recordTitle}),lower(${search}))>0
           OR instr(lower(${address}),lower(${search}))>0
-          ${sequence ? sql`OR substr(coalesce(${recorderCaptureTitle},${recordTitle}),-${sequence.length + 1})=${`-${sequence}`}` : sql``})`
+          ${sequence ? sql`OR substr(coalesce(${captureTitle},${recordTitle}),-${sequence.length + 1})=${`-${sequence}`}` : sql``})`
       : undefined,
   )
   const scope = sql`FROM fieldResearchRecord r JOIN fieldResearchSession s ON s.id=r.sessionId
@@ -788,7 +789,7 @@ async function recordScope(
     LEFT JOIN featureOrigin origin ON origin.featureId=f.id AND origin.origin='field_research' AND origin.originId=s.id
     LEFT JOIN json_each(${JSON.stringify(Object.fromEntries(addresses))}) addr ON addr.key=r.locationId
     WHERE ${predicates}`
-  return { scope, address }
+  return { scope, address, captureTitle }
 }
 
 /** List captures for the session, including receipts created before Feature linking.
@@ -798,7 +799,7 @@ async function recordScope(
 export const getResearchRecords = guardedQuery(
   recordFilters.extend({ before: z.number().int().positive().optional() }),
   async (input, ctx) => {
-    const { scope, address } = await recordScope(input, ctx, true)
+    const { scope, address, captureTitle } = await recordScope(input, ctx, true)
     // Count matching receipts on the initial page only.
     const rows = await ctx.db.all<{
       cursor: number
@@ -814,7 +815,7 @@ export const getResearchRecords = guardedQuery(
       spatialRealm: 'interior' | 'exterior' | null
       total: number | null
     }>(sql`SELECT r.rowid cursor, r.id, f.id featureId, r.spatialRealm, origin.recordedAt,
-        ${recorderCardFields}, ${address} address, ${recordTitle} title, ${input.before ? sql`NULL` : sql`count(*) OVER ()`} total
+        ${recorderCardFields(captureTitle)}, ${address} address, ${recordTitle} title, ${input.before ? sql`NULL` : sql`count(*) OVER ()`} total
       ${scope} ${input.before === undefined ? sql`` : sql`AND r.rowid<${input.before}`}
       ORDER BY r.rowid DESC LIMIT 51`)
     const records = rows

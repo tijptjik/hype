@@ -1,7 +1,9 @@
 // SVELTEKIT
 import { error } from '@sveltejs/kit'
 // DRIZZLE
-import { sql } from 'drizzle-orm'
+import { sql, type SQL } from 'drizzle-orm'
+// SERVICES
+import { hasResourceLogoStorage } from './resourceLogoSnapshot'
 // DOMAIN
 import { researchConfigurationVersion } from '#lib/fieldResearch/configuration.js'
 import { researchProjectAccess } from '#lib/fieldResearch/access.js'
@@ -15,6 +17,7 @@ import {
   getAddressDisplay,
   type FeatureAddress,
 } from '#lib/addresses/featureAddress.js'
+import { unnamedRecorderBuilding } from '#lib/fieldResearch/recorder.js'
 import { recorderIdentifierTags } from '#lib/fieldResearch/recorderIdentifier.js'
 import { researchStreetAddresses } from '#lib/fieldResearch/locationStreets.js'
 import { linkedAddressLabels } from './buildingAddressLinks'
@@ -51,8 +54,12 @@ function visible(actor: Actor) {
  * @param ctx Request database and identity. @returns Internal session names and capture state.
  */
 export async function listRecorderSessions(ctx: Context): Promise<RecorderSession[]> {
+  const projectImage = (await hasResourceLogoStorage(ctx.db))
+    ? sql`(SELECT h.imageRevisionId FROM project p JOIN image i ON i.id=p.imageId AND i.isArchived=0 JOIN resourceLogoImageHead h ON h.imageId=i.id WHERE p.id=s.projectId)`
+    : sql`NULL`
   const rows = await ctx.db.all<
     RecorderOption & {
+      projectImageRevision: string | null
       updatedAt: string
       completed: number
       version: number
@@ -61,7 +68,7 @@ export async function listRecorderSessions(ctx: Context): Promise<RecorderSessio
       choices: string
     }
   >(
-    sql`SELECT s.id,s.name,s.updatedAt,s.status='completed' completed,s.configurationVersion version,s.layerId defaultLayerId,
+    sql`SELECT s.id,s.name,${projectImage} projectImageRevision,s.updatedAt,s.status='completed' completed,s.configurationVersion version,s.layerId defaultLayerId,
       (s.configuration IS NOT NULL AND s.code IS NOT NULL) configured,
       (SELECT json_group_array(json_object('id',l.id,'name',coalesce((SELECT name FROM layerI18n WHERE layerId=l.id ORDER BY locale='en' DESC LIMIT 1),l.id)))
        FROM fieldResearchSessionLayer sl JOIN layer l ON l.id=sl.layerId AND l.projectId=s.projectId AND l.organisationId=s.organisationId AND l.isArchived=0 AND l.historicalSourceLayerId IS NULL WHERE sl.sessionId=s.id) choices
@@ -104,7 +111,7 @@ function placeAddress(
   linked: (string | null)[],
   kind: RecorderPlace['kind'],
   names: Record<string, string>,
-): Pick<RecorderPlace, 'address' | 'addressSortKey'> {
+): Pick<RecorderPlace, 'address' | 'addressSortKey' | 'streetName'> {
   const value = emptyFeatureAddress()
   const normalizedNames = Object.values(names).map(name => name.trim().toLowerCase())
   let address = ''
@@ -129,8 +136,15 @@ function placeAddress(
   }
   address ||= linked.find(label => label?.trim())?.trim() ?? ''
   const [first] = researchStreetAddresses(address)
+  const frontage = [...new Set([address, ...linked])].flatMap(label =>
+    label?.trim() ? researchStreetAddresses(label) : [],
+  )
   return {
     address,
+    streetName:
+      first.street && frontage.every(item => item.street === first.street)
+        ? first.street
+        : undefined,
     addressSortKey: first.street
       ? [first.street, first.number].join(' ').trim()
       : address,
@@ -232,16 +246,28 @@ export async function listRecorderLocations(
     }),
   )
   const links = await ctx.db.all<
-    RecorderMap & { locationId: string }
+    Omit<RecorderMap, 'calibration'> & {
+      locationId: string
+      calibrationJson: string | null
+    }
   >(sql`WITH reached(id) AS (SELECT value FROM json_each(${reached})),
     links(locationId,mapId,unitId) AS (
       SELECT l.locationId,l.mapId,NULL FROM locationPremisesMap l JOIN reached r ON r.id=l.locationId
       UNION ALL SELECT u.locationId,u.mapId,u.unitId FROM premisesMapUnit u JOIN reached r ON r.id=u.locationId
-    ) SELECT links.locationId,m.id,m.name,m.publishedHash hash,links.unitId FROM links JOIN premisesMap m ON m.id=links.mapId WHERE m.publishedHash IS NOT NULL ORDER BY m.name,m.id,links.unitId`)
+    ) SELECT links.locationId,m.id,m.name,m.publishedHash hash,links.unitId,
+      (SELECT c.calibration FROM locationPlanCalibration c
+       JOIN locationPremisesMap owner ON owner.locationId=c.locationId AND owner.mapId=c.mapId
+       LEFT JOIN locationExteriorModel exterior ON exterior.locationId=c.locationId
+       WHERE c.mapId=m.id AND c.hash=m.publishedHash AND c.assetId=COALESCE(exterior.assetId,'')
+       AND c.locationId IN (SELECT id FROM reached)
+       ORDER BY c.savedAt DESC,c.revision DESC LIMIT 1) calibrationJson FROM links JOIN premisesMap m ON m.id=links.mapId WHERE m.publishedHash IS NOT NULL ORDER BY m.name,m.id,links.unitId`)
   const maps = new Map<string, RecorderMap[]>()
-  for (const { locationId, ...map } of links) {
+  for (const { locationId, calibrationJson, ...map } of links) {
     const group = maps.get(locationId) ?? []
-    group.push(map)
+    group.push({
+      ...map,
+      calibration: calibrationJson ? JSON.parse(calibrationJson) : null,
+    })
     maps.set(locationId, group)
   }
   /** Choose a readable retained label in any available language.
@@ -260,7 +286,7 @@ export async function listRecorderLocations(
       point: asset?.position?.geometry?.coordinates ?? null,
       exteriorUrl: asset?.exteriorUrl ?? null,
       maps: maps.get(row.id) ?? [],
-      name: name || (row.kind === 'building' ? 'Unnamed Building' : row.id),
+      name: name || (row.kind === 'building' ? unnamedRecorderBuilding : row.id),
     }
   }
   return rows
@@ -303,13 +329,32 @@ export async function listRecorderLocations(
 }
 
 /** Retain the original device identifier when a linked Feature is renamed. */
-export const recorderCaptureTitle = sql`(SELECT json_extract(v.content,'$.translations.en.title.value') FROM featureRevision v
+const originalTitle = sql`(SELECT json_extract(v.content,'$.translations.en.title.value') FROM featureRevision v
   WHERE v.featureId=f.id AND v.previousRevisionId IS NULL ORDER BY v.rowid LIMIT 1)`
 
-/** Shared record-card fields for the scoped capture (r), Feature (f), session (s) and layer settings (sl). */
-export const recorderCardFields = sql`s.code,
+export const recorderCaptureTitle = sql`coalesce(r.captureTitle,${originalTitle})`
+
+/** Select the identifier expression supported by this database during rollout.
+ * @param db Session database. @returns SQL for the original or separately stored identifier.
+ */
+export async function captureTitleExpression(db: Database): Promise<SQL> {
+  const column = await db.get(
+    sql`SELECT 1 FROM pragma_table_info('fieldResearchRecord') WHERE name='captureTitle'`,
+  )
+  return column ? recorderCaptureTitle : originalTitle
+}
+
+/** @param captureTitle Identifier expression supported by the database.
+ * @returns Shared card fields for the scoped receipt, Feature, session and layer.
+ */
+const cardIdentity = (captureTitle: SQL): SQL => sql`s.code,
       coalesce(json_extract(sl.overrides,'$.titleTemplate'),json_extract(s.configuration,'$.titleTemplate')) titleTemplate,
-      ${recorderCaptureTitle} captureTitle,
+      ${captureTitle} captureTitle`
+
+/** @param captureTitle Capture identifier. @returns Card identity and the first visible photo. */
+export const recorderCardFields = (
+  captureTitle: SQL,
+): SQL => sql`${cardIdentity(captureTitle)},
       (SELECT p.imageRevisionId FROM featureRevisionImage p JOIN image i ON i.id=p.imageId AND i.isArchived=0
        WHERE p.featureRevisionId=f.currentRevisionId ORDER BY (p.intent='canonical') DESC,p.position LIMIT 1) thumbnailRevision`
 
@@ -319,38 +364,85 @@ export const recorderCardFields = sql`s.code,
 export async function listRecorderRecords(
   ctx: Context,
   id: string,
+  includeArchived = false,
 ): Promise<RecorderRecord[]> {
   await sessionOrganisation(ctx, id)
   // During the archive rollout, older databases contain only active receipts.
   const columns = await ctx.db.all<{ name: string }>(
     sql`PRAGMA table_info(fieldResearchRecord)`,
   )
-  const active = columns.some(column => column.name === 'archivedAt')
-    ? sql`AND r.archivedAt IS NULL`
-    : sql``
-  // Prefer the current canonical photo, falling back to the first visible gallery entry.
+  const active =
+    columns.some(column => column.name === 'archivedAt') && !includeArchived
+      ? sql`AND r.archivedAt IS NULL`
+      : sql``
+  // Include the guarded revision for actions and all visible gallery photos, with the card cover first.
   const rows = await ctx.db.all<
-    Omit<RecorderRecord, 'pin' | 'identifierTags'> & {
+    Omit<
+      RecorderRecord,
+      | 'pin'
+      | 'identifierTags'
+      | 'actionRevision'
+      | 'photoRevisions'
+      | 'thumbnailRevision'
+    > & {
+      gallery: string
+      actionRevisionId: string | null
+      revisionVersion: number
+
       pin: string | null
       code: string | null
       captureTitle: string | null
       titleTemplate: string | null
     }
   >(sql`
-    SELECT r.id,r.featureId,r.spatialRealm,r.locationId,r.pin,${recorderCardFields},
-      (SELECT i.title FROM featureI18n i WHERE i.featureId=f.id ORDER BY i.locale='en' DESC LIMIT 1) title
+    SELECT CASE WHEN s.status!='completed' AND f.isPublished=0 AND f.isArchived=0
+        AND f.projectId=s.projectId AND f.organisationId=s.organisationId
+        AND l.projectId=s.projectId AND l.isArchived=0 AND sl.sessionId IS NOT NULL
+        AND EXISTS(SELECT 1 FROM project p JOIN organisation o ON o.id=s.organisationId
+          WHERE p.id=s.projectId AND p.isArchived=0 AND o.isArchived=0)
+        AND rev.id IS NOT NULL AND json_extract(rev.content,'$.placement.location') IS NULL
+        AND NOT EXISTS(SELECT 1 FROM featureIdentityOperationMember i WHERE i.featureId=f.id AND i.role='input'
+          AND NOT EXISTS(SELECT 1 FROM featureIdentityOperationMember o WHERE o.operationId=i.operationId AND o.featureId=f.id AND o.role='output'))
+      THEN f.currentRevisionId END actionRevisionId, f.revisionVersion,
+      r.id,r.featureId,f.modifiedAt updatedAt,r.spatialRealm,r.locationId,r.pin,${columns.some(c => c.name === 'archivedAt') ? sql`r.archivedAt IS NOT NULL` : sql`0`} archived,${cardIdentity(columns.some(c => c.name === 'captureTitle') ? recorderCaptureTitle : originalTitle)},
+      (SELECT json_group_array(imageRevisionId) FROM (
+        SELECT p.imageRevisionId FROM featureRevisionImage p JOIN image i ON i.id=p.imageId AND i.isArchived=0
+        WHERE p.featureRevisionId=f.currentRevisionId ORDER BY (p.intent='canonical') DESC,p.position,p.imageId
+      )) gallery,
+      (SELECT i.title FROM featureI18n i WHERE i.featureId=f.id ORDER BY i.locale='en' DESC LIMIT 1) title,
+      (SELECT i.description FROM featureI18n i WHERE i.featureId=f.id ORDER BY i.locale='en' DESC LIMIT 1) description
     FROM fieldResearchRecord r JOIN fieldResearchSession s ON s.id=r.sessionId
     LEFT JOIN feature f ON f.id=r.featureId
+    LEFT JOIN featureRevision rev ON rev.id=f.currentRevisionId AND rev.featureId=f.id
     LEFT JOIN layer l ON l.id=f.layerId
     LEFT JOIN fieldResearchSessionLayer sl ON sl.sessionId=s.id AND sl.layerId=coalesce(l.historicalSourceLayerId,l.id)
     WHERE r.sessionId=${id} ${active} ORDER BY r.rowid`)
-  return rows.map(({ code, titleTemplate, captureTitle, ...row }) => ({
-    ...row,
-    pin: row.pin ? JSON.parse(row.pin) : null,
-    identifierTags: recorderIdentifierTags(
-      captureTitle ?? row.title,
+  return rows.map(
+    ({
       code,
       titleTemplate,
-    ),
-  }))
+      captureTitle,
+      actionRevisionId,
+      revisionVersion,
+      gallery,
+      ...row
+    }) => {
+      const photoRevisions: string[] = JSON.parse(gallery)
+      return {
+        ...row,
+        thumbnailRevision: photoRevisions[0] ?? null,
+        photoRevisions,
+        actionRevision: actionRevisionId
+          ? { revisionId: actionRevisionId, version: revisionVersion }
+          : null,
+        archived: Boolean(row.archived),
+        pin: row.pin ? JSON.parse(row.pin) : null,
+        identifierTags: recorderIdentifierTags(
+          captureTitle ?? row.title,
+          code,
+          titleTemplate,
+        ),
+      }
+    },
+  )
 }

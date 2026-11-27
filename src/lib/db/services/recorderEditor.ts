@@ -19,12 +19,17 @@ import { isRangeProperty, normalizeRangeValue } from '#lib/properties/range.js'
 import { normalizeLinkValue } from '#lib/properties/value.js'
 // SCHEMA
 import { feature } from '../schema/feature'
-import { fieldResearchSession } from '../schema/fieldResearch'
+import { fieldResearchRecord, fieldResearchSession } from '../schema/fieldResearch'
 // SERVICES
+import {
+  resolveRecorderPoint,
+  type RecorderPlacementStorage,
+} from './recorderPlacement'
 import { readCurrentFeatureRevision, prepareFeatureEdit } from './featureLifecycle'
 import { prepareFeatureEditorialProjection } from './featureRevisionProjection'
 import { readFeatureIntentPolicy } from './featureIntentPolicy'
 import { listResolvedProjectProperties } from './property'
+import { removeAcceptedFeatureImage } from './featureGalleryCommands'
 import { executeRevisionBatch } from './revisionBatch'
 // TYPES
 import type { Database } from '#lib/types.js'
@@ -49,6 +54,7 @@ type Receipt = {
   isDraft: number
   isPendingReview: number
   modifiedAt: string
+  archived: number
   completed: number
   sessionRevision: number
 }
@@ -60,20 +66,20 @@ type Receipt = {
 /** Read the current shared record through its session scope.
  * @param ctx Authenticated contributor. @param id Record identity. @returns Scoped receipt, revision and write guard.
  */
-async function recordContext(ctx: Context, id: string) {
+async function recordContext(ctx: Context, id: string, includeArchived = false) {
   const access = researchProjectAccess(ctx, sql`s.projectId`)
   const receipt =
-    await ctx.db.get<Receipt>(sql`SELECT r.featureId,r.sessionId,s.projectId,coalesce(l.historicalSourceLayerId,l.id) layerId,f.layerId actualLayerId,s.code,s.configuration,sl.overrides,f.isDraft,f.isPendingReview,f.modifiedAt,s.status='completed' completed,s.revision sessionRevision
+    await ctx.db.get<Receipt>(sql`SELECT r.archivedAt IS NOT NULL archived,r.featureId,r.sessionId,s.projectId,coalesce(l.historicalSourceLayerId,l.id) layerId,f.layerId actualLayerId,s.code,s.configuration,sl.overrides,f.isDraft,f.isPendingReview,f.modifiedAt,s.status='completed' completed,s.revision sessionRevision
     FROM fieldResearchRecord r JOIN fieldResearchSession s ON s.id=r.sessionId
     JOIN feature f ON f.id=r.featureId AND f.projectId=s.projectId AND f.organisationId=s.organisationId
     JOIN project p ON p.id=s.projectId AND p.isArchived=0
     JOIN organisation o ON o.id=s.organisationId AND o.isArchived=0
     JOIN layer l ON l.id=f.layerId AND l.projectId=s.projectId AND l.isArchived=0
     JOIN fieldResearchSessionLayer sl ON sl.sessionId=s.id AND sl.layerId=coalesce(l.historicalSourceLayerId,l.id)
-    WHERE r.id=${id} AND r.archivedAt IS NULL AND s.isArchived=0 AND f.isArchived=0 AND ${access}`)
+    WHERE r.id=${id} AND (${includeArchived ? 1 : 0}=1 OR r.archivedAt IS NULL) AND s.isArchived=0 AND f.isArchived=0 AND ${access}`)
   if (!receipt) error(404, 'Record unavailable')
   const guard = sql`EXISTS(SELECT 1 FROM fieldResearchRecord r JOIN fieldResearchSession s ON s.id=r.sessionId JOIN project p ON p.id=s.projectId AND p.isArchived=0 JOIN organisation o ON o.id=s.organisationId AND o.isArchived=0 JOIN fieldResearchSessionLayer sl ON sl.sessionId=s.id AND sl.layerId=${receipt.layerId}
-    WHERE r.id=${id} AND r.archivedAt IS NULL AND r.featureId=${receipt.featureId} AND s.id=${receipt.sessionId} AND s.isArchived=0 AND s.revision=${receipt.sessionRevision} AND ${access})`
+    WHERE r.id=${id} AND (r.archivedAt IS NOT NULL)=${receipt.archived} AND r.featureId=${receipt.featureId} AND s.id=${receipt.sessionId} AND s.isArchived=0 AND s.revision=${receipt.sessionRevision} AND ${access})`
   const current = await readCurrentFeatureRevision(ctx.db, {
     featureId: receipt.featureId,
     guard,
@@ -85,8 +91,8 @@ async function recordContext(ctx: Context, id: string) {
 /** Resolve the editor catalogue and intent policy for a scoped record.
  * @param ctx Authenticated contributor. @param id Record identity. @returns Editor context.
  */
-async function editorContext(ctx: Context, id: string) {
-  const record = await recordContext(ctx, id)
+async function editorContext(ctx: Context, id: string, includeArchived = false) {
+  const record = await recordContext(ctx, id, includeArchived)
   const { receipt } = record
   const settings = resolveResearchConfiguration(
     researchConfigurationSchema.parse({
@@ -138,6 +144,37 @@ export async function recorderPhotoScope(ctx: Context, id: string) {
   }
 }
 
+/** Remove one pinned gallery membership from an editable field record.
+ * @param ctx Authenticated contributor. @param input Observed record version and exact image revision.
+ * @returns The refreshed editor after the attributed gallery edit.
+ */
+export async function deleteRecorderPhoto(
+  ctx: Context,
+  input: { id: string; revisionId: string; version: number; photoRevision: string },
+): Promise<RecorderEditor> {
+  const scope = await recorderPhotoScope(ctx, input.id)
+  if (
+    scope.expectedRevisionId !== input.revisionId ||
+    scope.expectedVersion !== input.version
+  )
+    error(409, 'This record changed. Reopen it before saving.')
+  const pin = await ctx.db.get<{
+    imageId: string
+  }>(sql`SELECT imageId FROM featureRevisionImage
+    WHERE featureRevisionId=${input.revisionId} AND imageRevisionId=${input.photoRevision}`)
+  if (!pin) error(404, 'Photo is not in this record')
+  // Pin the contributor's scope and the observed gallery version inside the removal transaction.
+  const removed = await removeAcceptedFeatureImage(ctx.db, {
+    featureId: scope.featureId,
+    imageId: pin.imageId,
+    actorId: ctx.user.id,
+    guard: sql`(${scope.guard}) AND EXISTS(SELECT 1 FROM feature WHERE id=${scope.featureId}
+      AND currentRevisionId=${input.revisionId} AND revisionVersion=${input.version})`,
+  })
+  if (removed !== 'removed') error(409, 'This record changed. Reopen it before saving.')
+  return readRecorderEditor(ctx, input.id)
+}
+
 /** Decode a field without conflating false, zero and unset.
  * @param field Server definition. @param stored Revision field. @returns Editable scalar or option IDs.
  */
@@ -167,7 +204,7 @@ export async function readRecorderEditor(
   ctx: Context,
   id: string,
 ): Promise<RecorderEditor> {
-  const { receipt, current, fields, policy } = await editorContext(ctx, id)
+  const { receipt, current, fields, policy } = await editorContext(ctx, id, true)
   const translation =
     current.content.translations.en ?? Object.values(current.content.translations)[0]
   return {
@@ -177,7 +214,8 @@ export async function readRecorderEditor(
     revisionId: current.revisionId,
     version: current.version,
     modifiedAt: receipt.modifiedAt,
-    editable: editableRecord(receipt, current),
+    manageable: editableRecord(receipt, current),
+    editable: !receipt.archived && editableRecord(receipt, current),
     photoRevisions: current.content.gallery.order.map(
       imageId => current.content.gallery.entries[imageId].imageRevisionId,
     ),
@@ -323,11 +361,13 @@ export function recorderFieldContent(
 
 /** Save unpublished session work with revision, role, catalogue and policy fences.
  * @param ctx Authenticated contributor. @param input Record identity, inspected version and explicit edits.
+ * @param bucket Published map and model storage for validating revised placement.
  * @returns Refreshed editor. @remarks Clearing Draft never publishes the Feature. Published records use the main editorial workflow.
  */
 export async function saveRecorderEditor(
   ctx: Context,
   input: RecorderEdit,
+  bucket?: RecorderPlacementStorage,
 ): Promise<RecorderEditor> {
   const {
     receipt,
@@ -340,6 +380,9 @@ export async function saveRecorderEditor(
     error(403, 'This record is read-only in Recorder')
   if (receipt.modifiedAt !== input.modifiedAt)
     error(409, 'This record changed. Reopen it before saving.')
+  const point = input.placement
+    ? await resolveRecorderPoint(ctx, receipt.sessionId, input.placement, bucket)
+    : null
   const type = requireFeatureType(policy.types, input.status.featureType)
   if (
     current.content.placement.location &&
@@ -378,6 +421,11 @@ export async function saveRecorderEditor(
             generated: false,
           }
       }
+      if (input.placement) {
+        previous.placement.geometry = point
+          ? { type: 'Point', coordinates: point }
+          : { type: 'GeometryCollection', geometries: [] }
+      }
       previous.profile.featureType = type.id
       previous.profile.kind = type.kind ?? (type.id === 'business' ? 'place' : 'object')
       previous.profile.associationRelation =
@@ -409,6 +457,14 @@ export async function saveRecorderEditor(
         reclassifyUnlinkedCapture: type.id !== previous.profile.featureType,
         identity: { actorId: ctx.user.id, preserveDraft: input.status.isDraft },
       })
+      if (input.placement) {
+        projection.statements.push(
+          ctx.db
+            .update(fieldResearchRecord)
+            .set(input.placement)
+            .where(eq(fieldResearchRecord.id, input.id)),
+        )
+      }
       projection.statements.push(
         ctx.db
           .update(feature)
@@ -436,4 +492,63 @@ export async function saveRecorderEditor(
   )
     error(409, 'This record changed. Reopen it before saving.')
   return readRecorderEditor(ctx, input.id)
+}
+
+/** Archive, restore or permanently remove a capture under the same permission rules as editing.
+ * @param ctx Authenticated contributor. @param input Observed record and requested action.
+ * @returns Nothing after the atomic change.
+ * @remarks Deletion removes the receipt and archives its unpublished Feature. Immutable Feature history stays available to Hype audit tools.
+ */
+export async function manageRecorderRecord(
+  ctx: Context,
+  input: {
+    id: string
+    action: 'archive' | 'restore' | 'delete'
+    revisionId: string
+    version: number
+  },
+): Promise<void> {
+  const { receipt, current, guard } = await recordContext(ctx, input.id, true)
+  if (!editableRecord(receipt, current))
+    error(403, 'This record is read-only in Recorder')
+  if (current.revisionId !== input.revisionId || current.version !== input.version)
+    error(409, 'The record changed. Refresh and try again.')
+  const fence = sql`(${guard}) AND EXISTS(SELECT 1 FROM feature f JOIN fieldResearchSession s ON s.id=${receipt.sessionId}
+    WHERE f.id=${receipt.featureId} AND f.currentRevisionId=${input.revisionId} AND f.isArchived=0 AND f.isPublished=0
+    AND f.layerId=${receipt.actualLayerId} AND s.status!='completed')`
+  const now = new Date().toISOString()
+  const plan =
+    input.action === 'delete'
+      ? await prepareFeatureEdit(ctx.db, {
+          featureId: receipt.featureId,
+          expectedRevisionId: input.revisionId,
+          expectedVersion: input.version,
+          actorId: ctx.user.id,
+          guard: fence,
+          state: { isArchived: true, isPublished: false },
+          reason: 'Recorder capture deleted',
+          validate: () => [],
+          derive: content => content,
+        })
+      : null
+  if (input.action === 'delete' && !plan)
+    error(409, 'The record changed. Refresh and try again.')
+  // Commit the Feature state, receipt removal and session timestamp together.
+  const changed = await executeRevisionBatch(ctx.db, plan?.guard ?? fence, [
+    ...(plan?.statements ?? []),
+    input.action === 'delete'
+      ? ctx.db.delete(fieldResearchRecord).where(eq(fieldResearchRecord.id, input.id))
+      : ctx.db
+          .update(fieldResearchRecord)
+          .set({
+            archivedAt: input.action === 'archive' ? now : null,
+            archivedBy: input.action === 'archive' ? ctx.user.id : null,
+          })
+          .where(eq(fieldResearchRecord.id, input.id)),
+    ctx.db
+      .update(fieldResearchSession)
+      .set({ updatedAt: now })
+      .where(eq(fieldResearchSession.id, receipt.sessionId)),
+  ])
+  if (!changed) error(409, 'The record changed. Refresh and try again.')
 }

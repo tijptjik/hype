@@ -1,6 +1,9 @@
+export const unnamedRecorderBuilding = 'Unnamed Building'
+
 /** Mobile projections contain only the internal session label and visible location context. */
 export type RecorderOption = { id: string; name: string }
 export type RecorderSession = RecorderOption & {
+  projectImageRevision?: string | null
   updatedAt: string
   completed: boolean
   captureIssue: string | null
@@ -29,11 +32,20 @@ export function recorderLocationAddresses(
   return addresses
 }
 
+export type RecorderActionRevision = { revisionId: string; version: number }
+
 export type RecorderRecord = {
+  /** Null for read-only records. Older servers omit the action projection. */
+  actionRevision?: RecorderActionRevision | null
+  updatedAt?: string | null
+  archived?: boolean
   id: string
   featureId: string | null
   title: string | null
   identifierTags: string[]
+  description?: string | null
+  /** Visible photos in display order, beginning with the card thumbnail. Older servers supply only the thumbnail. */
+  photoRevisions?: string[]
   thumbnailRevision: string | null
   spatialRealm: SpatialRealm | null
   locationId: string | null
@@ -42,10 +54,15 @@ export type RecorderRecord = {
 
 export type SpatialRealm = 'interior' | 'exterior'
 export type MapPoint = [number, number]
-export type RecorderMap = RecorderOption & { hash: string; unitId: string | null }
+export type RecorderMap = RecorderOption & {
+  hash: string
+  unitId: string | null
+  calibration?: import('../indoor/planCalibration').PlanCalibration | null
+}
 export type RecorderPlace = RecorderOption & {
   kind: 'premises' | 'building' | 'building_part'
   address: string
+  streetName?: string
   addressSortKey: string
   exteriorUrl: string | null
   maps: RecorderMap[]
@@ -74,6 +91,8 @@ export type FacadePin = {
   direction: string
   /** Percent across and up the facade, independent of the displayed texture. */
   percent: MapPoint | null
+  /** Signed metres from the facade reference plane to the picked mesh. */
+  depth?: number
   blend: number
   alignmentRevision: number
   floorId?: string

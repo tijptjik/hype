@@ -19,3 +19,25 @@ export const saveRecorder = command(
   'unchecked',
   (_input: RecorderEdit): RecorderEditor => remoteOnly(),
 )
+
+/** @param input Observed capture and action. @returns Nothing after the authorized change. */
+export const manageRecorder = command(
+  'unchecked',
+  (_input: {
+    id: string
+    action: 'archive' | 'restore' | 'delete'
+    revisionId: string
+    version: number
+  }): void => remoteOnly(),
+)
+
+/** @param input Observed record version and selected gallery revision. @returns Updated editor. */
+export const removeRecorderPhoto = command(
+  'unchecked',
+  (_input: {
+    id: string
+    revisionId: string
+    version: number
+    photoRevision: string
+  }): RecorderEditor => remoteOnly(),
+)

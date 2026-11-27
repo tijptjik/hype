@@ -1,6 +1,7 @@
 <script lang="ts">
 // SVELTE
-import { onDestroy, untrack } from 'svelte'
+import { onDestroy, untrack, tick } from 'svelte'
+import { SvelteMap } from 'svelte/reactivity'
 import { pushState, replaceState } from '$app/navigation'
 import { page } from '$app/state'
 // I18N
@@ -8,25 +9,46 @@ import { t, errorMessage } from './i18n'
 // COMPONENTS
 import Selector from './Selector.svelte'
 import { selectorIcons as icons } from './selectorIcons'
+import { longPress } from './longPress'
+import RecordActions, { type PhotoAction } from './RecordActions.svelte'
+import type { RecorderEditor as EditorData } from '../../../../src/lib/fieldResearch/recorderEditor'
 import RecordEditor from './RecordEditor.svelte'
 import RecordIdentity from './RecordIdentity.svelte'
 import RecordIndex from './RecordIndex.svelte'
+import PullToRefresh from './PullToRefresh.svelte'
+import RecordMapButtons from './RecordMapButtons.svelte'
+import SessionRecordMap from './SessionRecordMap.svelte'
+import RecordGlobalMap from './RecordGlobalMap.svelte'
 import { recorderLocationAddresses } from '../../../../src/lib/fieldResearch/recorder'
 import BottomMenu from './BottomMenu.svelte'
+import Thumbnail from './Thumbnail.svelte'
 import { facilitySymbol } from '../../../../src/lib/indoor/facilities'
 import { fly } from 'svelte/transition'
+import { flip } from 'svelte/animate'
 import SessionMap from './SessionMap.svelte'
+import { loadingThumbnails } from './thumbnailCache'
 // API
 import {
   recordFeature,
+  duplicateRecorderRecord,
   recorderLocations,
-  recorderRecords,
+  recorderIndex,
   recorderSessions,
 } from './api/recorderSessions.remote'
 // TYPES
+import type { PhotoQueue } from './photoQueue.svelte'
+import { emptyFilters, type RecordFilterDetails } from './recordFilters'
+import {
+  accessLost,
+  reconcileRows,
+  type RecordCache,
+  type SessionIndex,
+} from './recordCache'
+import { manageRecorder, removeRecorderPhoto } from './api/recorderEditor.remote'
 import type { IndexView } from './recordGroups'
 import type { RecordDraft } from './recordDraft'
 import type {
+  RecorderActionRevision,
   RecorderLocation,
   RecorderRecord,
   RecorderPin,
@@ -37,10 +59,14 @@ import type {
 
 let {
   message,
+  uploads,
+  recordCache,
   account = null,
   onSignOut,
 }: {
   message: string
+  uploads: PhotoQueue
+  recordCache: RecordCache
   account?: { name: string | null; image?: string | null; email?: string | null } | null
   onSignOut?: () => Promise<void>
 } = $props()
@@ -55,18 +81,147 @@ async function signOut(): Promise<void> {
   await onSignOut?.()
 }
 let sessions = $state<RecorderSession[]>([])
+let sessionsLoaded = $state(false)
+const sessionCache = new Map<string, SessionIndex>()
+const sessionViews = new Map<
+  string,
+  {
+    filters: ReturnType<typeof emptyFilters>
+    view: IndexView
+    filterDetails?: RecordFilterDetails
+    selectedId: string
+    realm: SpatialRealm | null
+    pin: RecorderPin | null
+  }
+>()
+let sessionLoaded = $state(false)
 let session = $state<RecorderSession | null>(null)
 let places = $state<RecorderLocation[]>([])
-let records = $state<RecorderRecord[]>([])
-let indexView = $state<IndexView>({ mode: 'all', oldestFirst: false, collapsed: [] })
+let savedRecords = $state<RecorderRecord[]>([])
+type RecordAction = 'archive' | 'restore' | 'delete'
+const pendingActions = new SvelteMap<string, RecordAction>()
+let records = $derived(
+  pendingActions.size ? applyRecordActions(savedRecords, pendingActions) : savedRecords,
+)
+let actionError = $state('')
+
+/** Show pending changes over the latest index, retaining the server rows for rollback.
+ * @param rows Captures in their original order. @param actions Changes keyed by capture ID.
+ * @returns Visible records with their projected archive state.
+ */
+function applyRecordActions(
+  rows: RecorderRecord[],
+  actions: ReadonlyMap<string, RecordAction>,
+): RecorderRecord[] {
+  return rows.flatMap(row => {
+    const action = actions.get(row.id)
+    if (action === 'delete') return []
+    return action ? [{ ...row, archived: action === 'archive' }] : [row]
+  })
+}
+let headerHeight = $state(0)
+let filterDetails = $state.raw<RecordFilterDetails>()
+let filters = $state(emptyFilters())
+let indexView = $state<IndexView>({
+  mode: 'all',
+  sort: 'update_time',
+  ascending: false,
+  collapsed: [],
+})
 let screen = $state<'sessions' | 'session' | 'records'>('sessions')
 let route = $derived(page.state.recorder)
 let realm = $state<SpatialRealm | null>(null)
 let pin = $state<RecorderPin | null>(null)
+const onIndex = $derived(route?.view === 'session' || route?.view === 'records')
+let recordIndex = $state<RecordIndex>()
+const mapView = $derived(
+  route?.view === 'sessionMap' || route?.view === 'globalMap' ? route.view : null,
+)
+const streetMapOpen = $derived(mapView !== null)
+const mapSessionId = $derived(route?.sessionId)
+const mapRecordId = $derived(route?.recordId)
+// Keep one rendered street map for the current session and its selected destination.
+let retainedMap = $state.raw<{
+  sessionId: string
+  view: 'sessionMap' | 'globalMap'
+  recordId?: string
+  openedAt: number
+  failed?: boolean
+}>()
+$effect(() => {
+  const id = session?.id
+  const previous = untrack(() => retainedMap)
+  if (!id || previous?.sessionId !== id) retainedMap = undefined
+  const view = mapView
+  if (id && mapSessionId === id && view) {
+    const recordId = mapRecordId
+    // Remount on a different destination and periodically let the tile index refresh.
+    if (
+      previous?.sessionId !== id ||
+      previous.view !== view ||
+      previous.recordId !== recordId ||
+      previous.failed ||
+      (view === 'globalMap' && Date.now() - previous.openedAt >= 300_000)
+    ) {
+      retainedMap = { sessionId: id, view, recordId, openedAt: Date.now() }
+    }
+  }
+})
+// The index keeps its session map ready. Other screens release an unused map after a short visit.
+$effect(() => {
+  if (!retainedMap || streetMapOpen || (onIndex && retainedMap.view === 'sessionMap'))
+    return
+  const timer = setTimeout(() => {
+    retainedMap = undefined
+  }, 120_000)
+  return () => clearTimeout(timer)
+})
+let retainedRecord = $derived(
+  retainedMap?.recordId
+    ? records.find(row => row.id === retainedMap?.recordId)
+    : undefined,
+)
 let recordOnMap = $derived(records.find(row => row.id === route?.recordId))
 let loading = $state(true)
 let saving = $state(false)
 let failure = $state('')
+// Give the index its first paint and let lazy thumbnails register before scheduling the filter catalogue and map.
+$effect(() => {
+  const id = session?.id
+  if (
+    !id ||
+    !onIndex ||
+    mapSessionId !== id ||
+    !sessionLoaded ||
+    loading ||
+    !recordIndex ||
+    recordIndex.isLoading() ||
+    loadingThumbnails.size
+  )
+    return
+  const index = recordIndex
+  const needsMap = retainedMap?.sessionId !== id || retainedMap.view !== 'sessionMap'
+  if (!needsMap && !index.needsFilterPreload()) return
+  let idle: number | undefined
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const preload = () => {
+    void index.loadDetails()
+    if (needsMap)
+      retainedMap = { sessionId: id, view: 'sessionMap', openedAt: Date.now() }
+  }
+  let frame = requestAnimationFrame(() => {
+    frame = requestAnimationFrame(() => {
+      if (typeof requestIdleCallback === 'function')
+        idle = requestIdleCallback(preload, { timeout: 1000 })
+      else timer = setTimeout(preload, 0)
+    })
+  })
+  return () => {
+    cancelAnimationFrame(frame)
+    if (idle !== undefined) cancelIdleCallback(idle)
+    clearTimeout(timer)
+  }
+})
 let notice = $state('')
 let layerId = $state('')
 let pendingRecord: {
@@ -75,14 +230,15 @@ let pendingRecord: {
   layerId: string
   placement: RecorderPlacement
 } | null = null
+let copyRequest: { sessionId: string; sourceId: string; id: string } | null = null
 let request = 0
 onDestroy(() => {
   request++
 })
 let selectedId = $state('')
-let interruptDialog: HTMLDialogElement
 let activeVisit = ''
 let lastView = ''
+let indexScroll = 0
 let assignedPlace = $derived(places.find(row => row.id === selectedId))
 let selectedPlace = $derived(
   assignedPlace ??
@@ -129,34 +285,112 @@ async function load(): Promise<void> {
   const view = screen
   failure = ''
   loading = true
+  let acceptCached = !sessionLoaded
+  if (selected && acceptCached) {
+    void recordCache.readIndex(selected.id).then(cached => {
+      if (
+        current !== request ||
+        !acceptCached ||
+        !cached ||
+        !Array.isArray(cached.records) ||
+        !Array.isArray(cached.places)
+      )
+        return
+      places = cached.places
+      savedRecords = cached.records
+      sessionCache.set(selected.id, cached)
+      sessionLoaded = true
+    })
+  }
   try {
     if (!selected || view === 'sessions') {
       const query = recorderSessions()
       await query.refresh()
       const rows = await query
-      if (current === request) sessions = rows
+      if (current === request) {
+        for (const id of sessionCache.keys()) {
+          if (!rows.some(row => row.id === id)) forgetSession(id)
+        }
+        sessions = rows
+        sessionsLoaded = true
+      }
     } else {
       const locationsQuery = recorderLocations(selected.id)
-      const recordsQuery = recorderRecords(selected.id)
+      const recordsQuery = recorderIndex(selected.id)
+      let latestUpload = uploads.lastResult
       await Promise.all([locationsQuery.refresh(), recordsQuery.refresh()])
-      const [locations, captures] = await Promise.all([locationsQuery, recordsQuery])
+      const locations = await locationsQuery
+      let captures = await recordsQuery
+      // An upload can finish while the slower location request still holds the old index.
+      while (current === request && latestUpload !== uploads.lastResult) {
+        latestUpload = uploads.lastResult
+        await recordsQuery.refresh()
+        captures = await recordsQuery
+      }
       if (current === request) {
-        places = locations
-        records = captures
+        acceptCached = false
+        const retained = new Set(captures.map(row => row.id))
+        for (const row of savedRecords) {
+          if (!retained.has(row.id)) {
+            recordCache.saveEditor(selected.id, row.id, null)
+            drafts.delete(row.id)
+          }
+        }
+        places = reconcileRows(places, locations)
+        savedRecords = reconcileRows(savedRecords, captures)
+        const index = { places, records: savedRecords }
+        sessionCache.set(selected.id, index)
+        recordCache.saveIndex(selected.id, index)
+        sessionLoaded = true
       }
     }
-  } catch {
-    if (current === request)
-      failure = t(
-        view === 'session'
-          ? 'load_failed_locations'
-          : view === 'sessions'
-            ? 'load_failed_sessions'
-            : 'load_failed_records',
-      )
+  } catch (cause) {
+    if (current !== request) return
+    if (accessLost(cause)) {
+      acceptCached = false
+      if (selected) {
+        forgetSession(selected.id)
+        sessionLoaded = false
+        savedRecords = []
+        places = []
+        filterDetails = undefined
+        if (!onIndex) interrupt()
+      } else {
+        for (const id of sessionCache.keys()) forgetSession(id)
+        sessions = []
+        sessionsLoaded = false
+      }
+    }
+    failure = t(
+      view === 'session'
+        ? 'load_failed_locations'
+        : view === 'sessions'
+          ? 'load_failed_sessions'
+          : 'load_failed_records',
+    )
   } finally {
     if (current === request) loading = false
   }
+}
+/** Remove the session’s previously authorized records and local view state. */
+function forgetSession(id: string): void {
+  for (const row of sessionCache.get(id)?.records ?? []) drafts.delete(row.id)
+  recordCache.forgetSession(id)
+  sessionCache.delete(id)
+  sessionViews.delete(id)
+}
+/** Retain each visited session's data and display choices for immediate return navigation. */
+function rememberSession(): void {
+  if (!session || !sessionLoaded) return
+  sessionCache.set(session.id, { places, records: savedRecords })
+  sessionViews.set(session.id, {
+    filters,
+    view: indexView,
+    filterDetails,
+    selectedId,
+    realm,
+    pin,
+  })
 }
 // Shallow history gives the Android WebView one back entry per screen, including the location picker.
 $effect(() => {
@@ -167,6 +401,7 @@ $effect(() => {
         ? sessions.find(item => item.id === next.sessionId)
         : undefined
     if (!target) {
+      rememberSession()
       screen = 'sessions'
       session = null
       notice = ''
@@ -174,49 +409,245 @@ $effect(() => {
       void load()
       return
     }
-    if (session?.id !== target.id) {
+    const changedSession = session?.id !== target.id
+    if (changedSession) {
+      rememberSession()
       session = target
+      const cached = sessionCache.get(target.id)
+      sessionLoaded = Boolean(cached)
       layerId =
         target.layers.find(row => row.id === target.defaultLayerId)?.id ??
         (target.layers.length === 1 ? target.layers[0].id : '')
-      indexView = { mode: 'all', oldestFirst: false, collapsed: [] }
-      places = []
-      selectedId = notice = ''
-      records = []
-      realm = null
-      pin = null
+      const remembered = sessionViews.get(target.id)
+      filterDetails = remembered?.filterDetails
+      filters = remembered?.filters ?? emptyFilters()
+      indexView = remembered?.view ?? {
+        mode: 'all',
+        sort: 'update_time',
+        ascending: false,
+        collapsed: [],
+      }
+      places = cached?.places ?? []
+      selectedId = remembered?.selectedId ?? ''
+      notice = ''
+      savedRecords = cached?.records ?? []
+      realm = remembered?.realm ?? null
+      pin = remembered?.pin ?? null
     }
     const nextScreen =
       next?.view === 'records' || next?.view === 'recordMap' ? 'records' : 'session'
     const reload =
+      changedSession ||
+      ((next?.view === 'session' || next?.view === 'records') &&
+        next.view !== lastView) ||
       screen !== nextScreen ||
+      (lastView === 'edit' && next?.view !== 'edit') ||
       (next?.view === 'session' &&
         (!places.length || lastView === 'edit' || lastView === 'recordMap'))
+    const restoreIndex =
+      lastView === 'edit' && (next?.view === 'session' || next?.view === 'records')
     lastView = next?.view ?? ''
     screen = nextScreen
     if (reload) void load()
+    if (restoreIndex)
+      void tick().then(() => window.scrollTo({ top: indexScroll, behavior: 'instant' }))
   })
 })
+let actions = $state<RecordActions>()
+let removedPhoto = $state.raw<EditorData>()
+let discardOnLeave: string | undefined
+
+function openActions(
+  row: RecorderRecord,
+  photo?: PhotoAction,
+  revision = row.actionRevision,
+): void {
+  if (!saving && !pendingActions.has(row.id)) void actions?.open(row, photo, revision)
+}
+
+// Update the overview thumbnail when an upload finishes after its editor has closed.
+function updateGallery(result: EditorData): void {
+  const row = savedRecords.find(item => item.id === result.id)
+  if (
+    !session ||
+    !row ||
+    (row.actionRevision && row.actionRevision.version > result.version)
+  )
+    return
+  row.updatedAt = result.modifiedAt
+  row.actionRevision =
+    result.manageable || result.editable
+      ? { revisionId: result.revisionId, version: result.version }
+      : null
+  row.photoRevisions = result.photoRevisions
+  if (!row.thumbnailRevision || !result.photoRevisions.includes(row.thumbnailRevision))
+    row.thumbnailRevision = result.photoRevisions[0] ?? null
+  recordCache.saveEditor(session.id, row.id, result)
+  if (sessionLoaded)
+    recordCache.saveIndex(session.id, { places, records: savedRecords })
+}
+
+$effect(() => {
+  const result = uploads.lastResult
+  if (result) untrack(() => updateGallery(result))
+})
+
+async function deletePhoto(
+  row: RecorderRecord,
+  photoRevision: string,
+  revision: RecorderActionRevision,
+): Promise<boolean> {
+  if (!session || saving || uploads.jobs.some(job => job.recordId === row.id))
+    return false
+  const sessionId = session.id
+  saving = true
+  actionError = ''
+  try {
+    const result = await removeRecorderPhoto({
+      id: row.id,
+      photoRevision,
+      revisionId: revision.revisionId,
+      version: revision.version,
+    })
+    recordCache.saveEditor(sessionId, row.id, result)
+    if (session?.id === sessionId) {
+      removedPhoto = result
+      updateGallery(result)
+      void load()
+    } else {
+      sessionCache.delete(sessionId)
+      recordCache.saveIndex(sessionId, null)
+    }
+    return true
+  } catch {
+    actionError = t('delete_photo_failed')
+    return false
+  } finally {
+    saving = false
+  }
+}
 function openSession(id: string): void {
   if (saving) return
   activeVisit = crypto.randomUUID()
   window.scrollTo({ top: 0, behavior: 'instant' })
   pushState('', { recorder: { sessionId: id, view: 'session', visit: activeVisit } })
 }
-function navigate(view: 'map' | 'recordMap' | 'edit', recordId?: string): void {
+function navigate(
+  view: 'map' | 'recordMap' | 'globalMap' | 'sessionMap' | 'edit',
+  recordId?: string,
+): void {
+  if (route?.view === 'session' || route?.view === 'records')
+    indexScroll = window.scrollY
   if (session)
     pushState('', {
       recorder: { view, sessionId: session.id, visit: activeVisit, recordId },
     })
+  if (view === 'edit') window.scrollTo({ top: 0, behavior: 'instant' })
 }
 function back(): void {
   history.back()
 }
 function interrupt(): void {
-  interruptDialog.close()
   activeVisit = ''
   pendingRecord = null
   replaceState('', {})
+}
+async function duplicate(source: RecorderRecord): Promise<void> {
+  if (!session || session.completed || session.captureIssue || saving) return
+  const sessionId = session.id
+  const visit = activeVisit
+  const origin = route
+  if (copyRequest?.sourceId !== source.id || copyRequest.sessionId !== sessionId)
+    copyRequest = { sessionId, sourceId: source.id, id: crypto.randomUUID() }
+  saving = true
+  notice = ''
+  try {
+    const id = await duplicateRecorderRecord(copyRequest)
+    copyRequest = null
+    if (
+      session?.id !== sessionId ||
+      visit !== activeVisit ||
+      route?.view !== origin?.view ||
+      route?.recordId !== origin?.recordId
+    )
+      return
+    savedRecords = [
+      ...savedRecords,
+      { ...source, id, actionRevision: undefined, identifierTags: [] },
+    ]
+    pushState('', {
+      recorder: { view: 'edit', sessionId, visit, recordId: id, newRecord: true },
+    })
+    window.scrollTo({ top: 0, behavior: 'instant' })
+    void load()
+  } catch (error) {
+    notice = errorMessage(error, 'duplicate_failed')
+  } finally {
+    saving = false
+  }
+}
+function beginCapture(): void {
+  if (!session) return
+  indexScroll = window.scrollY
+  pushState('', {
+    recorder: {
+      view: 'map',
+      sessionId: session.id,
+      visit: activeVisit,
+      chooseAddress: true,
+    },
+  })
+}
+async function manageRecord(
+  row: RecorderRecord,
+  action: 'archive' | 'restore' | 'delete',
+  detail: RecorderActionRevision,
+): Promise<void> {
+  if (!session || saving || pendingActions.has(row.id)) return
+  if (
+    route?.view === 'edit' &&
+    route.recordId === row.id &&
+    editorDirty &&
+    !window.confirm(t('discard_unsaved_record_changes'))
+  )
+    return
+  const sessionId = session.id
+  actionError = ''
+  pendingActions.set(row.id, action)
+  try {
+    await manageRecorder({
+      id: row.id,
+      action,
+      revisionId: detail.revisionId,
+      version: detail.version,
+    })
+    drafts.delete(row.id)
+    // Commit only this row, including when the contributor has moved to another session.
+    const change = new Map([[row.id, action]])
+    const cached = sessionCache.get(sessionId)
+    if (cached) {
+      cached.records = applyRecordActions(cached.records, change)
+      recordCache.saveIndex(sessionId, cached)
+    }
+    recordCache.saveEditor(sessionId, row.id, null)
+    if (session?.id === sessionId)
+      savedRecords = applyRecordActions(savedRecords, change)
+    if (
+      session?.id === sessionId &&
+      route?.view === 'edit' &&
+      route.recordId === row.id
+    ) {
+      discardOnLeave = row.id
+      back()
+    }
+  } catch {
+    actionError = t('record_action_rolled_back', {
+      record: row.title || recordAddress(row),
+    })
+  } finally {
+    pendingActions.delete(row.id)
+    if (session?.id === sessionId) void load()
+  }
 }
 async function capture(placement: RecorderPlacement): Promise<void> {
   if (!session || session.completed || session.captureIssue || !layerId || saving)
@@ -240,8 +671,8 @@ async function capture(placement: RecorderPlacement): Promise<void> {
       realm = placement.spatialRealm
       pin = placement.pin
       // Show the capture's placement immediately while its saved identifier loads.
-      records = [
-        ...records,
+      savedRecords = [
+        ...savedRecords,
         {
           ...placement,
           id: recordId,
@@ -274,45 +705,143 @@ async function capture(placement: RecorderPlacement): Promise<void> {
 
 {#if session}
   <header
+    use:longPress={route?.view === 'edit' && recordOnMap
+      ? () => {
+          if (recordOnMap) openActions(recordOnMap)
+        }
+      : undefined}
+    bind:offsetHeight={headerHeight}
     class="bg-canvas border-line sticky top-0 z-10 flex items-center justify-between gap-3 border-b pt-[max(0.5rem,env(safe-area-inset-top))] pb-2"
   >
-    {#if route?.view === 'edit'}
-      <button
-        type="button"
-        class="min-h-11 px-2"
-        aria-label={t('records')}
-        onclick={back}
-      >
-        ‹
-      </button>
-    {/if}
+    <BottomMenu {account} onSignOut={onSignOut ? signOut : undefined} />
     <h1 class="min-w-0 flex-1 text-xl leading-tight font-semibold break-words">
       {session.name}
     </h1>
+    {#if !route?.recordId && !streetMapOpen}
+      <button
+        type="button"
+        aria-label={t('session_map')}
+        class="grid size-11 place-items-center"
+        onclick={() => navigate('sessionMap')}
+      >
+        <svg
+          aria-hidden="true"
+          class="size-6"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.7"
+        >
+          <path d="m3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16M15 5v16" />
+        </svg>
+      </button>
+    {/if}
     <button
       type="button"
       disabled={saving}
-      aria-label={t('interrupt_session')}
-      class="bg-panel grid size-11 shrink-0 place-items-center rounded-full text-xl"
+      aria-label={t(
+        streetMapOpen
+          ? 'close_map'
+          : route?.recordId
+            ? 'close_record'
+            : 'interrupt_session',
+      )}
+      class="grid size-11 shrink-0 place-items-center text-xl"
       onclick={() => {
-        interruptDialog.showModal()
-        interruptDialog.querySelectorAll('button')[1]?.focus()
+        if (streetMapOpen || route?.recordId) {
+          back()
+          return
+        }
+        interrupt()
       }}
     >
       ×
     </button>
   </header>
 {:else}
-  <h1 class="text-3xl font-semibold">{t('sessions')}</h1>
+  <header class="bg-canvas sticky top-0 z-10 flex items-center gap-3">
+    <BottomMenu {account} onSignOut={onSignOut ? signOut : undefined} />
+    <h1 class="text-3xl font-semibold">{t('sessions')}</h1>
+  </header>
+{/if}
+{#if session}
+  {#key session.id}
+    <RecordActions
+      bind:this={actions}
+      {recordAddress}
+      {saving}
+      onmanage={manageRecord}
+      ondeletephoto={deletePhoto}
+      onduplicate={session.completed || session.captureIssue ? undefined : duplicate}
+      pendingPhotos={new Set(uploads.jobs.map(job => job.recordId))}
+    />
+  {/key}
+{/if}
+{#if actionError}
+  <div
+    role="alert"
+    class="border-danger bg-panel text-ink sticky top-[var(--error-top)] z-20 flex items-center justify-between gap-2 rounded-xl border px-3"
+    style:--error-top={`${headerHeight}px`}
+  >
+    {actionError}
+    <button
+      type="button"
+      aria-label={t('close')}
+      class="grid size-11 shrink-0 place-items-center"
+      onclick={() => (actionError = '')}
+    >
+      ×
+    </button>
+  </div>
 {/if}
 {#if message}
   <p role="status">{message}</p>
 {/if}
+{#if session && retainedMap?.sessionId === session.id}
+  {#key retainedMap}
+    <div
+      class={streetMapOpen
+        ? 'contents'
+        : onIndex && retainedMap.view === 'sessionMap'
+          ? 'pointer-events-none invisible fixed inset-x-0 bottom-[calc(var(--queue-space)+var(--menu-space))] flex flex-col overflow-hidden px-4 pt-3 [&>section]:w-screen'
+          : 'hidden'}
+      style:top={headerHeight + 'px'}
+      inert={!streetMapOpen}
+    >
+      {#if retainedMap.view === 'sessionMap'}
+        <SessionRecordMap
+          active={streetMapOpen}
+          onstartfailure={() => {
+            if (retainedMap) retainedMap.failed = true
+          }}
+          projectImageRevision={session.projectImageRevision}
+          {records}
+          {places}
+          {recordAddress}
+          onactions={openActions}
+          onedit={id => navigate('edit', id)}
+        />
+      {:else}
+        <RecordGlobalMap record={retainedRecord} {places} />
+      {/if}
+    </div>
+  {/key}
+{/if}
 {#if session && route?.view === 'edit' && route.recordId}
   {#key route.recordId}
     <RecordEditor
+      {recordCache}
+      sessionId={session.id}
+      {uploads}
       id={route.recordId}
       newRecord={route.newRecord}
+      archived={recordOnMap?.archived}
+      summaryRecord={recordOnMap}
+      {removedPhoto}
+      actionBusy={saving || pendingActions.has(route.recordId)}
+      onactions={(photo, revision) => {
+        if (recordOnMap) openActions(recordOnMap, photo, revision)
+      }}
       onsaved={id => {
         if (route?.view === 'edit' && route.recordId === id) {
           notice = t('changes_saved')
@@ -321,19 +850,28 @@ async function capture(placement: RecorderPlacement): Promise<void> {
       }}
       draft={drafts.get(route.recordId)}
       onleave={(id, draft) => {
-        if (draft) drafts.set(id, draft)
+        if (draft && sessionLoaded && discardOnLeave !== id) drafts.set(id, draft)
         else drafts.delete(id)
+        if (discardOnLeave === id) discardOnLeave = undefined
       }}
       ondirty={value => (editorDirty = value)}
     >
       {#snippet identity(title)}
-        <RecordIdentity
-          heading
-          address={recordOnMap ? recordAddress(recordOnMap) : t('no_record_address')}
-          tags={recordOnMap?.identifierTags ?? []}
-          {title}
-          realm={recordOnMap?.spatialRealm}
-        />
+        <div class="flex items-start gap-2">
+          <RecordIdentity
+            heading
+            address={recordOnMap ? recordAddress(recordOnMap) : t('no_record_address')}
+            tags={recordOnMap?.identifierTags ?? []}
+            {title}
+            realm={recordOnMap?.spatialRealm}
+            archived={recordOnMap?.archived}
+          />
+          <RecordMapButtons
+            locator={Boolean(recordOnMap?.locationId && recordOnMap?.spatialRealm)}
+            onglobal={() => navigate('globalMap', route?.recordId)}
+            onlocator={() => navigate('recordMap', route?.recordId)}
+          />
+        </div>
       {/snippet}
     </RecordEditor>
   {/key}
@@ -360,21 +898,33 @@ async function capture(placement: RecorderPlacement): Promise<void> {
     {#if notice && route.view === 'map'}
       <p role="status">{notice}</p>
     {/if}
-    <SessionMap
-      {places}
-      {selectedId}
-      {realm}
-      {pin}
-      {saving}
-      canCapture={!session.completed && !session.captureIssue && !!layerId}
-      onuse={(locationId, spatialRealm, pin) =>
-        capture({ locationId, spatialRealm, pin })}
-      oncancel={back}
-      record={route.view === 'recordMap' ? recordOnMap : undefined}
-    />
+    {#key route.view + ':' + (route.recordId ?? session.id)}
+      <SessionMap
+        {places}
+        chooseAddress={route.chooseAddress}
+        {selectedId}
+        {realm}
+        {pin}
+        {saving}
+        canCapture={!session.completed && !session.captureIssue && !!layerId}
+        onuse={(locationId, spatialRealm, pin) =>
+          capture({ locationId, spatialRealm, pin })}
+        oncancel={back}
+        onupdated={async () => {
+          if (session && route?.recordId) {
+            recordCache.saveEditor(session.id, route.recordId, null)
+          }
+          await load()
+        }}
+        record={route.view === 'recordMap' ? recordOnMap : undefined}
+      />
+    {/key}
   </section>
-{:else}
-  {#if loading}
+{:else if !streetMapOpen}
+  {#key session?.id}
+    <PullToRefresh disabled={loading || saving} onrefresh={load} />
+  {/key}
+  {#if loading && !(session ? sessionLoaded : sessionsLoaded)}
     <div
       class="grid content-start gap-2"
       role="status"
@@ -407,7 +957,7 @@ async function capture(placement: RecorderPlacement): Promise<void> {
         </div>
       {/each}
     </div>
-  {:else if failure}
+  {:else if failure && !(session ? sessionLoaded : sessionsLoaded)}
     <p role="alert">{failure}</p>
     <button type="button" class="border-line min-h-12 rounded-xl border" onclick={load}>
       {t('retry')}
@@ -415,13 +965,25 @@ async function capture(placement: RecorderPlacement): Promise<void> {
   {:else if screen === 'sessions'}
     <ul class="grid gap-2">
       {#each sessions as item (item.id)}
-        <li>
+        <li animate:flip={{ duration: 180 }} in:fly={{ y: 12, duration: 180 }}>
           <button
             type="button"
             class="bg-panel flex min-h-16 w-full items-center justify-between gap-3 rounded-2xl px-4 py-3 text-left font-semibold"
             onclick={() => openSession(item.id)}
           >
-            <span class="min-w-0 break-words">{item.name}</span
+            {#if item.projectImageRevision}
+              <Thumbnail
+                project
+                revision={item.projectImageRevision}
+                class="size-10 shrink-0 rounded-lg"
+              />
+            {:else}
+              <span
+                aria-hidden="true"
+                class="bg-surface size-10 shrink-0 rounded-lg"
+              ></span>
+            {/if}
+            <span class="min-w-0 flex-1 break-words">{item.name}</span
             ><span aria-hidden="true">›</span>
           </button>
         </li>
@@ -430,19 +992,6 @@ async function capture(placement: RecorderPlacement): Promise<void> {
       {/each}
     </ul>
   {:else if session}
-    <div class="flex items-center justify-between gap-3">
-      <h2 class="text-xl font-semibold">{t('records')}</h2>
-      <button
-        type="button"
-        aria-label={t('record')}
-        disabled={saving || session.completed || !!session.captureIssue || !layerId}
-        class="bg-accent text-on-accent grid size-12 place-items-center rounded-full text-2xl disabled:opacity-40"
-        onclick={() =>
-          capture({ spatialRealm: realm, locationId: selectedId || null, pin })}
-      >
-        +
-      </button>
-    </div>
     {#if session.captureIssue}
       <p role="status">
         {errorMessage(
@@ -461,13 +1010,28 @@ async function capture(placement: RecorderPlacement): Promise<void> {
       />
     {/if}
     <RecordIndex
+      bind:this={recordIndex}
+      stickyTop={headerHeight}
+      projectImageRevision={session.projectImageRevision}
       {records}
       {places}
+      sessionUpdatedAt={session.updatedAt}
+      bind:filterDetails
       {recordAddress}
       bind:view={indexView}
+      bind:filters
+      ondetail={(id, detail) => {
+        if (session) recordCache.saveEditor(session.id, id, detail)
+      }}
+      onactions={openActions}
+      {pendingActions}
       onedit={id => navigate('edit', id)}
       onmap={id => navigate('recordMap', id)}
     />
+  {/if}
+  {#if failure && (session ? sessionLoaded : sessionsLoaded)}
+    <p role="alert">{failure}</p>
+    <button type="button" onclick={load}>{t('retry')}</button>
   {/if}
   {#if notice}
     <p role="status">{notice}</p>
@@ -476,27 +1040,30 @@ async function capture(placement: RecorderPlacement): Promise<void> {
     {#if session.completed}
       <p class="text-muted">{t('session_completed')}</p>
     {/if}
+    <div
+      aria-hidden="true"
+      class="h-[calc(5rem+env(safe-area-inset-bottom))] shrink-0"
+    ></div>
     <footer
-      class="bg-canvas sticky bottom-0 mt-auto pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]"
+      class="bg-canvas fixed inset-x-0 bottom-[var(--queue-space,0px)] z-20 mx-auto flex max-w-lg items-center gap-2 px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]"
     >
       <button
         type="button"
         aria-label={t('location')}
-        disabled={saving || loading || !!failure}
+        disabled={saving || (loading && !sessionLoaded)}
         onclick={() => {
           notice = ''
           navigate('map')
         }}
-        class="border-line bg-panel grid min-h-16 w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-2xl border px-4 py-3 text-left"
+        class="border-line bg-panel grid min-h-12 min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded-xl border px-3 py-1.5 text-left"
       >
         <svg
           aria-hidden="true"
-          width="24"
-          height="24"
+          class="size-5 shrink-0"
           viewBox="0 0 24 24"
           fill="none"
           stroke="currentColor"
-          stroke-width="1.6"
+          stroke-width="1.8"
         >
           <path d={placeIcon} />
         </svg>
@@ -506,34 +1073,31 @@ async function capture(placement: RecorderPlacement): Promise<void> {
             <small class="text-muted block">{detail}</small>
           {/if}</span
         >
-        <span aria-hidden="true">⌃</span>
+        <svg
+          aria-hidden="true"
+          class="size-5 shrink-0"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <path d="m6 15 6-6 6 6" />
+        </svg>
+      </button>
+      <button
+        type="button"
+        aria-label={t('record')}
+        disabled={saving || session.completed || !!session.captureIssue || !layerId}
+        class="bg-accent text-on-accent grid size-12 shrink-0 place-items-center rounded-full text-2xl disabled:opacity-40"
+        onclick={() =>
+          selectedId
+            ? capture({ spatialRealm: realm, locationId: selectedId, pin })
+            : beginCapture()}
+      >
+        +
       </button>
     </footer>
   {/if}
-{/if}
-<dialog
-  bind:this={interruptDialog}
-  aria-labelledby="interrupt-title"
-  class="border-line bg-panel text-ink m-auto w-[min(90vw,24rem)] rounded-2xl border p-5 backdrop:bg-black/65"
->
-  <h2 id="interrupt-title" class="text-xl font-semibold">{t('interrupt_prompt')}</h2>
-  <div class="mt-5 grid grid-cols-2 gap-2">
-    <button
-      type="button"
-      class="border-line min-h-12 rounded-xl border"
-      onclick={interrupt}
-    >
-      {t('yes')}
-    </button>
-    <button
-      type="button"
-      class="bg-accent text-on-accent min-h-12 rounded-xl font-semibold"
-      onclick={() => interruptDialog.close()}
-    >
-      {t('continue_session')}
-    </button>
-  </div>
-</dialog>
-{#if !session}
-  <BottomMenu view="sessions" {account} onSignOut={onSignOut ? signOut : undefined} />
 {/if}

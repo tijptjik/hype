@@ -1,26 +1,35 @@
 {
   "identifier": "recorder-fi",
-  "description": "Recorder account requests and browser-based device approval",
+  "description": "Recorder account requests and in-app device approval",
   "windows": ["main"],
   "permissions": [
     "core:default",
     {
       "identifier": "http:default",
       "allow": [
-        { "url": "https://fi.tailb49776.ts.net:9443/api/recorder/records/*/photos/*" },
-        { "url": "https://fi.tailb49776.ts.net:9443/api/location-exterior/*/*/*" },
-        { "url": "https://fi.tailb49776.ts.net:9443/api/premises-maps/*/releases/*" },
         {
-          "url": "https://fi.tailb49776.ts.net:9443/api/auth/device/code"
+          "url": "https://tiles.saanseoi.hk/hongkong-latest*"
         },
         {
-          "url": "https://fi.tailb49776.ts.net:9443/api/auth/device/token"
+          "url": "https://fi.tailb49776.ts.net:9443/api/recorder/records/*/photos/*"
+        },
+        {
+          "url": "https://fi.tailb49776.ts.net:9443/api/location-exterior/*/*/*"
+        },
+        {
+          "url": "https://fi.tailb49776.ts.net:9443/api/premises-maps/*/releases/*"
+        },
+        {
+          "url": "https://fi.tailb49776.ts.net:9443/api/auth/recorder/exchange"
         },
         {
           "url": "https://fi.tailb49776.ts.net:9443/api/auth/sign-out"
         },
         {
           "url": "https://fi.tailb49776.ts.net:9443/_app/remote/*"
+        },
+        {
+          "url": "https://fi.tailb49776.ts.net:9443/api/images/revisions/*"
         }
       ]
     },
@@ -28,7 +37,8 @@
       "identifier": "opener:allow-open-url",
       "allow": [
         {
-          "url": "https://fi.tailb49776.ts.net:9443/recorder/connect*"
+          "url": "https://fi.tailb49776.ts.net:9443/recorder/connect/app*",
+          "app": "inAppBrowser"
         }
       ]
     }

@@ -44,6 +44,7 @@ function fixture() {
     readFileSync('migrations/0267_field_research_record_placement.sql', 'utf8'),
   )
   sqlite.exec(readFileSync('migrations/0276_field_research_record_archive.sql', 'utf8'))
+  sqlite.exec(readFileSync('migrations/0277_field_research_capture_title.sql', 'utf8'))
   const actor = (role: object) => ({
     db: store.db as unknown as Database,
     user: { id: 'reader' },
@@ -59,7 +60,7 @@ function locationFixture() {
       CREATE TABLE fieldResearchSessionLocation(sessionId TEXT,locationId TEXT);
       CREATE TABLE locationExteriorModel(locationId TEXT,assetId TEXT,sourceModelId TEXT);
       INSERT INTO locationExteriorModel VALUES('building:tower','asset','assembly');
-      CREATE TABLE premisesMap(id TEXT,name TEXT,publishedHash TEXT);
+      CREATE TABLE premisesMap(id TEXT PRIMARY KEY,name TEXT,publishedHash TEXT);
       CREATE TABLE premisesMapUnit(locationId TEXT,mapId TEXT,unitId TEXT);
       CREATE TABLE locationPremisesMap(locationId TEXT,mapId TEXT);
       INSERT INTO premisesMap VALUES('plan','Tower','published'),('draft','Draft',NULL);
@@ -86,10 +87,119 @@ function locationFixture() {
       UPDATE locationRevision SET rawSource='{"record":{"rawSource":{"properties":{"unit_category":"elevator"}}}}' WHERE id='lift';
       INSERT INTO locationRevisionI18n VALUES ('lift','en','Lift 1'),('building:tower','en','East Tower'),('mall','zh-hant','商場');
     `)
+  sqlite.exec(readFileSync('migrations/0279_location_plan_calibration.sql', 'utf8'))
   return { sqlite, maintainer }
 }
 
 describe('Android shared field sessions', () => {
+  it('shares calibration with linked units and fences replaced models and plans', async () => {
+    const { sqlite, maintainer } = locationFixture()
+    const calibration = { rotation: 123, registration: null, heightMetres: 24 }
+    sqlite
+      .prepare('INSERT INTO locationPlanCalibration VALUES(?,?,?,?,?,?,?,?)')
+      .run(
+        'building:tower',
+        'plan',
+        'published',
+        'asset',
+        1,
+        JSON.stringify(calibration),
+        'reviewer',
+        '2026-11-27',
+      )
+    let rows = await listRecorderLocations(maintainer, 'a')
+    expect(rows.find(row => row.id === 'lift')?.maps[0].calibration).toEqual(
+      calibration,
+    )
+    expect(rows.find(row => row.id === 'lift')?.building?.maps[0].calibration).toEqual(
+      calibration,
+    )
+    sqlite.exec("UPDATE locationExteriorModel SET assetId='replacement'")
+    rows = await listRecorderLocations(maintainer, 'a')
+    expect(rows.find(row => row.id === 'lift')?.maps[0].calibration).toBeNull()
+    sqlite.exec(
+      "UPDATE locationExteriorModel SET assetId='asset'; UPDATE premisesMap SET publishedHash='replacement'",
+    )
+    rows = await listRecorderLocations(maintainer, 'a')
+    expect(rows.find(row => row.id === 'lift')?.maps[0].calibration).toBeNull()
+  })
+
+  it('returns the current profile image of the owning project', async () => {
+    const { sqlite, maintainer } = fixture()
+    sqlite.exec(`ALTER TABLE project ADD COLUMN imageId TEXT;
+      CREATE TABLE image(id TEXT,isArchived INTEGER);
+      CREATE TABLE resourceLogoImageHead(imageId TEXT,imageRevisionId TEXT);
+      CREATE TABLE organisationRevisionLogo(id TEXT);
+      CREATE TABLE projectRevisionLogo(id TEXT);
+      CREATE TABLE hubRevisionLogo(id TEXT);
+      INSERT INTO image VALUES('logo',0),('other-logo',0);
+      INSERT INTO resourceLogoImageHead VALUES('logo','own-revision'),('other-logo','other-revision');
+      UPDATE project SET imageId='logo' WHERE id='p';
+      UPDATE project SET imageId='other-logo' WHERE id='sibling';`)
+    expect(
+      (await listRecorderSessions(maintainer)).map(row => row.projectImageRevision),
+    ).toEqual(['own-revision', 'own-revision'])
+    sqlite.exec("UPDATE image SET isArchived=1 WHERE id='logo'")
+    expect(
+      (await listRecorderSessions(maintainer)).every(
+        row => row.projectImageRevision === null,
+      ),
+    ).toBe(true)
+  })
+
+  it('includes current descriptions and modification times for record search and sorting', async () => {
+    const { sqlite, maintainer } = fixture()
+    sqlite.exec(`CREATE TABLE location(id TEXT PRIMARY KEY);
+      ALTER TABLE feature ADD COLUMN currentRevisionId TEXT;
+      ALTER TABLE feature ADD COLUMN layerId TEXT;
+      ALTER TABLE feature ADD COLUMN modifiedAt TEXT;
+      ALTER TABLE featureI18n ADD COLUMN description TEXT;
+      ALTER TABLE fieldResearchSessionLayer ADD COLUMN overrides TEXT;
+      ALTER TABLE project ADD COLUMN isArchived INTEGER DEFAULT 0;
+      ALTER TABLE organisation ADD COLUMN isArchived INTEGER DEFAULT 0;
+      ALTER TABLE feature ADD COLUMN projectId TEXT DEFAULT 'p';
+      ALTER TABLE feature ADD COLUMN organisationId TEXT DEFAULT 'o';
+      ALTER TABLE feature ADD COLUMN isPublished INTEGER DEFAULT 0;
+      ALTER TABLE feature ADD COLUMN isArchived INTEGER DEFAULT 0;
+      ALTER TABLE feature ADD COLUMN revisionVersion INTEGER DEFAULT 3;
+      CREATE TABLE featureRevision(id TEXT,featureId TEXT,content TEXT,previousRevisionId TEXT);
+      CREATE TABLE featureIdentityOperationMember(operationId TEXT,featureId TEXT,role TEXT);
+      INSERT INTO layer VALUES('layer','p','o',0,NULL);
+      INSERT INTO fieldResearchSessionLayer(sessionId,layerId) VALUES('a','layer');
+      INSERT INTO featureRevision VALUES('revision','capture-feature','{}',NULL);
+      CREATE TABLE featureRevisionImage(featureRevisionId TEXT,imageId TEXT,imageRevisionId TEXT,intent TEXT,position INTEGER);
+      CREATE TABLE image(id TEXT,isArchived INTEGER);
+      INSERT INTO image VALUES('cover',0),('other',0),('hidden',1);
+      INSERT INTO featureRevisionImage VALUES('revision','other','second','gallery',0),('revision','cover','first','canonical',1),('revision','hidden','excluded','gallery',2);
+      INSERT INTO feature(id,currentRevisionId,layerId,modifiedAt) VALUES('capture-feature','revision','layer','2026-11-26T10:00:00Z');
+      INSERT INTO featureI18n VALUES('capture-feature','en','Entrance','Broken shutter');
+      INSERT INTO fieldResearchRecord(id,sessionId,featureId,captureTitle) VALUES('capture','a','capture-feature','Capture 1');`)
+    const rows = await listRecorderRecords(maintainer, 'a')
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({
+      id: 'capture',
+      title: 'Entrance',
+      photoRevisions: ['first', 'second'],
+      thumbnailRevision: 'first',
+      description: 'Broken shutter',
+      updatedAt: '2026-11-26T10:00:00Z',
+      actionRevision: { revisionId: 'revision', version: 3 },
+    })
+    for (const change of [
+      'UPDATE feature SET isPublished=1',
+      "UPDATE featureRevision SET content=json_object('placement',json_object('location',json_object('id','linked')))",
+      "INSERT INTO featureIdentityOperationMember VALUES('retirement','capture-feature','input')",
+      "UPDATE fieldResearchSession SET status='completed'",
+      'UPDATE layer SET isArchived=1',
+      'UPDATE project SET isArchived=1',
+    ]) {
+      sqlite.exec('SAVEPOINT read_only')
+      sqlite.exec(change)
+      expect((await listRecorderRecords(maintainer, 'a'))[0].actionRevision).toBeNull()
+      sqlite.exec('ROLLBACK TO read_only; RELEASE read_only')
+    }
+  })
+
   it('renders saved and newly abbreviated titles as the same record tags', () => {
     const template =
       '{{session.code}}-{{ cases(properties.site, "east", "e", "north", "n") }}-{{000}}'

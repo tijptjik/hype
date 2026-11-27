@@ -29,6 +29,13 @@
                 <!-- AndroidTV support -->
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
+            <!-- Returning to the existing activity only resumes the pending device grant. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="hk.hype.recorder" android:host="signin" android:path="/return" />
+            </intent-filter>
         </activity>
 
         <provider

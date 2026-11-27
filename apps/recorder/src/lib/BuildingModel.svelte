@@ -1,6 +1,8 @@
 <script lang="ts">
 // SVELTE
 import { untrack } from 'svelte'
+// COMPONENTS
+import MapCompass from './MapCompass.svelte'
 // I18N
 import { t } from './i18n'
 // COMPONENTS
@@ -28,8 +30,16 @@ let {
   pin,
   readonly = false,
   onpick,
+  active = true,
+  floorCamera = null,
+  oncamera,
+  ondimensions,
 }: {
   url: string
+  ondimensions?: (dimensions: { x: number; y: number; z: number } | null) => void
+  oncamera?: (camera: { bearing: number; tilt: number; verticalSpan?: number }) => void
+  active?: boolean
+  floorCamera?: { bearing: number; tilt: number; verticalSpan?: number } | null
   pin: FacadePin | null
   readonly?: boolean
   onpick: (pin: FacadePin | null) => void
@@ -41,10 +51,50 @@ let lines = $state.raw<FloorLine[]>([])
 let revision = 0
 let assetId = $derived(url.split('/').at(-2)!)
 let geometryId = $state('')
+let recoveredDepth = $state<number>()
 let side = $state('')
+let reviewedFront = $state('')
+let heading = $state(0)
 let flat = $state(false)
 let face = $derived(views.find(view => view.id === side))
-let blend = $state(0)
+// AI is the initial treatment on comparison models. Keep the user's blend across views.
+function initialBlend(saved: FacadePin | null): number {
+  try {
+    const stored = localStorage.getItem('recorder-exterior-blend')
+    const value = stored === null || stored.trim() === '' ? NaN : Number(stored)
+    if (Number.isFinite(value) && value >= 0 && value <= 2) return value
+  } catch {
+    // A blocked store still allows switching imagery for the current model.
+  }
+  return saved?.blend ?? 2
+}
+let preferredBlend = initialBlend(untrack(() => pin))
+let blend = $state(preferredBlend)
+const stopsId = $props.id()
+const imageryLabels = ['original_imagery', 'custom_imagery', 'ai_imagery'] as const
+let tapOrigin: number | null = null
+
+/** Snap a track tap within a finger-width of a preset while preserving fine dragging and keyboard steps. */
+function finishBlendTap(
+  event: PointerEvent & { currentTarget: HTMLInputElement },
+): void {
+  if (tapOrigin === null) return
+  tapOrigin = null
+  const input = event.currentTarget
+  const value = input.valueAsNumber
+  const preset = Math.round(value)
+  if ((Math.abs(value - preset) * input.clientWidth) / 2 <= 14) changeBlend(preset)
+}
+
+function changeBlend(value: number): void {
+  preferredBlend = value
+  blend = value
+  try {
+    localStorage.setItem('recorder-exterior-blend', String(value))
+  } catch {
+    // Keep the active mix in memory.
+  }
+}
 let mixer = $state.raw<{ set: (n: number) => void; dispose: () => void }>()
 let imageryIssue = $state(false)
 let loading = $state(true)
@@ -129,6 +179,8 @@ function tap(ev: MouseEvent): void {
     facadeId: face.id,
     direction: direction(face),
     percent: [100 * u, 100 * v],
+    depth:
+      (x - face.centre[0]) * face.normal[0] + (z - face.centre[2]) * face.normal[2],
     blend,
     alignmentRevision: revision,
     ...(floor < 0
@@ -150,7 +202,6 @@ $effect(() => {
   imageryIssue = false
   problem = ''
   viewer = undefined
-  views = []
   lines = []
   mixer = undefined
   flat = false
@@ -171,7 +222,7 @@ $effect(() => {
     }
     const metadataResponse = await fetch(metadataUrl, { signal })
     if (!metadataResponse.ok) throw Error(t('facade_information_failed'))
-    type Alignment = { revision: number; lines: FloorLine[] }
+    type Alignment = { revision: number; lines: FloorLine[]; frontViewId?: string }
     const metadata = (await metadataResponse.json()) as {
       comparisonFile: string | null
       alignments: Record<string, Alignment>
@@ -228,6 +279,7 @@ $effect(() => {
     const el = document.createElement('model-viewer') as ModelViewerElement
     el.alt = t('building_model')
     el.cameraControls = true
+    el.setAttribute('interaction-prompt', 'none')
     el.disableTap = true
     el.loading = 'eager'
     el.className = 'absolute inset-0 h-full w-full'
@@ -244,15 +296,13 @@ $effect(() => {
     host.replaceChildren(el)
     await loaded
     signal.throwIfAborted()
-    viewer = el
-    loading = false
     if (blob) {
       const { bindTextureBlend } = await import(
         '../../../../src/lib/locations/exterior/textureBlend'
       )
       try {
         binding = await bindTextureBlend(el, signal)
-        mixer = binding
+        signal.throwIfAborted()
       } catch {
         signal.throwIfAborted()
         imageryIssue = true
@@ -271,26 +321,51 @@ $effect(() => {
       ),
       { type: 'module' },
     )
-    const result = await new Promise<FacadeAnalysis>((ok, no) => {
-      worker!.onmessage = e =>
-        e.data.error ? no(Error(e.data.error)) : ok(e.data.result)
+    const { result, depth } = await new Promise<{
+      result: FacadeAnalysis
+      depth?: number
+    }>((ok, no) => {
+      worker!.onmessage = e => (e.data.error ? no(Error(e.data.error)) : ok(e.data))
       worker!.onerror = () => no(Error(t('facade_geometry_failed')))
       signal.addEventListener('abort', () => no(signal.reason), { once: true })
-      worker!.postMessage({ buffer, assetId: geometryId }, [buffer])
+      const marker =
+        saved?.percent && saved.depth === undefined
+          ? {
+              facadeId: saved.facadeId,
+              percent: [...saved.percent],
+              blend: saved.blend,
+              anchors: floorTextureAnchors(el.originalGltfJson, saved.facadeId),
+            }
+          : undefined
+      worker!.postMessage({ buffer, assetId: geometryId, marker }, [buffer])
     })
     worker.terminate()
     signal.throwIfAborted()
-    views = facadeViews(result.facades)
-    if (!views.length) throw Error(t('no_vertical_facades'))
+    const nextViews = facadeViews(result.facades)
+    if (!nextViews.length) throw Error(t('no_vertical_facades'))
     const alignment = metadata.alignments[geometryId]
     lines = alignment?.lines ?? []
     revision = alignment?.revision ?? 0
-    side = saved?.facadeId ?? views[0].id
-    blend = binding ? (saved?.blend ?? 0) : 0
-    flat = !!saved
-    if (saved && !views.some(v => v.id === side))
+    const front = nextViews.find(view => view.id === alignment?.frontViewId)
+    const initial =
+      front ??
+      nextViews.reduce((best, view) =>
+        view.comparisonArea > best.comparisonArea ? view : best,
+      )
+    if (saved && !nextViews.some(v => v.id === saved.facadeId))
       throw Error(t('saved_facade_unavailable'))
+    // Publish the new controls together after the geometry and imagery are available.
+    recoveredDepth = depth
+    reviewedFront = front?.id ?? ''
+    side = saved?.facadeId ?? initial.id
+    views = nextViews
+    mixer = binding
+    blend = binding ? preferredBlend : 0
+    flat = !!saved
+    viewer = el
+    loading = false
     readyToPick = true
+    ondimensions?.(el.getDimensions())
   }
   void load().catch(e => {
     if (!signal.aborted) {
@@ -299,6 +374,10 @@ $effect(() => {
     }
   })
   return () => {
+    ondimensions?.(null)
+    taps.clear()
+    pinch = null
+    pan = null
     controller.abort()
     worker?.terminate()
     binding?.dispose()
@@ -312,16 +391,23 @@ $effect(() => {
 $effect(() => {
   const el = viewer,
     f = face
-  if (!el) return
+  if (!el || !f) return
+  const theta = (Math.atan2(f.normal[0], f.normal[2]) * 180) / Math.PI
+  el.setAttribute('interaction-prompt', flat ? 'none' : 'auto')
+  el.fieldOfView = 'auto'
   el.zoomSensitivity = flat ? 0.65 : 1
-  if (!flat || !f) {
+  if (!flat) {
     el.minCameraOrbit = 'auto auto auto'
     el.maxCameraOrbit = 'auto auto auto'
-    el.cameraOrbit = 'auto auto auto'
+    const camera = untrack(() => floorCamera)
+    el.minCameraOrbit = camera ? 'auto 0deg auto' : 'auto auto auto'
+    el.cameraOrbit = camera
+      ? -camera.bearing + 'deg ' + camera.tilt + 'deg auto'
+      : theta + 'deg auto auto'
     el.cameraTarget = 'auto auto auto'
+    void el.updateComplete.then(() => el.jumpCameraToGoal())
     return
   }
-  const theta = (Math.atan2(f.normal[0], f.normal[2]) * 180) / Math.PI
   const aspect = el.clientWidth / Math.max(1, el.clientHeight)
   const distance = Math.max(f.width / aspect, f.top - f.bottom) * 2.2
   el.minCameraOrbit = theta + 'deg 90deg 0.05m'
@@ -330,43 +416,112 @@ $effect(() => {
   el.cameraOrbit = theta + 'deg 90deg ' + distance + 'm'
   void el.updateComplete.then(() => el.jumpCameraToGoal())
 })
+// A visited floor plan overrides the initial façade view only on entry to the model.
+$effect(() => {
+  const el = viewer
+  const camera = floorCamera
+  if (!el || !active || !camera) return
+  untrack(() => {
+    flat = false
+    el.minCameraOrbit = 'auto 0deg auto'
+    el.maxCameraOrbit = 'auto auto auto'
+    el.cameraOrbit = -camera.bearing + 'deg ' + camera.tilt + 'deg auto'
+    el.cameraTarget = 'auto auto auto'
+    void el.updateComplete.then(() => el.jumpCameraToGoal())
+  })
+})
+// The camera looks inward from its orbit. In the facade coordinate frame, -Z is north.
+$effect(() => {
+  const el = viewer
+  if (!el || flat) return
+  function updateHeading() {
+    heading =
+      ((Math.round((-el!.getCameraOrbit().theta * 180) / Math.PI) % 360) + 360) % 360
+  }
+  updateHeading()
+  el.addEventListener('camera-change', updateHeading)
+  return () => el.removeEventListener('camera-change', updateHeading)
+})
+// Report the visible model pose, including a selected façade, for the next floor-plan visit.
+$effect(() => {
+  const el = viewer
+  if (!el || !active) return
+  function publishCamera(): void {
+    const orbit = el!.getCameraOrbit()
+    oncamera?.({
+      bearing: (-orbit.theta * 180) / Math.PI,
+      tilt: (orbit.phi * 180) / Math.PI,
+      verticalSpan: 2 * orbit.radius * Math.tan((el!.getFieldOfView() * Math.PI) / 360),
+    })
+  }
+  el.addEventListener('camera-change', publishCamera)
+  return () => el.removeEventListener('camera-change', publishCamera)
+})
 // Hotspots project the registered elevations and the saved cross through the same camera as the model.
 $effect(() => {
-  const el = viewer,
-    f = face,
-    saved = pin
-  if (!el || !flat || !f) {
-    linePixels = []
-    markPixel = null
-    return
-  }
+  const el = viewer
+  const guides = flat && face ? lines : []
+  const wall = views.find(view => view.id === pin?.facadeId)
+  const marked =
+    wall &&
+    pin?.assetId === assetId &&
+    pin.geometryId === geometryId &&
+    (!flat || wall.id === side)
+      ? pin.percent
+      : null
+  linePixels = []
+  markPixel = null
+  if (!el) return
   const spots: HTMLElement[] = []
-  function anchor(name: string, u: number, elevation: number) {
+  function anchor(name: string, f: FacadeView, across: number, y: number, depth = 0) {
     const node = document.createElement('span')
     node.slot = 'hotspot-' + name
-    const dx = (u - 0.5) * f!.width
     node.dataset.position = [
-      f!.centre[0] + f!.right[0] * dx,
-      textureHeight(elevation, anchors, blend),
-      f!.centre[2] + f!.right[2] * dx,
+      f.centre[0] + f.right[0] * across + f.normal[0] * depth,
+      y,
+      f.centre[2] + f.right[2] * across + f.normal[2] * depth,
     ].join(' ')
-    node.dataset.normal = f!.normal.join(' ')
+    node.dataset.normal = f.normal.join(' ')
     el!.append(node)
     spots.push(node)
   }
-  for (const [i, line] of lines.entries()) anchor('floor-' + i, 0.5, line.elevation)
-  const marked =
-    saved?.facadeId === f.id && saved.geometryId === geometryId && saved.percent
-  if (marked)
-    anchor('cross', marked[0] / 100, f.bottom + (marked[1] * (f.top - f.bottom)) / 100)
+  if (face) {
+    for (const [i, line] of guides.entries())
+      anchor('floor-' + i, face, 0, textureHeight(line.elevation, anchors, blend))
+  }
+  const depth = pin?.depth ?? recoveredDepth
+  if (marked && wall && (flat || depth !== undefined)) {
+    const elevation = wall.bottom + (marked[1] / 100) * (wall.top - wall.bottom)
+    const registration = floorTextureAnchors(el.originalGltfJson, wall.id)
+    anchor(
+      'cross',
+      wall,
+      (marked[0] / 100 - 0.5) * wall.width,
+      textureHeight(elevation, registration, blend),
+      depth,
+    )
+  }
   let frame = 0
   function project() {
-    linePixels = lines.map(
+    linePixels = guides.map(
       (_, i) => el!.queryHotspot('hotspot-floor-' + i)?.canvasPosition.y ?? -1000,
     )
-    markPixel = marked
-      ? (el!.queryHotspot('hotspot-cross')?.canvasPosition ?? null)
-      : null
+    const cross = el!.queryHotspot('hotspot-cross')
+    markPixel = cross?.facingCamera ? cross.canvasPosition : null
+    if (!flat && cross?.facingCamera && wall) {
+      // A nearer wing of the building may obscure a wall even while its normal faces the camera.
+      const rect = el!.getBoundingClientRect()
+      const hit = el!.positionAndNormalFromPoint(
+        rect.left + cross.canvasPosition.x,
+        rect.top + cross.canvasPosition.y,
+      )
+      if (hit) {
+        const p = cross.position,
+          q = hit.position
+        const nearer = (q.x - p.x) * wall.normal[0] + (q.z - p.z) * wall.normal[2]
+        if (nearer > Math.max(0.001, wall.width * 0.0001)) markPixel = null
+      }
+    }
   }
   function schedule() {
     cancelAnimationFrame(frame)
@@ -383,39 +538,131 @@ $effect(() => {
     for (const spot of spots) spot.remove()
   }
 })
-let taps = new Set<number>(),
-  moved = false,
+const taps = new Map<number, PointerEvent>()
+let pinch: {
+  distance: number
+  halfFovTangent: number
+  aspectCorrection: number
+  angle: number
+  theta: number
+} | null = null
+let moved = false,
   start = [0, 0]
+let pan: {
+  target: ReturnType<ModelViewerElement['getCameraTarget']>
+  metresPerPixel: number
+} | null = null
+
+function beginGesture(e: PointerEvent): void {
+  if (!(e.target instanceof Node) || !host.contains(e.target)) return
+  if (!taps.size) {
+    start = [e.clientX, e.clientY]
+    moved = false
+    if (flat && viewer && e.button === 0 && !e.shiftKey) {
+      const radius = viewer.getCameraOrbit().radius
+      pan = {
+        target: viewer.getCameraTarget(),
+        metresPerPixel:
+          (2 * radius * Math.tan((viewer.getFieldOfView() * Math.PI) / 360)) /
+          Math.max(1, viewer.clientHeight),
+      }
+    }
+  } else {
+    moved = true
+    pan = null
+  }
+  taps.set(e.pointerId, e)
+  if (!viewer || flat || taps.size !== 2) return
+  const [a, b] = taps.values()
+  if (a.pointerType !== 'touch' || b.pointerType !== 'touch') return
+  pinch = {
+    angle: Math.atan2(b.clientY - a.clientY, b.clientX - a.clientX),
+    theta: viewer.getCameraOrbit().theta,
+    distance: Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)),
+    halfFovTangent: Math.tan((viewer.getFieldOfView() * Math.PI) / 360),
+    aspectCorrection: Math.max(
+      1,
+      (viewer.getIdealAspect() * viewer.clientHeight) / viewer.clientWidth,
+    ),
+  }
+  // Preserve native two-finger pan while applying pinch field of view and twist orbit.
+  viewer.zoomSensitivity = 0
+}
+
+function moveGesture(e: PointerEvent): void {
+  if (!taps.has(e.pointerId)) return
+  taps.set(e.pointerId, e)
+  if (viewer && pinch && taps.size === 2) {
+    const [a, b] = taps.values()
+    const distance = Math.max(
+      1,
+      Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY),
+    )
+    const angle = Math.atan2(b.clientY - a.clientY, b.clientX - a.clientX)
+    const turn = Math.atan2(
+      Math.sin(angle - pinch.angle),
+      Math.cos(angle - pinch.angle),
+    )
+    const orbit = viewer.getCameraOrbit()
+    viewer.cameraOrbit =
+      pinch.theta + turn + 'rad ' + orbit.phi + 'rad ' + orbit.radius + 'm'
+    const tangent = (pinch.halfFovTangent * pinch.distance) / distance
+    // The property uses an unadjusted field of view. The getter includes portrait framing.
+    viewer.fieldOfView = 2 * Math.atan(tangent / pinch.aspectCorrection) + 'rad'
+    viewer.jumpCameraToGoal()
+    return
+  }
+  const dx = e.clientX - start[0],
+    dy = e.clientY - start[1]
+  if (Math.hypot(dx, dy) > 5) moved = true
+  if (!moved || !pan || !flat || !viewer || !face) return
+  const { target, metresPerPixel } = pan
+  const across = -dx * metresPerPixel
+  viewer.cameraTarget = [
+    target.x + across * face.right[0],
+    target.y + dy * metresPerPixel,
+    target.z + across * face.right[2],
+  ]
+    .map(v => v + 'm')
+    .join(' ')
+  viewer.jumpCameraToGoal()
+}
+
+function endGesture(e: PointerEvent): void {
+  if (!taps.delete(e.pointerId)) return
+  pan = null
+  if (pinch && taps.size < 2) {
+    pinch = null
+    if (viewer) viewer.zoomSensitivity = flat ? 0.65 : 1
+  }
+  if (e.type === 'pointercancel') moved = true
+  else if (!moved) tap(e)
+}
 </script>
 <fieldset
   class="bg-surface relative min-h-56 min-w-0 flex-1 overflow-hidden rounded-xl"
   aria-label={t('building_model')}
-  onpointerdowncapture={e => {
-    if (!(e.target instanceof Node) || !host.contains(e.target)) return
-    if (!taps.size) {
-      start = [e.clientX, e.clientY]
-      moved = false
-    } else moved = true
-    taps.add(e.pointerId)
-  }}
-  onpointermovecapture={e => {
-    if (
-      taps.has(e.pointerId) &&
-      Math.hypot(e.clientX - start[0], e.clientY - start[1]) > 5
-    )
-      moved = true
-  }}
-  onpointercancelcapture={e => {
-    taps.delete(e.pointerId)
-    moved = true
-  }}
-  onpointerupcapture={e => {
-    if (taps.delete(e.pointerId) && !moved) tap(e)
-  }}
+  onpointerdowncapture={beginGesture}
+  onpointermovecapture={moveGesture}
+  onpointercancelcapture={endGesture}
+  onpointerupcapture={endGesture}
 >
   <div bind:this={host} class="absolute inset-0"></div>
   {#if loading}
     <BuildingModelSkeleton />
+  {/if}
+  {#if readyToPick && !flat}
+    <MapCompass {heading} />
+  {/if}
+  {#if markPixel}
+    <span
+      role="img"
+      aria-label={t('marker')}
+      class="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 text-3xl font-bold text-red-600 [text-shadow:0_0_2px_white]"
+      style:left={markPixel.x + 'px'}
+      style:top={markPixel.y + 'px'}
+      >×</span
+    >
   {/if}
   {#if flat}
     {#each linePixels as y, i}
@@ -427,16 +674,6 @@ let taps = new Set<number>(),
         <small class="bg-black/70 px-1 text-white">{designations[i]?.label}</small>
       </div>
     {/each}
-    {#if markPixel}
-      <span
-        role="img"
-        aria-label={t('marker')}
-        class="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 text-3xl font-bold text-red-600 [text-shadow:0_0_2px_white]"
-        style:left={markPixel.x + 'px'}
-        style:top={markPixel.y + 'px'}
-        >×</span
-      >
-    {/if}
     <button
       type="button"
       aria-label={t('return_to_model')}
@@ -460,46 +697,74 @@ let taps = new Set<number>(),
     </button>
   {/if}
 </fieldset>
-{#if problem}
-  <p role="alert">{problem}</p>
-  <button type="button" class="min-h-11" onclick={() => attempt++}>{t('retry')}</button>
-{/if}
-{#if flat && face}
-  {#if floorContext}
-    <p class="font-semibold">{floorContext} · {direction(face)} facade</p>
+<div class="grid content-end gap-3">
+  {#if problem}
+    <p role="alert">{problem}</p>
+    <button type="button" class="min-h-11" onclick={() => attempt++}>
+      {t('retry')}
+    </button>
   {/if}
-  {#if mixer}
-    <label class="grid gap-1"
-      ><span class="flex justify-between text-xs"
-        ><span>{t('original_imagery')}</span><span>{t('custom_imagery')}</span
-        ><span>{t('ai_imagery')}</span></span
-      >
-      <input
-        aria-label={t('facade_imagery')}
-        type="range"
-        min="0"
-        max="2"
-        step="0.01"
-        bind:value={blend}
-      >
-    </label>
+  {#if flat && face}
+    {#if floorContext}
+      <p class="font-semibold">{floorContext} · {direction(face)} facade</p>
+    {/if}
   {/if}
-{/if}
-{#if views.length}
+  <fieldset
+    class="grid min-w-0"
+    aria-label={t('model_imagery')}
+    disabled={!readyToPick || !mixer}
+  >
+    <div class="grid grid-cols-3 text-xs">
+      {#each imageryLabels as label, index (label)}
+        <button
+          type="button"
+          class="min-h-7 text-center first:text-left last:text-right"
+          aria-pressed={blend === index}
+          onclick={() => changeBlend(index)}
+        >
+          {t(label)}
+        </button>
+      {/each}
+    </div>
+    <input
+      aria-label={t('model_imagery')}
+      type="range"
+      min="0"
+      max="2"
+      step="0.01"
+      list={stopsId}
+      class="w-full touch-none"
+      value={blend}
+      onpointerdown={event => (tapOrigin = event.clientX)}
+      onpointermove={event => {
+        if (tapOrigin !== null && Math.abs(event.clientX - tapOrigin) > 4)
+          tapOrigin = null
+      }}
+      onpointercancel={() => (tapOrigin = null)}
+      onpointerup={finishBlendTap}
+      oninput={event => changeBlend(event.currentTarget.valueAsNumber)}
+    >
+    <datalist id={stopsId}>
+      {#each imageryLabels as label, index (label)}
+        <option value={index} label={t(label)}></option>
+      {/each}
+    </datalist>
+  </fieldset>
   {#if imageryIssue}
     <small>{t('only_original')}</small>
   {/if}
   <Selector
     label={t('facade')}
+    showLabel={false}
     icon="building"
     value={side}
     wheel
-    disabled={readonly}
+    disabled={readonly || !readyToPick}
     options={views.map((v, i) => ({
       id: v.id,
       name: direction(v) + ' · ' + (i + 1) + ' of ' + views.length,
-      address: t('model_compass'),
+      address: v.id === reviewedFront ? t('front') : undefined,
     }))}
     onchange={selectFace}
   />
-{/if}
+</div>

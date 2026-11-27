@@ -65,3 +65,63 @@ and floor/area Location associations.
   spaces A, B and C.
 - The upper-floor labels for 36–38 Tak Ku Ling Road follow the sides of the two numbered
   ground-floor shopfronts. The residential drawings have no flat letters.
+
+## Geographic registration audit — 26 November 2026
+
+The local catalogue contains 98 geographic station releases (678 floors) and these 11
+image-space building releases. The station geometry already uses geographic coordinates.
+Building outlines were compared with official Lands Department footprints. Ground-floor
+shape fits and documented entrance frontage support three release-pinned registrations.
+The remaining candidates are retained for control-point review; they are not treated as
+verified north directions. No published release or live database was changed.
+
+| Building               | Footprint candidate   | Registration         |
+| ---------------------- | --------------------- | -------------------- |
+| South Mansion          | `3782321099P20050712` | Registered           |
+| 30 Tak Ku Ling Road    | `3779221131T20050430` | Needs control points |
+| 17 Kai Tak Road        | `3781921103T20050430` | Registered           |
+| Luen Fat Building      | `3779421127T20050430` | Needs control points |
+| Nga Tsin Wai Building  | `3779021108T20050430` | Needs control points |
+| Wing Shing House       | `3781921108T20050430` | Needs control points |
+| Tat Tak Building       | `3779621139T20050430` | Needs control points |
+| 36–38 Tak Ku Ling Road | `3779421150T20050430` | Needs control points |
+| 31-41 Kai Tak Road     | `3782221158T20050430` | Needs control points |
+| 25–31A Kai Tak Road    | `3782121129T20050430` | Needs control points |
+| Kai King Mansion       | `3764621208T20050430` | Registered           |
+
+[Numeric fits and entrance evidence](geography/outline-fit-audit.json) ·
+[Matched official footprint geometry](geography/matched-footprints.geojson) ·
+[Overlay review](geography/outline-fit-review.png) (green: current footprint; magenta:
+fitted historical ground floor). Symmetric outlines can fit equally well 180 degrees
+apart. Some historical boundaries also differ materially from the current footprint;
+forcing a match would produce misleading street context.
+
+Street lines are obtained from the live vector basemap and projected at runtime, not
+encoded in plan artwork. The Recorder shows entrance streets beside individual 2D floors
+and at ground level in the 3D stack, preserving the street-map heading on entry.
+
+### Entrance orientation review — 27 November 2026
+
+Recorder now retains five additional release-specific orientations from documented
+street entrances. Comparing the same entrance with the named road centreline resolves
+the competing 180-degree candidates as follows. Distances are in metres.
+
+| Building               | Selected rotation | Entrance distance | Opposite candidate distance |
+| ---------------------- | ----------------: | ----------------: | --------------------------: |
+| 30 Tak Ku Ling Road    |            272.1° |              10.7 |                        20.8 |
+| Luen Fat Building      |            275.0° |              13.6 |                        25.9 |
+| Tat Tak Building       |            272.5° |              12.2 |                        22.4 |
+| 36–38 Tak Ku Ling Road |            274.2° |              13.9 |                        22.6 |
+| 25–31A Kai Tak Road    |             88.0° |              12.6 |                        27.2 |
+
+These are inferred orientations using the published entrance geometry and the captured
+road geometry. Their scale and translation remain unregistered because the outline fits
+differ from the current footprints. Nga Tsin Wai Building, Wing Shing House and 31–41
+Kai Tak Road still require additional frontage/control-point evidence.
+
+The 17 Kai Tak Road registration continues to use its existing ground-floor fit. The
+road source supplies centrelines without measured carriageway edges or widths; the 10.7
+m entrance-to-centreline distance does not establish a kerb offset. The fitted
+ground-floor boundary is 8.18 m from the Kai Tak Road centreline. Recorder now includes
+nearby named surface streets by spatial clipping, including streets without a matching
+entrance label. Road positions retain their source coordinates.

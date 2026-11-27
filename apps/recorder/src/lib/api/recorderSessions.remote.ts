@@ -33,3 +33,14 @@ export const recordFeature = command(
     placement?: RecorderPlacement
   }): string => remoteOnly(),
 )
+
+/** @param input Existing receipt and retry-stable destination in the same session. @returns New receipt ID. */
+export const duplicateRecorderRecord = command(
+  'unchecked',
+  (_input: { id: string; sourceId: string; sessionId: string }): string => remoteOnly(),
+)
+
+/** @param id Session identity. @returns Active and archived records for device filtering. */
+export const recorderIndex = query('unchecked', (_id: string): RecorderRecord[] =>
+  remoteOnly(),
+)
