@@ -7,6 +7,10 @@ plugins {
     id("rust")
 }
 
+val recorderDev = providers.environmentVariable("HYPE_RECORDER_FI").orNull == "1"
+
+val recorderSignInScheme = if (recorderDev) "hk.hype.recorder.dev" else "hk.hype.recorder"
+
 val tauriProperties = Properties().apply {
     val propFile = file("tauri.properties")
     if (propFile.exists()) {
@@ -19,7 +23,10 @@ android {
     namespace = "hk.hype.recorder"
     defaultConfig {
         manifestPlaceholders["usesCleartextTraffic"] = "false"
-        applicationId = "hk.hype.recorder"
+        applicationId = if (recorderDev) "hk.hype.recorder" else "hk.hype.hypercorder"
+        manifestPlaceholders["recorderAppLabel"] = if (recorderDev) "Hypercorder Dev" else "Hypercorder"
+        manifestPlaceholders["recorderSignInScheme"] = recorderSignInScheme
+        buildConfigField("String", "RECORDER_SIGN_IN_SCHEME", "\"$recorderSignInScheme\"")
         minSdk = 24
         targetSdk = 37
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()

@@ -1,6 +1,7 @@
 // A 32-byte random value or S256 challenge in unpadded base64url.
 export const recorderParameter = /^[A-Za-z0-9_-]{43}$/
 export const recorderReturnUrl = 'hk.hype.recorder://signin/return'
+export const recorderDevReturnUrl = 'hk.hype.recorder.dev://signin/return'
 
 function base64url(bytes: Uint8Array): string {
   return btoa(String.fromCharCode(...bytes))

@@ -2,7 +2,7 @@
 // SVELTE
 import { onMount } from 'svelte'
 // AUTH
-import { recorderReturnUrl } from '#lib/auth/recorder-pkce.js'
+import { recorderDevReturnUrl, recorderReturnUrl } from '#lib/auth/recorder-pkce.js'
 // COMPONENTS
 import RecorderSignInFrame from '#lib/bits/patterns/recorder/RecorderSignInFrame.svelte'
 import { primaryAction } from '#lib/bits/patterns/recorder/RecorderSignInFrame.styles'
@@ -25,7 +25,11 @@ async function authorize(): Promise<void> {
   if (busy || callback) return
   busy = true
   message = ''
-  const url = new URL(recorderReturnUrl)
+  const pageUrl = new URL(window.location.href)
+  const useDevCallback =
+    pageUrl.hostname === 'fi.tailb49776.ts.net' &&
+    pageUrl.searchParams.get('callback') === 'dev'
+  const url = new URL(useDevCallback ? recorderDevReturnUrl : recorderReturnUrl)
   url.searchParams.set('state', data.state)
   try {
     const response = await fetch('/api/auth/recorder/authorize', {
