@@ -195,18 +195,18 @@ $effect(() => {
     !sessionLoaded ||
     loading ||
     !recordIndex ||
-    recordIndex.isLoading() ||
-    loadingThumbnails.size
+    recordIndex.isLoading()
   )
     return
   const index = recordIndex
   const needsMap = retainedMap?.sessionId !== id || retainedMap.view !== 'sessionMap'
-  if (!needsMap && !index.needsFilterPreload()) return
+  const needsFilters = index.needsFilterPreload()
+  if (!needsFilters && (!needsMap || loadingThumbnails.size)) return
   let idle: number | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
   const preload = () => {
-    void index.loadDetails()
-    if (needsMap)
+    if (needsFilters) void index.loadDetails()
+    if (needsMap && !loadingThumbnails.size)
       retainedMap = { sessionId: id, view: 'sessionMap', openedAt: Date.now() }
   }
   let frame = requestAnimationFrame(() => {
@@ -1019,6 +1019,7 @@ async function capture(placement: RecorderPlacement): Promise<void> {
       {recordAddress}
       bind:view={indexView}
       bind:filters
+      sessionId={session.id}
       ondetail={(id, detail) => {
         if (session) recordCache.saveEditor(session.id, id, detail)
       }}

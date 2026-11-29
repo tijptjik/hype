@@ -13,6 +13,7 @@ import { researchFeatureDefaultsSchema } from '#lib/fieldResearch/configuration.
 // SERVICES
 import {
   readRecorderEditor,
+  readRecorderFilters,
   saveRecorderEditor,
   manageRecorderRecord,
   deleteRecorderPhoto,
@@ -29,6 +30,11 @@ async function context() {
 export const recorderEditor = query(z.string().min(1).max(100), async id =>
   readRecorderEditor(await context(), id),
 )
+/** @param id Session identity. @returns Shared filter definitions and saved values. */
+export const recorderFilters = query(z.string().min(1).max(100), async id =>
+  readRecorderFilters(await context(), id),
+)
+
 /** @param input Versioned record edits. @returns Persisted editor state. */
 export const saveRecorder = command(
   z.object({

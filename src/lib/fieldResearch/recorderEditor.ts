@@ -51,3 +51,13 @@ export type RecorderEdit = Pick<
   Partial<Pick<RecorderEditor, 'title' | 'description'>> & {
     placement?: RecorderPlacement
   }
+
+/** Saved values and shared field definitions used by the session index. */
+export type RecorderFilterRow = Pick<
+  RecorderEditor,
+  'id' | 'title' | 'description' | 'status' | 'values'
+>
+export type RecorderFilterCatalogue = {
+  layers: Record<string, Pick<RecorderEditor, 'fields' | 'types'>>
+  records: (Omit<RecorderEditor, 'fields' | 'types'> & { layerId: string })[]
+}

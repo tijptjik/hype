@@ -3,6 +3,7 @@ import { command, query } from '$app/server'
 // TYPES
 import type {
   RecorderEditor,
+  RecorderFilterCatalogue,
   RecorderEdit,
 } from '../../../../../src/lib/fieldResearch/recorderEditor'
 /** @returns Native builds contain only the remote proxy. */
@@ -13,6 +14,11 @@ function remoteOnly(): never {
 export const recorderEditor = query(
   'unchecked',
   (_id: string): RecorderEditor => remoteOnly(),
+)
+/** @param id Session identity. @returns Shared filter definitions and saved values. */
+export const recorderFilters = query(
+  'unchecked',
+  (_id: string): RecorderFilterCatalogue => remoteOnly(),
 )
 /** @param input Versioned edits. @returns Saved editor. */
 export const saveRecorder = command(

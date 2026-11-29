@@ -22,9 +22,11 @@ import {
   type RecordFilters,
   type RecordFilterDetails,
 } from './recordFilters'
-import { accessLost } from './recordCache'
-import { recorderEditor } from './api/recorderEditor.remote'
-import type { RecorderEditor } from '../../../../src/lib/fieldResearch/recorderEditor'
+import { recorderFilters } from './api/recorderEditor.remote'
+import type {
+  RecorderEditor,
+  RecorderFilterRow,
+} from '../../../../src/lib/fieldResearch/recorderEditor'
 // API
 import PhotoViewer, { type ViewerPhoto } from './PhotoViewer.svelte'
 import Thumbnail from './Thumbnail.svelte'
@@ -59,6 +61,7 @@ let {
   onedit,
   onmap,
   onactions,
+  sessionId,
   ondetail,
   pendingActions,
 }: {
@@ -73,7 +76,8 @@ let {
   recordAddress: (record: RecorderRecord) => string
   onedit: (id: string) => void
   onmap: (id: string) => void
-  ondetail: (id: string, detail: RecorderEditor | null) => void
+  sessionId: string
+  ondetail: (id: string, editor: RecorderEditor | null) => void
   onactions: (row: RecorderRecord, photo?: PhotoAction) => void
   pendingActions: ReadonlyMap<string, string>
 } = $props()
@@ -151,6 +155,7 @@ const detailSource = $derived.by(() => {
   const linked = records.filter(row => row.featureId)
   if (linked.some(row => !row.updatedAt && !row.actionRevision)) return records
   return JSON.stringify([
+    sessionId,
     sessionUpdatedAt,
     linked.map(row => [
       row.id,
@@ -162,15 +167,12 @@ const detailSource = $derived.by(() => {
     ]),
   ])
 })
-const details = $derived(filterDetails?.records ?? new Map<string, RecorderEditor>())
+const details = $derived(filterDetails?.records ?? new Map<string, RecorderFilterRow>())
 let attemptedSource = $state.raw<RecordFilterDetails['source']>()
 
 /** @returns Whether the current index still needs its background filter read. */
 export function needsFilterPreload(): boolean {
-  return (
-    attemptedSource !== detailSource &&
-    (!filterDetails?.complete || filterDetails.source !== detailSource)
-  )
+  return attemptedSource !== detailSource && filterDetails?.source !== detailSource
 }
 
 let generation = 0
@@ -189,69 +191,40 @@ export async function loadDetails(retry = false): Promise<void> {
   const token = ++generation
   detailLoading = true
   detailFailure = ''
-  const result = new Map<string, RecorderEditor>()
-  const stamps = new Map<string, string | RecorderRecord>()
-  const prior = filterDetails
-  const pending = records.filter(row => {
-    if (!row.featureId) return false
-    const stamp =
-      row.updatedAt || row.actionRevision
-        ? JSON.stringify([
-            row.featureId,
-            row.updatedAt,
-            row.actionRevision,
-            row.archived,
-          ])
-        : row
-    stamps.set(row.id, stamp)
-    const cached = prior?.records.get(row.id)
-    if (
-      cached &&
-      prior?.sessionUpdatedAt === sessionUpdatedAt &&
-      prior.stamps.get(row.id) === stamp
-    ) {
-      result.set(row.id, cached)
-      return false
+  try {
+    const query = recorderFilters(sessionId)
+    await query.refresh()
+    const { layers, records: rows } = await query
+    if (token !== generation || source !== detailSource) return
+    const catalogues = Object.values(layers)
+    const result = new Map<string, RecorderFilterRow>()
+    for (const { layerId, ...row } of rows) {
+      result.set(row.id, row)
+      ondetail(row.id, { ...row, ...layers[layerId] })
     }
-    return true
-  })
-  const queue = pending.values()
-  let failed = false
-  // Read metadata for the entire session, independent of visible rows and scroll position.
-  // Bound concurrent editor reads while loading persisted values for the filter catalogue.
-  await Promise.all(
-    Array.from({ length: Math.min(4, pending.length) }, async () => {
-      while (token === generation && source === detailSource) {
-        const row = queue.next().value
-        if (!row) break
-        try {
-          const query = recorderEditor(row.id)
-          await query.refresh()
-          const detail = await query
-          if (token === generation && source === detailSource) {
-            ondetail(row.id, detail)
-            result.set(row.id, detail)
-          }
-        } catch (cause) {
-          failed = true
-          if (token === generation && source === detailSource && accessLost(cause))
-            ondetail(row.id, null)
-        }
-      }
-    }),
-  )
-  if (token === generation) {
-    detailLoading = false
-    if (source === detailSource) {
-      filterDetails = {
-        source,
-        records: result,
-        stamps,
-        sessionUpdatedAt,
-        complete: !failed,
-      }
-      if (failed) detailFailure = t('load_failed_records')
+    for (const row of records)
+      if (row.featureId && !result.has(row.id)) ondetail(row.id, null)
+    filterDetails = {
+      source,
+      records: result,
+      fields: [
+        ...new Map(
+          catalogues.flatMap(layer => layer.fields).map(field => [field.id, field]),
+        ).values(),
+      ],
+      types: [
+        ...new Map(
+          catalogues.flatMap(layer => layer.types).map(type => [type.id, type]),
+        ).values(),
+      ],
     }
+  } catch {
+    if (token === generation && source === detailSource) {
+      filterDetails = undefined
+      detailFailure = t('load_failed_records')
+    }
+  } finally {
+    if (token === generation) detailLoading = false
   }
 }
 $effect(() => {
@@ -757,7 +730,8 @@ function toggle(key: string): void {
   <div class="min-h-0 overflow-y-auto overscroll-contain px-4 pb-4">
     <RecordFiltersPanel
       bind:filters={draftFilters}
-      details={[...details.values()]}
+      fields={filterDetails?.fields ?? []}
+      types={filterDetails?.types ?? []}
       loading={detailLoading}
       failure={detailFailure}
       onretry={() => void loadDetails(true)}

@@ -11,26 +11,25 @@ import type { RecordFilters } from './recordFilters'
 import type { RecorderEditor } from '../../../../src/lib/fieldResearch/recorderEditor'
 let {
   filters = $bindable(),
-  details,
+  fields: configuredFields,
+  types,
   loading,
   failure,
   onretry,
 }: {
   filters: RecordFilters
-  details: RecorderEditor[]
+  fields: RecorderEditor['fields']
+  types: RecorderEditor['types']
   loading: boolean
   failure: string
   onretry: () => void
 } = $props()
 const excludedFieldKeys = new Set(['characters', 'calligrapher'])
 let fields = $derived(
-  [...new Map(details.flatMap(d => d.fields).map(f => [f.id, f])).values()].filter(
+  configuredFields.filter(
     field => !excludedFieldKeys.has(field.key.trim().toLowerCase()),
   ),
 )
-let types = $derived([
-  ...new Map(details.flatMap(d => d.types).map(f => [f.id, f])).values(),
-])
 const statuses = [
   { key: 'isVisitable', label: 'visitable', yes: 'visitable', no: 'not_visitable' },
   { key: 'isIntangible', label: 'tangibility', yes: 'intangible', no: 'tangible' },

@@ -35,11 +35,16 @@ import { executeRevisionBatch } from './revisionBatch'
 import type { Database } from '#lib/types.js'
 import type {
   RecorderEditor,
+  RecorderFilterCatalogue,
+  RecorderFilterRow,
   RecorderEdit,
   RecorderFieldValue,
 } from '#lib/fieldResearch/recorderEditor.js'
 import type { Property } from '../zod/schema/property.types'
-import type { FeatureRevisionContent } from '#lib/revisions/featureContent.js'
+import {
+  FeatureRevisionContentSchema,
+  type FeatureRevisionContent,
+} from '#lib/revisions/featureContent.js'
 
 type Context = Parameters<typeof researchProjectAccess>[0] & { db: Database }
 type Receipt = {
@@ -113,8 +118,12 @@ async function editorContext(ctx: Context, id: string, includeArchived = false) 
 
 /** @param receipt Session state. @param current Feature revision. @returns Whether Recorder may edit this record. */
 function editableRecord(
-  receipt: Receipt,
-  current: Awaited<ReturnType<typeof recordContext>>['current'],
+  receipt: Pick<Receipt, 'completed'>,
+  current: {
+    state: { isPublished: boolean }
+    retired: boolean
+    content: FeatureRevisionContent
+  },
 ): boolean {
   return (
     !receipt.completed &&
@@ -197,20 +206,79 @@ function fieldValue(
   return value
 }
 
-/** Read editable status and all configured fields from the saved Feature revision.
- * @param ctx Authenticated contributor. @param id Shared record. @returns Editor payload.
+/** Project saved filter values using the same field rules as the editor.
+ * @param id Capture identity. @param receipt Feature flags. @param content Current revision. @param fields Configured properties.
+ * @returns Values for one record.
  */
-export async function readRecorderEditor(
-  ctx: Context,
+function filterRow(
   id: string,
-): Promise<RecorderEditor> {
-  const { receipt, current, fields, policy } = await editorContext(ctx, id, true)
-  const translation =
-    current.content.translations.en ?? Object.values(current.content.translations)[0]
+  receipt: Pick<Receipt, 'isDraft' | 'isPendingReview'>,
+  content: FeatureRevisionContent,
+  fields: Property[],
+): RecorderFilterRow {
+  const translation = content.translations.en ?? Object.values(content.translations)[0]
   return {
     id,
     title: translation?.title.value ?? 'Record',
     description: translation?.description.value ?? '',
+    status: {
+      featureType: content.profile.featureType ?? 'object',
+      isVisitable: content.profile.visitability.isVisitable,
+      isIntangible: content.profile.isIntangible,
+      isDraft: Boolean(receipt.isDraft),
+      isPendingReview: Boolean(receipt.isPendingReview),
+    },
+    values: Object.fromEntries(
+      fields.map(field => [field.id, fieldValue(field, content.properties[field.id])]),
+    ),
+  }
+}
+
+/** @param fields Configured properties. @returns Compact Recorder field definitions. */
+function recorderFields(fields: Property[]): RecorderEditor['fields'] {
+  return fields.map(field => ({
+    id: field.id,
+    key: field.key,
+    type: field.type,
+    component: field.component,
+    dataType:
+      field.component === 'ToggleField' && !field.values?.length
+        ? 'boolean'
+        : (field.dataType ?? 'text'),
+    cardinality: field.cardinality ?? 'one',
+    dateResolution: field.dateResolution ?? 'day',
+    timeMaxHour: field.timeMaxHour ?? 24,
+    min: field.min,
+    max: field.max,
+    i18n: field.i18n ?? {},
+    values: (field.values ?? [])
+      .toSorted((a, b) => a.rank - b.rank || a.id.localeCompare(b.id))
+      .map(option => ({
+        icon: option.icon ?? null,
+        id: option.id,
+        value: option.value ?? option.id,
+        i18n: option.i18n ?? {},
+      })),
+  }))
+}
+
+/** @param id Capture ID. @param receipt Scoped record. @param current Current saved revision.
+ * @param fields Recordable properties. @returns Editor values without the shared layer catalogue.
+ */
+function editorSnapshot(
+  id: string,
+  receipt: Pick<
+    Receipt,
+    'completed' | 'archived' | 'modifiedAt' | 'isDraft' | 'isPendingReview'
+  >,
+  current: Parameters<typeof editableRecord>[1] & {
+    revisionId: string
+    version: number
+  },
+  fields: Property[],
+): Omit<RecorderEditor, 'types' | 'fields'> {
+  return {
+    ...filterRow(id, receipt, current.content, fields),
     revisionId: current.revisionId,
     version: current.version,
     modifiedAt: receipt.modifiedAt,
@@ -219,47 +287,116 @@ export async function readRecorderEditor(
     photoRevisions: current.content.gallery.order.map(
       imageId => current.content.gallery.entries[imageId].imageRevisionId,
     ),
-    status: {
-      featureType: current.content.profile.featureType ?? 'object',
-      isVisitable: current.content.profile.visitability.isVisitable,
-      isIntangible: current.content.profile.isIntangible,
-      isDraft: Boolean(receipt.isDraft),
-      isPendingReview: Boolean(receipt.isPendingReview),
-    },
+  }
+}
+
+/** Read editable status and all configured fields from the saved Feature revision.
+ * @param ctx Authenticated contributor. @param id Shared record. @returns Editor payload.
+ */
+export async function readRecorderEditor(
+  ctx: Context,
+  id: string,
+): Promise<RecorderEditor> {
+  const { receipt, current, fields, policy } = await editorContext(ctx, id, true)
+  return {
+    ...editorSnapshot(id, receipt, current, fields),
     types: policy.types
       .filter(t => t.enabled !== false)
       .map(t => ({ id: t.id, label: t.label, kind: t.kind })),
-    fields: fields.map(field => ({
-      id: field.id,
-      key: field.key,
-      type: field.type,
-      component: field.component,
-      dataType:
-        field.component === 'ToggleField' && !field.values?.length
-          ? 'boolean'
-          : (field.dataType ?? 'text'),
-      cardinality: field.cardinality ?? 'one',
-      dateResolution: field.dateResolution ?? 'day',
-      timeMaxHour: field.timeMaxHour ?? 24,
-      min: field.min,
-      max: field.max,
-      i18n: field.i18n ?? {},
-      values: (field.values ?? [])
-        .toSorted((a, b) => a.rank - b.rank || a.id.localeCompare(b.id))
-        .map(option => ({
-          icon: option.icon ?? null,
-          id: option.id,
-          value: option.value ?? option.id,
-          i18n: option.i18n ?? {},
-        })),
-    })),
-    values: Object.fromEntries(
-      fields.map(field => [
-        field.id,
-        fieldValue(field, current.content.properties[field.id]),
-      ]),
-    ),
+    fields: recorderFields(fields),
   }
+}
+
+/** Read the session filter catalogue with shared layer definitions and cacheable editor snapshots.
+ * @param ctx Authenticated contributor. @param sessionId Shared session identity.
+ * @returns Each configured field and type once, together with saved filter values.
+ */
+export async function readRecorderFilters(
+  ctx: Context,
+  sessionId: string,
+): Promise<RecorderFilterCatalogue> {
+  const access = researchProjectAccess(ctx, sql`s.projectId`)
+  // Apply the same organisation, project and assigned-layer scope used by the editor.
+  const rows = await ctx.db.all<
+    Pick<
+      Receipt,
+      | 'projectId'
+      | 'layerId'
+      | 'code'
+      | 'configuration'
+      | 'overrides'
+      | 'isDraft'
+      | 'isPendingReview'
+      | 'modifiedAt'
+      | 'archived'
+      | 'completed'
+    > & {
+      id: string
+      content: string
+      revisionId: string
+      version: number
+      published: number
+      retired: number
+    }
+  >(sql`
+    SELECT r.id,s.projectId,sl.layerId,s.code,s.configuration,sl.overrides,
+      f.isDraft,f.isPendingReview,rev.content,f.modifiedAt,r.archivedAt IS NOT NULL archived,s.status='completed' completed,
+      f.currentRevisionId revisionId,f.revisionVersion version,f.isPublished published,
+      EXISTS (SELECT 1 FROM featureIdentityOperationMember i WHERE i.featureId=f.id AND i.role='input'
+        AND NOT EXISTS (SELECT 1 FROM featureIdentityOperationMember o WHERE o.operationId=i.operationId AND o.featureId=f.id AND o.role='output')) retired
+    FROM fieldResearchRecord r JOIN fieldResearchSession s ON s.id=r.sessionId
+    JOIN feature f ON f.id=r.featureId AND f.projectId=s.projectId AND f.organisationId=s.organisationId
+    JOIN project p ON p.id=s.projectId AND p.isArchived=0
+    JOIN organisation o ON o.id=s.organisationId AND o.isArchived=0
+    JOIN layer l ON l.id=f.layerId AND l.projectId=s.projectId AND l.isArchived=0
+    JOIN fieldResearchSessionLayer sl ON sl.sessionId=s.id AND sl.layerId=coalesce(l.historicalSourceLayerId,l.id)
+    JOIN featureRevision rev ON rev.id=f.currentRevisionId AND rev.featureId=f.id
+    WHERE s.id=${sessionId} AND s.isArchived=0 AND f.isArchived=0 AND ${access}
+    ORDER BY r.rowid`)
+  if (!rows.length) return { layers: {}, records: [] }
+  const properties = await listResolvedProjectProperties(ctx.db, rows[0].projectId)
+  const layers = new Map<string, Property[]>()
+  const catalogues: RecorderFilterCatalogue['layers'] = Object.create(null)
+  const records: RecorderFilterCatalogue['records'] = []
+  // Resolve configuration and feature types once for each represented layer.
+  for (const row of rows) {
+    let configured = layers.get(row.layerId)
+    if (!configured) {
+      const settings = resolveResearchConfiguration(
+        researchConfigurationSchema.parse({
+          ...JSON.parse(row.configuration),
+          code: row.code,
+        }),
+        researchLayerOverridesSchema.parse(JSON.parse(row.overrides)),
+      )
+      configured = properties.filter(
+        property => settings.properties[property.id]?.isRecordable,
+      )
+      layers.set(row.layerId, configured)
+      const policy = await readFeatureIntentPolicy(ctx.db, {
+        type: 'layer',
+        id: row.layerId,
+      })
+      catalogues[row.layerId] = {
+        fields: recorderFields(configured),
+        types: policy.types
+          .filter(t => t.enabled !== false)
+          .map(t => ({ id: t.id, label: t.label, kind: t.kind })),
+      }
+    }
+    const current = {
+      content: FeatureRevisionContentSchema.parse(JSON.parse(row.content)),
+      version: row.version,
+      revisionId: row.revisionId,
+      state: { isPublished: Boolean(row.published) },
+      retired: Boolean(row.retired),
+    }
+    records.push({
+      ...editorSnapshot(row.id, row, current, configured),
+      layerId: row.layerId,
+    })
+  }
+  return { records, layers: catalogues }
 }
 
 /** Validate and encode one field while retaining other translations.

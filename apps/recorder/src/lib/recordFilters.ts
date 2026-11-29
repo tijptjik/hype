@@ -1,16 +1,16 @@
 // TYPES
 import type {
   RecorderEditor,
+  RecorderFilterRow,
   RecorderFieldValue,
   RecorderStatus,
 } from '../../../../src/lib/fieldResearch/recorderEditor'
 import type { RecorderRecord } from '../../../../src/lib/fieldResearch/recorder'
 export type RecordFilterDetails = {
   source: string | RecorderRecord[]
-  complete: boolean
-  stamps: Map<string, string | RecorderRecord>
-  sessionUpdatedAt: string
-  records: Map<string, RecorderEditor>
+  fields: RecorderEditor['fields']
+  types: RecorderEditor['types']
+  records: Map<string, RecorderFilterRow>
 }
 
 export type RecordFilters = {
@@ -66,7 +66,7 @@ export function needsDetails(filters: RecordFilters): boolean {
  */
 export function matchesRecord(
   record: RecorderRecord,
-  detail: RecorderEditor | undefined,
+  detail: RecorderFilterRow | undefined,
   filters: RecordFilters,
 ): boolean {
   if (Boolean(record.archived) !== filters.archived) return false

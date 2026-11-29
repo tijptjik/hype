@@ -526,6 +526,17 @@ async function useLocationFixture(
           row.thumbnailRevision ??
           (row.id === editor.id ? (editor.photoRevisions[0] ?? null) : null),
       })),
+      recorderFilters: {
+        layers: { layer: { fields: editor.fields, types: editor.types } },
+        records: records
+          .filter(row => row.featureId)
+          .map(row => ({
+            ...editor,
+            layerId: 'layer',
+            id: row.id,
+            title: row.title,
+          })),
+      },
       recorderEditor: editor,
     }
     if (method === 'recordFeature') {
@@ -2762,7 +2773,7 @@ test('keeps the displayed row and its cached snapshot on unchanged revalidation'
     const cachedRow = await entry.elementHandle()
     // Idle filter preloading starts only after the live index has been applied.
     const refreshed = page.waitForResponse(response =>
-      new URL(response.url()).pathname.endsWith('/recorderEditor'),
+      new URL(response.url()).pathname.endsWith('/recorderFilters'),
     )
     held.resolve()
     await refreshed
@@ -3181,70 +3192,23 @@ test('opens record actions across the header and deletes only the held picture',
   await expect(menu.getByRole('button')).toHaveCount(2)
 })
 
-test('prefetches the collection metadata beyond a failed record without fetching its media', async ({
+test('prefetches one session filter catalogue without opening individual editors', async ({
   page,
 }) => {
   const { records } = await useLocationFixture(page, true)
-  const fromKit = createRequire(
-    createRequire(import.meta.url).resolve('@sveltejs/kit/package.json'),
-  )
-  const { parse, stringify } = await import(fromKit.resolve('devalue'))
   for (let i = 0; i < 12; i++)
     records.push({ id: 'extra-' + i, featureId: 'feature-' + i, title: 'Extra ' + i })
-  const seen = new Set<string>()
-  const media: string[] = []
+  const requests: string[] = []
   page.on('request', request => {
-    if (/location-exterior|hidden-original/.test(request.url()))
-      media.push(request.url())
-  })
-  const hold = Promise.withResolvers<void>()
-  let pause = false
-  await page.route('**/_app/remote/*/recorderEditor*', async route => {
-    const id = parse(
-      Buffer.from(
-        new URL(route.request().url()).searchParams.get('payload')!,
-        'base64url',
-      ).toString(),
-    )
-    seen.add(id)
-    if (pause) await hold.promise
-    if (id === 'extra-0') return route.fulfill({ status: 503 })
-    const title = records.find(row => row.id === id)!.title
-    await route.fulfill({
-      json: {
-        type: 'result',
-        data: stringify({
-          _: {
-            id,
-            title,
-            description: 'Cached collection content',
-            editable: true,
-            revisionId: 'r',
-            version: 1,
-            fields: [],
-            types: [],
-            values: {},
-            status: {},
-            photoRevisions: ['hidden-original'],
-          },
-        }),
-      },
-    })
+    const name = new URL(request.url()).pathname.split('/').at(-1)
+    if (name === 'recorderEditor' || name === 'recorderFilters') requests.push(name)
   })
   await openNativeRecorder(page)
   await page.getByRole('button', { name: 'North tower survey' }).click()
-  await expect.poll(() => seen.size).toBe(records.length)
-  expect(media).toEqual([])
-  pause = true
-  try {
-    await page.getByRole('button', { name: 'Extra 11', exact: true }).click()
-    await page.getByRole('button', { name: /^Details/ }).click()
-    await expect(page.getByLabel('Description', { exact: true })).toHaveValue(
-      'Cached collection content',
-    )
-  } finally {
-    hold.resolve()
-  }
+  await expect.poll(() => requests).toEqual(['recorderFilters'])
+  await page.getByRole('button', { name: 'Filters', exact: true }).click()
+  await expect(page.getByRole('group', { name: 'Materials' })).toBeVisible()
+  expect(requests).toEqual(['recorderFilters'])
 })
 
 test('swipes through list photos in display order and captions each new feature', async ({
