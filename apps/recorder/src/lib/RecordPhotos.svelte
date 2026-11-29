@@ -34,6 +34,7 @@ let strip = $state<HTMLDivElement>()
 let viewer: PhotoViewer
 const cameraIcon = 'M3 7h4l2-3h6l2 3h4v13H3zM16 13a4 4 0 1 1-8 0 4 4 0 0 1 8 0'
 let issue = $state('')
+const count = $derived(revisions.length + photos.length)
 
 function capture(input: HTMLInputElement): void {
   issue = ''
@@ -98,11 +99,14 @@ function preview(node: HTMLImageElement, file: File): { destroy(): void } {
 </script>
 
 {#if editable || revisions.length}
-  <section aria-label={t('photos')} class="grid gap-2">
+  <section aria-label={t('photos')} class="grid min-w-0 gap-2">
     {#if revisions.length || photos.length}
       <div
         bind:this={strip}
-        class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,5.5rem),1fr))] gap-1.5"
+        class="grid min-w-0 grid-flow-col justify-start gap-1.5 overflow-x-auto"
+        style:grid-auto-columns={count > 4
+          ? 'min(7rem, 26%)'
+          : 'min(7rem, calc((100% - 1.125rem) / 4))'}
       >
         {#each revisions as revision, index (revision)}
           <button
@@ -177,10 +181,10 @@ function preview(node: HTMLImageElement, file: File): { destroy(): void } {
         disabled={busy}
         onchange={event => capture(event.currentTarget)}
       >
-      <div class="flex flex-wrap justify-center gap-2">
+      <div class="flex flex-wrap justify-start gap-2">
         <button
           type="button"
-          class="border-line bg-panel text-ink inline-flex min-h-11 items-center gap-2 rounded-xl border px-3 font-medium"
+          class="bg-accent inline-flex min-h-11 items-center gap-2 rounded-xl border border-transparent px-3 font-medium text-white"
           disabled={busy}
           onclick={() => camera?.click()}
         >
