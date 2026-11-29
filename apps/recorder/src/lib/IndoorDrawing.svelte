@@ -6,6 +6,7 @@ import { fade, slide } from 'svelte/transition'
 // COMPONENTS
 import MapCompass from './MapCompass.svelte'
 import ViewReset from './ViewReset.svelte'
+import { streetPaths } from './streetPaths'
 // I18N
 import Selector from './Selector.svelte'
 import { t } from './i18n'
@@ -330,6 +331,17 @@ $effect(() => {
   oncamera?.({ bearing: -north - cameraRoll, tilt: exploded ? tilt : 0 })
 })
 // Geographic streets remain separate from immutable plan geometry and capture coordinates.
+const streetPathId = $props.id()
+let roadPlaneId = $derived(
+  exploded ? String(levels[0]?.properties.level_id ?? floorId) : floorId,
+)
+// Road width is measured in the plan plane so tilt foreshortens it with the building.
+let roadWidth = $derived.by(() => {
+  const level = levels.find(level => String(level.properties.level_id) === roadPlaneId)
+  if (!projection || !level) return 1
+  const [, , w, h] = projection.box([level])
+  return Math.max(w, h) * 0.24
+})
 let frontage = $derived.by(() => {
   if (
     !data ||
@@ -340,6 +352,8 @@ let frontage = $derived.by(() => {
     return []
   const result: {
     label: string
+    flatStart: MapPoint
+    flatEnd: MapPoint
     px: number
     py: number
     tx: number
@@ -371,11 +385,14 @@ let frontage = $derived.by(() => {
         if (!clipped) continue
         const [px, py] = displayedProjection.project(clipped[0], id),
           [tx, ty] = displayedProjection.project(clipped[1], id)
-        if (Math.hypot(tx - px, ty - py) < Math.max(w, h) * 0.12) continue
+        // Keep short connecting segments so bends remain continuous.
+        if (Math.hypot(tx - px, ty - py) < 0.000001) continue
         let angle = (Math.atan2(ty - py, tx - px) * 180) / Math.PI
         if (angle > 90 || angle < -90) angle += 180
         result.push({
           label: road.name,
+          flatStart: projection!.project(clipped[0], id),
+          flatEnd: projection!.project(clipped[1], id),
           px,
           py,
           tx,
@@ -388,26 +405,20 @@ let frontage = $derived.by(() => {
       }
     }
   }
-  // Label each street once per floor, on its longest visible segment.
-  return result.map(mark => ({
-    ...mark,
-    textSize: Math.min(
-      mark.textSize,
-      Math.hypot(mark.tx - mark.px, mark.ty - mark.py) /
-        Math.max(1, mark.label.length * 0.6),
-    ),
-    label: result.some(
-      other =>
-        other !== mark &&
-        other.floorId === mark.floorId &&
-        other.label === mark.label &&
-        Math.hypot(other.tx - other.px, other.ty - other.py) >
-          Math.hypot(mark.tx - mark.px, mark.ty - mark.py),
-    )
-      ? ''
-      : mark.label,
-  }))
+  // Join and label the full street after projection, retaining every connecting segment.
+  return result
 })
+let joinedStreets = $derived(
+  streetPaths(
+    frontage.map(mark => ({
+      ...mark,
+      px: mark.flatStart[0],
+      py: mark.flatStart[1],
+      tx: mark.flatEnd[0],
+      ty: mark.flatEnd[1],
+    })),
+  ),
+)
 /** Fit only the selected floor or stack; surrounding streets may extend outside the viewport. */
 function contextBox(): [number, number, number, number] {
   return exploded && stackProjection && levels.length
@@ -847,8 +858,8 @@ function changeFloor(next: string): void {
   )
 }
 </script>
-{#if streetPoint}
-  {#key map.hash}
+{#if data && streetPoint}
+  {#key `${map.id}:${map.hash}:${streetPoint.join(',')}`}
     <StreetContext point={streetPoint} onstreets={rows => (streets = rows)} />
   {/key}
 {/if}
@@ -898,6 +909,45 @@ function changeFloor(next: string): void {
           bind:this={drawing}
           transform={`rotate(${cameraRoll} ${view[0] + view[2] / 2} ${view[1] + view[3] / 2})`}
         >
+          <!-- Ground context shares the floor's affine projection and is painted below the building. -->
+          <g transform={floorTransform(roadPlaneId)}>
+            <!-- Joined paths keep bends continuous; each street is named once above the road fill. -->
+            {#each joinedStreets as road, i}
+              <path
+                id={`${streetPathId}-road-${i}`}
+                d={road.path}
+                fill="none"
+                stroke="color-mix(in srgb, var(--theme-text) 6%, var(--theme-surface))"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width={roadWidth}
+                pointer-events="none"
+              />
+            {/each}
+            {#each joinedStreets as road, i}
+              {#if road.label}
+                <!-- Leave padding across the road and at both ends, even for long street names. -->
+                {@const roadTextSize = Math.min(
+                  roadWidth * 0.78,
+                  (road.length * 0.8) / Math.max(1, road.label.length * 0.7),
+                )}
+                <text
+                  fill="var(--theme-surface)"
+                  text-anchor="middle"
+                  dominant-baseline="central"
+                  font-size={roadTextSize}
+                  font-family="'Roboto Condensed', 'Arial Narrow', sans-serif-condensed, sans-serif"
+                  font-weight="800"
+                  letter-spacing="0.04em"
+                  pointer-events="none"
+                >
+                  <textPath href={`#${streetPathId}-road-${i}`} startOffset="50%">
+                    {road.label}
+                  </textPath>
+                </text>
+              {/if}
+            {/each}
+          </g>
           {#each visibleFloors as level (level.properties.level_id)}
             {@const id = value(level.properties, 'level_id')}
             {@const transform = imageTransform(level)}
@@ -1043,33 +1093,6 @@ function changeFloor(next: string): void {
                   <path d="M2 2l16 16M18 2 2 18" stroke="#dc2626" stroke-width="3" />
                 </svg>
               {/if}
-            </g>
-          {/each}
-          {#each frontage as mark}
-            <g pointer-events="none" fill="var(--station-ink)">
-              <line
-                x1={mark.px}
-                y1={mark.py}
-                x2={mark.tx}
-                y2={mark.ty}
-                stroke="var(--station-ink)"
-                stroke-opacity="0.3"
-                stroke-width="3"
-                vector-effect="non-scaling-stroke"
-              />
-              <text
-                x={(mark.px + mark.tx) / 2}
-                y={(mark.py + mark.ty) / 2 - mark.textSize * 0.7}
-                transform={`rotate(${mark.angle} ${(mark.px + mark.tx) / 2} ${(mark.py + mark.ty) / 2})`}
-                text-anchor={mark.anchor}
-                dominant-baseline="central"
-                font-size={mark.textSize}
-                stroke="var(--station-paper)"
-                stroke-width={mark.textSize * 0.25}
-                paint-order="stroke"
-              >
-                {mark.label}
-              </text>
             </g>
           {/each}
         </g>

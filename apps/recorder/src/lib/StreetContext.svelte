@@ -48,7 +48,8 @@ onMount(() => {
               type: 'line',
               source: 'roads',
               'source-layer': 'roads',
-              paint: { 'line-opacity': 0 },
+              // The container is invisible; keep the layer active so MapLibre loads its tiles.
+              paint: { 'line-opacity': 1 },
             },
           ],
         },
@@ -56,12 +57,14 @@ onMount(() => {
       map.on('error', () => {
         /* Keep the drawing available when the basemap is offline. */
       })
-      map.once('idle', () => {
+      map.on('idle', () => {
         if (!map || disposed) return
         const streets = mapStreets(
           map.querySourceFeatures('roads', { sourceLayer: 'roads' }),
         )
-        if (streets.length) streetCache.set(key, streets)
+        // An empty early idle must not dispose the map before road tiles arrive.
+        if (!streets.length) return
+        streetCache.set(key, streets)
         onstreets(streets)
         map.remove()
         map = undefined
