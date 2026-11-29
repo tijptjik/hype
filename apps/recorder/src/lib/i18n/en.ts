@@ -54,7 +54,7 @@ export const en = {
   no_matching_records: 'No matching records',
 
   photo_uploads: 'Photo uploads',
-  photo_upload_progress: 'Uploading photos · {done} of {total} saved',
+  photo_upload_progress: 'Uploading photos · {done}/{total}',
   photo_upload_paused: 'Uploads to retry · {count}',
   photo_storage_unavailable: 'Could not open saved photo uploads.',
   duplicate_record: 'Duplicate record',

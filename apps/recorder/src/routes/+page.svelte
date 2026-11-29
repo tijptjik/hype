@@ -25,6 +25,7 @@ import SessionWorkspace from '#lib/SessionWorkspace.svelte'
 // COMPONENTS
 import CommunityIcon from '../../../../src/lib/bits/custom/icon/CommunityIcon.svelte'
 import RecorderSignInFrame from '../../../../src/lib/bits/patterns/recorder/RecorderSignInFrame.svelte'
+import OptionIcon from '../lib/OptionIcon.svelte'
 import RecorderWordmark from '../lib/RecorderWordmark.svelte'
 import {
   actionShape,
@@ -240,7 +241,14 @@ async function signOut(): Promise<void> {
         class="bg-panel border-line fixed inset-x-0 bottom-0 z-30 mx-auto flex max-w-lg items-center gap-3 border-t px-4 pb-[env(safe-area-inset-bottom)]"
         style:height="var(--queue-space)"
       >
-        <div class="min-w-0 flex-1 text-sm" role="status">
+        <span
+          class="bg-accent/15 text-accent grid size-8 shrink-0 place-items-center rounded-lg"
+        >
+          <OptionIcon
+            path="M12 15V3m-4 4 4-4 4 4M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"
+          />
+        </span>
+        <div class="min-w-0 flex-1 text-sm font-medium tabular-nums" role="status">
           {uploads.storageError
             ? t('photo_storage_unavailable')
             : uploads.failed.length
@@ -249,17 +257,15 @@ async function signOut(): Promise<void> {
                   done: uploads.completed,
                   total: uploads.completed + uploads.jobs.length,
                 })}
-          {#if uploads.jobs.length}
-            <progress
-              aria-label={t('photo_uploads')}
-              class="accent-accent block h-1.5 w-full"
-              max={uploads.completed + uploads.jobs.length}
-              value={uploads.completed || uploads.failed.length
-                ? uploads.completed
-                : undefined}
-            ></progress>
-          {/if}
         </div>
+        {#if uploads.jobs.length && !uploads.storageError}
+          <progress
+            aria-label={t('photo_uploads')}
+            class="bg-raised [&::-moz-progress-bar]:bg-accent [&::-webkit-progress-bar]:bg-raised [&::-webkit-progress-value]:bg-accent h-1.5 w-[clamp(2rem,15vw,5rem)] shrink-0 appearance-none overflow-hidden rounded-full [&::-webkit-progress-value]:rounded-full motion-safe:[&::-webkit-progress-value]:transition-[width]"
+            max={uploads.completed + uploads.jobs.length}
+            value={uploads.completed}
+          ></progress>
+        {/if}
         {#if uploads.failed.length || uploads.storageError}
           <button
             type="button"
