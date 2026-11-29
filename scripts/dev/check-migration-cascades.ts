@@ -4,13 +4,52 @@
 // ═══════════════════════
 //
 // 1. MIGRATION PREFLIGHT
+// - pendingMigrations
 // - main
 // ---
 
 // NODE
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+
+/**
+ * Ask Wrangler for pending filenames in the exact order it will apply them.
+ * @param target Database and Wrangler configuration arguments.
+ * @returns Relative paths of pending migrations.
+ * @remarks Wrangler initializes its migration ledger if it does not exist yet.
+ */
+async function pendingMigrations(target: string[]): Promise<string[]> {
+  const list = Bun.spawn(['bun', 'wrangler', 'd1', 'migrations', 'list', ...target], {
+    env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' },
+    stdout: 'pipe',
+    stderr: 'inherit',
+  })
+  const output = await new Response(list.stdout).text()
+  if ((await list.exited) !== 0)
+    throw new Error('Could not read target D1 migration history')
+
+  const lines = output.split('\n').map(line => line.trim())
+  if (lines.includes('✅ No migrations to apply!')) return []
+  const start = lines.indexOf('Migrations to be applied:')
+  const table = lines.slice(start + 1).filter(line => line !== '')
+  const rows = table.filter(line => line.startsWith('│'))
+  if (
+    start < 0 ||
+    !/^│\s*Name\s*│$/.test(rows[0] ?? '') ||
+    rows.length < 2 ||
+    table.some(line => !/^[┌├└│]/.test(line)) ||
+    !table.at(-1)?.startsWith('└')
+  )
+    throw new Error('Could not parse Wrangler’s pending migration list')
+
+  return rows.slice(1).map(row => {
+    const name = /^│ (.+?\.sql) +│$/.exec(row)?.[1]
+    if (!name || !/^[^/\\]+\.sql$/.test(name))
+      throw new Error(`Unexpected D1 migration filename: ${row}`)
+    return resolve('migrations', name)
+  })
+}
 
 /********************
  *  1. MIGRATION PREFLIGHT
@@ -31,15 +70,18 @@ async function main(): Promise<void> {
   const database = `hype-db-${environment === 'prod' ? 'prod' : environment}`
   const target = [
     database,
-    ...(remote ? ['--remote'] : []),
+    remote ? '--remote' : '--local',
     '--config',
     remote ? 'wrangler.toml' : 'wrangler.local.toml',
     ...(remote ? ['--env', environment === 'prod' ? 'production' : 'preview'] : []),
   ]
-  const migrationDir = resolve('migrations')
+  const migrations = await pendingMigrations(target)
+  if (!migrations.length) {
+    console.log('No pending D1 migrations.')
+    return
+  }
   const stage = mkdtempSync(join(tmpdir(), 'hype-d1-migration-check-'))
   const schema = join(stage, 'schema.sql')
-  const checkerInput = join(stage, 'migration.sql')
   try {
     const exportResult = Bun.spawn(
       ['bun', 'wrangler', 'd1', 'export', ...target, '--no-data', '--output', schema],
@@ -48,26 +90,27 @@ async function main(): Promise<void> {
     if ((await exportResult.exited) !== 0)
       throw new Error('Could not export target D1 schema; refusing to apply migrations')
 
-    const migrations = readdirSync(migrationDir)
-      .filter(name => /^\d+.*\.sql$/.test(name))
-      .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
-    const schemaSql = readFileSync(schema, 'utf8')
-    for (const migration of migrations) {
-      const migrationSql = readFileSync(join(migrationDir, migration), 'utf8')
-      writeFileSync(
-        checkerInput,
-        `${schemaSql}\nPRAGMA foreign_keys = ON;\nBEGIN;\n${migrationSql}\nCOMMIT;\n`,
+    const check = Bun.spawn(
+      [
+        'python3',
+        join(import.meta.dir, 'check-migration-cascades.py'),
+        schema,
+        ...migrations,
+      ],
+      { stdout: 'inherit', stderr: 'inherit' },
+    )
+    if ((await check.exited) !== 0)
+      throw new Error('Cascade preflight failed; refusing to apply migrations')
+
+    // Refuse to apply if the history changed while the schema was being checked.
+    const current = await pendingMigrations(target)
+    if (
+      current.length !== migrations.length ||
+      current.some((name, i) => name !== migrations[i])
+    )
+      throw new Error(
+        'Pending D1 migrations changed during preflight; retry the command',
       )
-      const result = Bun.spawn(['npx', '--yes', 'sqlite-doctor', '-'], {
-        stdin: Bun.file(checkerInput),
-        stdout: 'inherit',
-        stderr: 'inherit',
-      })
-      if ((await result.exited) !== 0)
-        throw new Error(
-          `Cascade preflight failed for ${migration}; refusing to apply migrations`,
-        )
-    }
 
     const apply = Bun.spawn(
       ['bun', 'wrangler', 'd1', 'migrations', 'apply', ...target],
