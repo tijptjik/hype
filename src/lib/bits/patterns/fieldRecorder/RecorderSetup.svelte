@@ -40,7 +40,7 @@ import type { ResearchSession } from '#lib/fieldResearch/model.js'
 let projects = $state<Awaited<ReturnType<typeof getResearchProjects>>>([])
 let archived = $state<boolean | null>(false)
 let filtersVisible = $state(false)
-let recordFiltersVisible = $state(false)
+let recordFiltersVisible = $state(true)
 let creatorId = $state('')
 let hasRecords = $state<boolean | null>(null)
 let creators = $state<{ value: string; label: string }[]>([])
@@ -284,7 +284,7 @@ $effect(() => {
       },
       { isVisible: filtersVisible },
     )
-  } else header.clearControlBar()
+  } else if (!showRecords) header.clearControlBar()
 })
 // Refresh creator choices within the current authorized prism and record scope.
 $effect(() => {
