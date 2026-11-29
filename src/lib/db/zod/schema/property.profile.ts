@@ -51,7 +51,7 @@ export const PropertyValueRecord = z.object({
   id: z.string(),
   propertyId: z.string(),
   rank: storedInteger,
-  icon: z.string().nullish(),
+  icon: z.string().nullable(),
   value: z.string().nullable(),
 })
 export const PropertyI18nRecord = z.object({
@@ -78,6 +78,7 @@ export const PropertyValueI18nRecord = z.object({
 export const PropertyValueProfile = z.enum(['detail', 'admin'])
 
 export const PropertyValueDetailProfileAPI = PropertyValueRecord.extend({
+  icon: PropertyValueRecord.shape.icon.optional(),
   i18n: contentLocaleMap(PropertyValueI18nRecord).nullish(),
 })
 
