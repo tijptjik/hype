@@ -64,8 +64,8 @@ export async function listRecorderSessions(ctx: Context): Promise<RecorderSessio
   const rows = await ctx.db.all<
     RecorderOption & {
       projectImageRevision: string | null
-      updatedAt: string
       canContribute: number
+      updatedAt: string
       completed: number
       version: number
       configured: number
