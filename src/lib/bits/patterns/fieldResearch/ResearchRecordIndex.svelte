@@ -9,7 +9,6 @@ import { getFeatureIdenticonUrl } from '#lib/utils/identicon.js'
 import { recorderPhotoThumbnailTransform } from '#lib/fieldResearch/recorderPhotos.js'
 // BITS COMPONENTS
 import { cx } from '#lib/bits/utils.js'
-import { SectionHeader } from '#lib/bits/custom/form/index.js'
 import { getRowRootClass } from '#lib/bits/custom/rows/row.styles.js'
 import ResourceIndex from '#lib/bits/patterns/resource/resourceIndex/ResourceIndex.svelte'
 import Select from '#lib/bits/core/select/Select.svelte'
@@ -18,8 +17,6 @@ import ResultCount from '#lib/bits/patterns/resource/resourceControlBar/componen
 import FilterReset from '#lib/bits/patterns/resource/resourceControlBar/components/ResourceControlBarFilterReset.svelte'
 // TYPES
 import type { ResourceBulkEditConfig } from '#lib/client/services/bulkEdit.types.js'
-// ICONS
-import RecordsIcon from 'virtual:icons/lucide/list'
 // API
 import {
   getResearchRecords,
@@ -32,7 +29,13 @@ let {
   sessionId,
   isSuperAdmin,
   readOnly,
-}: { sessionId: string; isSuperAdmin: boolean; readOnly: boolean } = $props()
+  filtersVisible,
+}: {
+  sessionId: string
+  isSuperAdmin: boolean
+  readOnly: boolean
+  filtersVisible: boolean
+} = $props()
 type Setting = 'interior' | 'exterior' | 'unspecified'
 type Action = 'archive' | 'restore' | 'delete'
 let setting = $state<Setting | undefined>()
@@ -203,20 +206,34 @@ const bulkConfig: ResourceBulkEditConfig = $derived({
 </script>
 
 <section aria-label="Records" class="flex min-h-0 min-w-0 flex-1 flex-col">
-  <SectionHeader title="Records" icon={RecordsIcon} />
   <fieldset
-    aria-label="Record filters and bulk actions"
+    aria-label="Record search and actions"
     class="bits-theme bg-base-200 flex flex-wrap items-center gap-3 px-4 py-3"
   >
     {#if !bulkOpen}
       <input
         type="search"
-        aria-label="Search records"
-        placeholder="Search records"
+        aria-label="Search record titles"
+        placeholder="Search record titles"
         maxlength="200"
         bind:value={search}
         class="border-border bg-panel text-foreground h-9 w-48 max-w-full rounded-lg border px-3 text-sm"
       >
+    {/if}
+    {#if !readOnly}
+      <div class={bulkOpen ? 'min-w-0 flex-1 overflow-x-auto' : 'sm:ml-auto'}>
+        <ResourceBulkEditControl config={bulkConfig} bind:isOpen={bulkOpen} />
+      </div>
+    {/if}
+    {#if !bulkOpen}
+      <ResultCount count={total} countLoading={!ready && !failure} />
+    {/if}
+  </fieldset>
+  {#if filtersVisible && !bulkOpen}
+    <fieldset
+      aria-label="Record filters"
+      class="bits-theme bg-base-200 border-border flex flex-wrap items-center gap-3 border-t px-4 py-3"
+    >
       <Select
         placeholder="Setting"
         value={setting ?? 'all'}
@@ -232,7 +249,8 @@ const bulkConfig: ResourceBulkEditConfig = $derived({
       />
       {#if isSuperAdmin}
         <Select
-          placeholder="Archive status"
+          placeholder="Status"
+          triggerAttrs={{ 'aria-label': 'Record status' }}
           value={archived ? 'archived' : 'active'}
           items={[
             { value: 'active', label: 'Active records' },
@@ -242,24 +260,15 @@ const bulkConfig: ResourceBulkEditConfig = $derived({
           onValueChange={value => (archived = value === 'archived')}
         />
       {/if}
-    {/if}
-    {#if !readOnly}
-      <div class={bulkOpen ? 'min-w-0 flex-1 overflow-x-auto' : 'sm:ml-auto'}>
-        <ResourceBulkEditControl config={bulkConfig} bind:isOpen={bulkOpen} />
-      </div>
-    {/if}
-    {#if !bulkOpen}
-      <ResultCount count={total} countLoading={!ready && !failure} />
       <FilterReset
-        disabled={!search && !setting && !archived}
+        disabled={!setting && !archived}
         onClick={() => {
-          search = ''
           setting = undefined
           archived = false
         }}
       />
-    {/if}
-  </fieldset>
+    </fieldset>
+  {/if}
   {#if failure}
     <p role="alert" class="text-error mx-5 my-3">
       {failure}
