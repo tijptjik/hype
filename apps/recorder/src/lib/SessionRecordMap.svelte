@@ -198,7 +198,7 @@ $effect(() => {
   <button
     type="button"
     inert={!openStacks.size}
-    class="border-line bg-panel text-ink fixed bottom-[calc(var(--queue-space)+var(--menu-space)+1rem)] left-1/2 z-10 -translate-x-1/2 rounded-full border px-5 py-2 font-semibold shadow-md transition-opacity duration-200 motion-reduce:transition-none"
+    class="border-line bg-panel text-ink fixed bottom-4 left-1/2 z-10 -translate-x-1/2 rounded-full border px-5 py-2 font-semibold shadow-md transition-opacity duration-200 motion-reduce:transition-none"
     class:opacity-0={!openStacks.size}
     onclick={() => openStacks.clear()}
   >

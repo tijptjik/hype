@@ -407,7 +407,7 @@ function summary(field: RecorderEditor['fields'][number]): string {
       )}
     </p>
   {/if}
-  <form onsubmit={save} class="grid gap-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
+  <form onsubmit={save} class="grid gap-3 pb-[env(safe-area-inset-bottom)]">
     <RecordPhotos
       bind:photos
       revisions={record.photoRevisions ?? []}
@@ -605,10 +605,6 @@ function summary(field: RecorderEditor['fields'][number]): string {
       </div>
     </section>
     {#if record.editable && dirty}
-      <div
-        aria-hidden="true"
-        class="h-[calc(4.25rem+max(1rem,env(safe-area-inset-bottom)))]"
-      ></div>
       <div
         transition:fly={{ y: 12, duration: prefersReducedMotion.current ? 0 : 160 }}
         inert={!dirty}

@@ -26,7 +26,9 @@ import { recorderLocationAddresses } from '../../../../src/lib/fieldResearch/rec
 import BottomMenu from './BottomMenu.svelte'
 import Thumbnail from './Thumbnail.svelte'
 import { facilitySymbol } from '../../../../src/lib/indoor/facilities'
-import { fly } from 'svelte/transition'
+import { fly, slide } from 'svelte/transition'
+import { prefersReducedMotion } from 'svelte/motion'
+import OptionIcon from './OptionIcon.svelte'
 import { flip } from 'svelte/animate'
 import SessionMap from './SessionMap.svelte'
 import { loadingThumbnails } from './thumbnailCache'
@@ -746,67 +748,110 @@ async function capture(placement: RecorderPlacement): Promise<void> {
 }
 </script>
 
-{#if session}
-  <header
-    use:longPress={route?.view === 'edit' && recordOnMap
-      ? () => {
-          if (recordOnMap) openActions(recordOnMap)
-        }
-      : undefined}
-    bind:offsetHeight={headerHeight}
-    class="bg-canvas border-line sticky top-0 z-10 flex items-center justify-between gap-3 border-b pt-[max(0.5rem,env(safe-area-inset-top))] pb-2"
-  >
-    <BottomMenu {account} onSignOut={onSignOut ? signOut : undefined} />
-    <h1 class="min-w-0 flex-1 text-xl leading-tight font-semibold break-words">
-      {session.name}
-    </h1>
-    {#if !route?.recordId && !streetMapOpen}
+<header bind:offsetHeight={headerHeight} class="bg-canvas sticky top-0 z-10">
+  {#if session}
+    <div
+      use:longPress={route?.view === 'edit' && recordOnMap
+        ? () => {
+            if (recordOnMap) openActions(recordOnMap)
+          }
+        : undefined}
+      class="border-line flex items-center justify-between gap-3 border-b pt-[max(0.5rem,env(safe-area-inset-top))] pb-2"
+    >
+      <BottomMenu {account} onSignOut={onSignOut ? signOut : undefined} />
+      <h1 class="min-w-0 flex-1 text-xl leading-tight font-semibold break-words">
+        {session.name}
+      </h1>
+      {#if !route?.recordId && !streetMapOpen}
+        <button
+          type="button"
+          aria-label={t('session_map')}
+          class="grid size-11 place-items-center"
+          onclick={() => navigate('sessionMap')}
+        >
+          <svg
+            aria-hidden="true"
+            class="size-6"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+          >
+            <path d="m3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16M15 5v16" />
+          </svg>
+        </button>
+      {/if}
       <button
         type="button"
-        aria-label={t('session_map')}
-        class="grid size-11 place-items-center"
-        onclick={() => navigate('sessionMap')}
+        disabled={saving}
+        aria-label={t(
+          streetMapOpen
+            ? 'close_map'
+            : route?.recordId
+              ? 'close_record'
+              : 'interrupt_session',
+        )}
+        class="grid size-11 shrink-0 place-items-center text-xl"
+        onclick={() => {
+          if (streetMapOpen || route?.recordId) {
+            back()
+            return
+          }
+          interrupt()
+        }}
       >
-        <svg
-          aria-hidden="true"
-          class="size-6"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.7"
-        >
-          <path d="m3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16M15 5v16" />
-        </svg>
+        ×
       </button>
-    {/if}
-    <button
-      type="button"
-      disabled={saving}
-      aria-label={t(
-        streetMapOpen
-          ? 'close_map'
-          : route?.recordId
-            ? 'close_record'
-            : 'interrupt_session',
-      )}
-      class="grid size-11 shrink-0 place-items-center text-xl"
-      onclick={() => {
-        if (streetMapOpen || route?.recordId) {
-          back()
-          return
-        }
-        interrupt()
-      }}
+    </div>
+  {:else}
+    <div class="flex items-center gap-3">
+      <BottomMenu {account} onSignOut={onSignOut ? signOut : undefined} />
+      <h1 class="text-3xl font-semibold">{t('sessions')}</h1>
+    </div>
+  {/if}
+  {#if uploads.jobs.length || uploads.storageError}
+    <aside
+      aria-label={t('photo_uploads')}
+      class="bg-panel border-line flex h-14 items-center gap-3 border-b px-3"
+      transition:slide={{ duration: prefersReducedMotion.current ? 0 : 160 }}
     >
-      ×
-    </button>
-  </header>
-{:else}
-  <header class="bg-canvas sticky top-0 z-10 flex items-center gap-3">
-    <BottomMenu {account} onSignOut={onSignOut ? signOut : undefined} />
-    <h1 class="text-3xl font-semibold">{t('sessions')}</h1>
-  </header>
-{/if}
+      <span
+        class="bg-accent/15 text-accent grid size-8 shrink-0 place-items-center rounded-lg"
+      >
+        <OptionIcon
+          path="M12 15V3m-4 4 4-4 4 4M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"
+        />
+      </span>
+      <div class="min-w-0 flex-1 text-sm font-medium tabular-nums" role="status">
+        {uploads.storageError
+          ? t('photo_storage_unavailable')
+          : uploads.failed.length
+            ? t('photo_upload_paused', { count: uploads.failed.length })
+            : t('photo_upload_progress', {
+                done: uploads.completed,
+                total: uploads.completed + uploads.jobs.length,
+              })}
+      </div>
+      {#if uploads.jobs.length && !uploads.storageError}
+        <progress
+          aria-label={t('photo_uploads')}
+          class="bg-raised [&::-moz-progress-bar]:bg-accent [&::-webkit-progress-bar]:bg-raised [&::-webkit-progress-value]:bg-accent h-1.5 w-[clamp(2rem,15vw,5rem)] shrink-0 appearance-none overflow-hidden rounded-full [&::-webkit-progress-value]:rounded-full motion-safe:[&::-webkit-progress-value]:transition-[width]"
+          max={uploads.completed + uploads.jobs.length}
+          value={uploads.completed}
+        ></progress>
+      {/if}
+      {#if uploads.failed.length || uploads.storageError}
+        <button
+          type="button"
+          class="text-accent min-h-11 px-2"
+          onclick={() => (uploads.storageError ? uploads.restore() : uploads.retry())}
+        >
+          {t('retry')}
+        </button>
+      {/if}
+    </aside>
+  {/if}
+</header>
 {#if session}
   {#key session.id}
     <RecordActions
@@ -846,7 +891,7 @@ async function capture(placement: RecorderPlacement): Promise<void> {
       class={streetMapOpen
         ? 'contents'
         : onIndex && retainedMap.view === 'sessionMap'
-          ? 'pointer-events-none invisible fixed inset-x-0 bottom-[calc(var(--queue-space)+var(--menu-space))] flex flex-col overflow-hidden px-4 pt-3 [&>section]:w-screen'
+          ? 'pointer-events-none invisible fixed inset-x-0 bottom-0 flex flex-col overflow-hidden px-4 pt-3 [&>section]:w-screen'
           : 'hidden'}
       style:top={headerHeight + 'px'}
       inert={!streetMapOpen}
@@ -1089,7 +1134,7 @@ async function capture(placement: RecorderPlacement): Promise<void> {
       class="h-[calc(5rem+env(safe-area-inset-bottom))] shrink-0"
     ></div>
     <footer
-      class="bg-canvas fixed inset-x-0 bottom-[var(--queue-space,0px)] z-20 mx-auto flex max-w-lg items-center gap-2 px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]"
+      class="bg-canvas fixed inset-x-0 bottom-0 z-20 mx-auto flex max-w-lg items-center gap-2 px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]"
     >
       <button
         type="button"

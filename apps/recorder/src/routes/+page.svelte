@@ -25,7 +25,6 @@ import SessionWorkspace from '#lib/SessionWorkspace.svelte'
 // COMPONENTS
 import CommunityIcon from '../../../../src/lib/bits/custom/icon/CommunityIcon.svelte'
 import RecorderSignInFrame from '../../../../src/lib/bits/patterns/recorder/RecorderSignInFrame.svelte'
-import OptionIcon from '../lib/OptionIcon.svelte'
 import RecorderWordmark from '../lib/RecorderWordmark.svelte'
 import {
   actionShape,
@@ -207,78 +206,21 @@ async function signOut(): Promise<void> {
     {/each}
   </main>
 {:else if signedIn && uploads && recordCache}
-  <div
-    style:--queue-space={uploads.jobs.length || uploads.storageError
-      ? 'calc(3.5rem + env(safe-area-inset-bottom))'
-      : '0px'}
-    style:--menu-space="0px"
-    style:padding-bottom="calc(var(--queue-space) + var(--menu-space))"
+  <main
+    class={[
+      'mx-auto flex w-full flex-col gap-3 px-4',
+      !['globalMap', 'sessionMap'].includes(page.state.recorder?.view ?? '') &&
+        'max-w-lg',
+      !page.state.recorder && 'pt-[max(0.6rem,env(safe-area-inset-top))]',
+      ['map', 'recordMap', 'globalMap', 'sessionMap'].includes(
+        page.state.recorder?.view ?? '',
+      )
+        ? 'h-dvh overflow-hidden'
+        : 'min-h-svh',
+    ]}
   >
-    <main
-      class={[
-        'mx-auto flex w-full flex-col gap-3 px-4',
-        !['globalMap', 'sessionMap'].includes(page.state.recorder?.view ?? '') &&
-          'max-w-lg',
-        !page.state.recorder && 'pt-[max(0.6rem,env(safe-area-inset-top))]',
-        ['map', 'recordMap', 'globalMap', 'sessionMap'].includes(
-          page.state.recorder?.view ?? '',
-        )
-          ? 'h-[calc(100dvh-var(--queue-space)-var(--menu-space))] overflow-hidden'
-          : 'min-h-svh',
-      ]}
-    >
-      <SessionWorkspace
-        {recordCache}
-        {uploads}
-        {message}
-        {account}
-        onSignOut={signOut}
-      />
-    </main>
-    {#if uploads.jobs.length || uploads.storageError}
-      <aside
-        aria-label={t('photo_uploads')}
-        class="bg-panel border-line fixed inset-x-0 bottom-0 z-30 mx-auto flex max-w-lg items-center gap-3 border-t px-4 pb-[env(safe-area-inset-bottom)]"
-        style:height="var(--queue-space)"
-      >
-        <span
-          class="bg-accent/15 text-accent grid size-8 shrink-0 place-items-center rounded-lg"
-        >
-          <OptionIcon
-            path="M12 15V3m-4 4 4-4 4 4M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"
-          />
-        </span>
-        <div class="min-w-0 flex-1 text-sm font-medium tabular-nums" role="status">
-          {uploads.storageError
-            ? t('photo_storage_unavailable')
-            : uploads.failed.length
-              ? t('photo_upload_paused', { count: uploads.failed.length })
-              : t('photo_upload_progress', {
-                  done: uploads.completed,
-                  total: uploads.completed + uploads.jobs.length,
-                })}
-        </div>
-        {#if uploads.jobs.length && !uploads.storageError}
-          <progress
-            aria-label={t('photo_uploads')}
-            class="bg-raised [&::-moz-progress-bar]:bg-accent [&::-webkit-progress-bar]:bg-raised [&::-webkit-progress-value]:bg-accent h-1.5 w-[clamp(2rem,15vw,5rem)] shrink-0 appearance-none overflow-hidden rounded-full [&::-webkit-progress-value]:rounded-full motion-safe:[&::-webkit-progress-value]:transition-[width]"
-            max={uploads.completed + uploads.jobs.length}
-            value={uploads.completed}
-          ></progress>
-        {/if}
-        {#if uploads.failed.length || uploads.storageError}
-          <button
-            type="button"
-            class="text-accent min-h-11 px-2"
-            onclick={() =>
-              uploads?.storageError ? uploads.restore() : uploads?.retry()}
-          >
-            {t('retry')}
-          </button>
-        {/if}
-      </aside>
-    {/if}
-  </div>
+    <SessionWorkspace {recordCache} {uploads} {message} {account} onSignOut={signOut} />
+  </main>
 {:else}
   <RecorderSignInFrame flyby title={t('recorder')} {message}>
     {#snippet titleArtwork()}
