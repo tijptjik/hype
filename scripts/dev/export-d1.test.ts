@@ -54,6 +54,22 @@ END;`)
         'featureSearchFtsArchive',
         'sqlite_sequence',
       ])
+      const schemaOnly = new Database(':memory:')
+      try {
+        schemaOnly.exec(plan.schemaOnlySql)
+        expect(
+          schemaOnly
+            .query(
+              'SELECT type,name,sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY type,name',
+            )
+            .all(),
+        ).toEqual(rows)
+        expect(schemaOnly.query('SELECT * FROM featureSearchDocument').all()).toEqual(
+          [],
+        )
+      } finally {
+        schemaOnly.close()
+      }
       const canonicalPath = join(directory, 'canonical.sql')
       const output = join(directory, 'complete.sql')
       writeFileSync(canonicalPath, canonical)

@@ -9,9 +9,10 @@
 // ---
 
 // NODE
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { planD1Export, readSchema } from './export-d1'
 
 /**
  * Ask Wrangler for pending filenames in the exact order it will apply them.
@@ -59,7 +60,7 @@ async function pendingMigrations(target: string[]): Promise<string[]> {
 /**
  * Check unapplied migrations against the target's current schema before Wrangler applies them.
  * @returns Nothing when the preflight and migration command both succeed.
- * @remarks Refuses to apply any migrations when the schema export or cascade scan fails.
+ * @remarks Refuses to apply any migrations when schema inspection or the cascade scan fails.
  */
 async function main(): Promise<void> {
   const [environment] = process.argv.slice(2)
@@ -83,12 +84,9 @@ async function main(): Promise<void> {
   const stage = mkdtempSync(join(tmpdir(), 'hype-d1-migration-check-'))
   const schema = join(stage, 'schema.sql')
   try {
-    const exportResult = Bun.spawn(
-      ['bun', 'wrangler', 'd1', 'export', ...target, '--no-data', '--output', schema],
-      { stdin: 'inherit', stdout: 'inherit', stderr: 'inherit' },
-    )
-    if ((await exportResult.exited) !== 0)
-      throw new Error('Could not export target D1 schema; refusing to apply migrations')
+    // D1 export rejects virtual tables. Read their definitions and recreate the FTS shadows locally.
+    const metadata = await readSchema(target, join(stage, 'schema.json'))
+    writeFileSync(schema, planD1Export(metadata).schemaOnlySql, { mode: 0o600 })
 
     const check = Bun.spawn(
       [

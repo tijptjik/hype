@@ -43,6 +43,7 @@ interface ExportPlan {
   objects: SchemaObject[]
   beforeDataSql: string
   afterDataSql: string
+  schemaOnlySql: string
   rebuildSearch: boolean
 }
 
@@ -106,6 +107,9 @@ export function planD1Export(response: unknown): ExportPlan {
     ...(sequence ? ['sqlite_sequence'] : []),
   ]
 
+  const primary = [...canonical, ...objects.filter(row => row.type === 'index')]
+  const secondary = [...virtual, ...objects.filter(row => row.type === 'view')]
+  const triggers = objects.filter(row => row.type === 'trigger')
   // Explicit-table exports omit secondary schema; install triggers only after data and FTS.
   const statements = [
     // Table inserts recreate sequence rows; retain the exported high-water marks too.
@@ -115,23 +119,25 @@ export function planD1Export(response: unknown): ExportPlan {
           'DELETE FROM sqlite_sequence WHERE rowid NOT IN (SELECT min(rowid) FROM sqlite_sequence GROUP BY name)',
         ]
       : []),
-    ...virtual.map(row => row.sql),
-    ...objects.filter(row => row.type === 'view').map(row => row.sql),
+    ...secondary.map(row => row.sql),
     ...(virtual.length
       ? [
           'INSERT INTO featureSearchFts(rowid, grams) SELECT id, grams FROM featureSearchContent',
         ]
       : []),
-    ...objects.filter(row => row.type === 'trigger').map(row => row.sql),
+    ...triggers.map(row => row.sql),
   ]
   return {
     tables,
     objects,
-    beforeDataSql: [...canonical, ...objects.filter(row => row.type === 'index')]
+    beforeDataSql: primary
       .map(row => `${row.sql.trim().replace(/;$/, '')};`)
       .join('\n\n'),
     afterDataSql: statements
       .map(sql => `${sql.trim().replace(/;$/, '')};`)
+      .join('\n\n'),
+    schemaOnlySql: [...primary, ...secondary, ...triggers]
+      .map(row => `${row.sql.trim().replace(/;$/, '')};`)
       .join('\n\n'),
     rebuildSearch: virtual.length > 0,
   }
@@ -210,11 +216,11 @@ export function completeD1Export(
 
 /**
  * Capture only schema metadata through Wrangler's existing authentication.
- * @param target Remote database name and explicit environment arguments.
+ * @param target Database name and explicit environment arguments.
  * @param path Private output path for metadata or error diagnostics.
  * @returns Parsed schema inventory; remote data is never mutated.
  */
-async function readSchema(target: string[], path: string): Promise<unknown> {
+export async function readSchema(target: string[], path: string): Promise<unknown> {
   const child = Bun.spawn(
     [
       'bun',
