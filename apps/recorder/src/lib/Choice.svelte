@@ -6,11 +6,13 @@ let {
   value,
   options,
   disabled = false,
+  iconsOnly = false,
   onchange,
 }: {
   label: string
   value: string | string[]
   options: { value: string; label: string; icon?: string | null; path?: string }[]
+  iconsOnly?: boolean
   disabled?: boolean
   onchange: (value: string) => void
 } = $props()
@@ -24,7 +26,9 @@ let inlineAt = $derived(
 </script>
 <fieldset {disabled} class="@container grid min-w-0 gap-2">
   <legend
-    class="text-muted mb-2 text-[0.8125rem] leading-4 font-semibold tracking-wide"
+    class={iconsOnly
+      ? 'sr-only'
+      : 'text-muted mb-2 text-[0.8125rem] leading-4 font-semibold tracking-wide'}
   >
     {label}
   </legend>
@@ -61,7 +65,9 @@ let inlineAt = $derived(
         ]}
       >
         <OptionIcon id={option.icon} path={option.path} />
-        <span class="max-w-full hyphens-auto">{option.label}</span>
+        <span class={iconsOnly ? 'sr-only' : 'max-w-full hyphens-auto'}
+          >{option.label}</span
+        >
       </button>
     {/each}
   </div>

@@ -2,6 +2,8 @@
 // I18N
 import { t } from './i18n'
 // COMPONENTS
+import OptionIcon from './OptionIcon.svelte'
+import { selectorIcons } from './selectorIcons'
 import Choice from './Choice.svelte'
 // PREFERENCES
 import { preferences, setPreferences, type RecorderTheme } from './preferences.svelte'
@@ -119,22 +121,38 @@ async function signOut(): Promise<void> {
     </div>
   </div>
   <div class="border-line mt-6 grid gap-5 border-t pt-5">
-    <Choice
-      label={t('appearance')}
-      value={preferences.theme}
-      options={[
-        { value: 'breadline-light', label: t('light_milque') },
-        { value: 'hype-dark', label: t('dark_nebula') },
-      ]}
-      onchange={value => setPreferences(value as RecorderTheme)}
-    />
+    <div class="grid gap-2">
+      <span aria-hidden="true" class="text-muted flex items-center gap-2 text-sm"
+        ><OptionIcon path={selectorIcons.appearance} />{t('appearance')}</span
+      >
+      <Choice
+        iconsOnly
+        label={t('appearance')}
+        value={preferences.theme}
+        options={[
+          {
+            value: 'breadline-light',
+            label: t('light_milque'),
+            path: selectorIcons.sun,
+          },
+          { value: 'hype-dark', label: t('dark_nebula'), path: selectorIcons.moon },
+        ]}
+        onchange={value => setPreferences(value as RecorderTheme)}
+      />
+    </div>
     <label class="text-muted grid gap-2 text-sm"
-      >{t('language')}
+      ><span class="flex items-center gap-2"
+        ><OptionIcon path={selectorIcons.translate} />{t('language')}</span
+      >
       <select
         data-recorder-select
         aria-label={t('language')}
         value={preferences.language}
-        onchange={() => setPreferences(preferences.theme, 'en')}
+        onchange={event =>
+          setPreferences(
+            preferences.theme,
+            event.currentTarget.value as RecorderLanguage,
+          )}
         class="border-line bg-surface text-ink min-h-12 rounded-xl border px-3 pr-11"
       >
         <option value="en">{t('english')}</option>
