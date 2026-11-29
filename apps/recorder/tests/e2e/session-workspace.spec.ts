@@ -4135,6 +4135,24 @@ for (const cross of [false, true]) {
   )
 }
 
+test('shows a location marker on the global map when the building has no outline', async ({
+  page,
+}) => {
+  const fixture = await useLocationFixture(page, true)
+  fixture.records[0].locationId = 'lift'
+  await useStreetFixture(page)
+  await page.route('https://tiles.saanseoi.hk/**/*.mvt*', route =>
+    route.fulfill({ status: 204 }),
+  )
+  await openNativeRecorder(page)
+  await page.getByRole('button', { name: 'North tower survey' }).click()
+  await page.getByRole('button', { name: 'Survey 1', exact: true }).click()
+  await page.getByRole('button', { name: 'Global map', exact: true }).click()
+  const map = page.getByRole('region', { name: 'Exterior map' })
+  await expect(map).toHaveAttribute('data-highlighted-buildings', '0')
+  await expect(map.locator('.maplibregl-marker')).toBeVisible()
+})
+
 test('draws registered building outlines under session photo stacks', async ({
   page,
 }) => {

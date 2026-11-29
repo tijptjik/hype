@@ -271,14 +271,19 @@ $effect(() => {
   const anchor = highlightBuilding
   const geometry = footprint
   if (!target || (!anchor && !geometry)) return
+  const fallback =
+    anchor && !geometry && !point
+      ? new Marker({ color: '#e84666' }).setLngLat(anchor).addTo(target)
+      : null
   const sourceId = 'record-building'
   let previous = ''
+  /** Refresh the outline and show the location marker when no outline is available. */
   function highlight(): void {
     if (!target!.isStyleLoaded()) return
     let features: Feature[] = geometry
       ? [{ type: 'Feature', properties: {}, geometry }]
       : []
-    if (!geometry && anchor) {
+    if (!geometry && anchor && target!.getSource('hongkong-latest')) {
       const candidates = target!.querySourceFeatures('hongkong-latest', {
         sourceLayer: 'buildings',
       })
@@ -290,6 +295,7 @@ $effect(() => {
             (selected.id !== undefined && feature.id === selected.id),
         )
     }
+    if (fallback) fallback.getElement().hidden = features.length > 0
     const data: FeatureCollection = { type: 'FeatureCollection', features }
     if (!target!.getSource(sourceId)) {
       target!.addSource(sourceId, { type: 'geojson', data })
@@ -319,6 +325,7 @@ $effect(() => {
   target.on('style.load', highlight)
   highlight()
   return () => {
+    fallback?.remove()
     target.off('idle', highlight)
     target.off('style.load', highlight)
     for (const id of [sourceId + '-outline', sourceId + '-fill'])

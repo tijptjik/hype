@@ -70,6 +70,6 @@ $effect(() => {
   {point}
   highlightBuilding={registration
     ? (registration.origin as MapPoint)
-    : (building?.point ?? null)}
+    : (building?.point ?? assigned?.point ?? null)}
   footprint={registration?.footprint ?? null}
 />
