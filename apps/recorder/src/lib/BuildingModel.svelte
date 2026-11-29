@@ -3,6 +3,7 @@
 import { untrack } from 'svelte'
 // COMPONENTS
 import MapCompass from './MapCompass.svelte'
+import ViewReset from './ViewReset.svelte'
 // I18N
 import { t } from './i18n'
 // COMPONENTS
@@ -55,6 +56,7 @@ let recoveredDepth = $state<number>()
 let side = $state('')
 let reviewedFront = $state('')
 let heading = $state(0)
+let cameraRoll = $state(0)
 let flat = $state(false)
 let face = $derived(views.find(view => view.id === side))
 // AI is the initial treatment on comparison models. Keep the user's blend across views.
@@ -139,6 +141,7 @@ function selectFace(id: string): void {
     })
   side = id
   flat = true
+  cameraRoll = 0
 }
 // Follow the actual rendered surface under the pointer, excluding roofs and empty background.
 function tap(ev: MouseEvent): void {
@@ -202,6 +205,7 @@ $effect(() => {
   imageryIssue = false
   problem = ''
   viewer = undefined
+  cameraRoll = 0
   lines = []
   mixer = undefined
   flat = false
@@ -405,7 +409,7 @@ $effect(() => {
       ? -camera.bearing + 'deg ' + camera.tilt + 'deg auto'
       : theta + 'deg auto auto'
     el.cameraTarget = 'auto auto auto'
-    void el.updateComplete.then(() => el.jumpCameraToGoal())
+    void initializePose(el)
     return
   }
   const aspect = el.clientWidth / Math.max(1, el.clientHeight)
@@ -414,7 +418,7 @@ $effect(() => {
   el.maxCameraOrbit = theta + 'deg 90deg ' + distance * 3 + 'm'
   el.cameraTarget = f.centre.map(v => v + 'm').join(' ')
   el.cameraOrbit = theta + 'deg 90deg ' + distance + 'm'
-  void el.updateComplete.then(() => el.jumpCameraToGoal())
+  void initializePose(el)
 })
 // A visited floor plan overrides the initial façade view only on entry to the model.
 $effect(() => {
@@ -427,8 +431,80 @@ $effect(() => {
     el.maxCameraOrbit = 'auto auto auto'
     el.cameraOrbit = -camera.bearing + 'deg ' + camera.tilt + 'deg auto'
     el.cameraTarget = 'auto auto auto'
-    void el.updateComplete.then(() => el.jumpCameraToGoal())
+    void initializePose(el)
   })
+})
+// Capture resolved framing after entry; stale initialization cannot replace a newer pose.
+let initialPose = $state.raw<{
+  orbit: string
+  target: string
+  fov: string
+  values: number[]
+} | null>(null)
+let viewMoved = $state(false)
+let poseRevision = 0
+
+function cameraValues(el: ModelViewerElement): number[] {
+  const o = el.getCameraOrbit(),
+    p = el.getCameraTarget()
+  return [o.theta, o.phi, o.radius, p.x, p.y, p.z, el.getFieldOfView()]
+}
+
+async function initializePose(el: ModelViewerElement): Promise<void> {
+  const revision = ++poseRevision
+  initialPose = null
+  viewMoved = false
+  cameraRoll = 0
+  await el.updateComplete
+  el.jumpCameraToGoal()
+  await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+  if (revision !== poseRevision || viewer !== el) return
+  const values = cameraValues(el)
+  const correction = Math.max(
+    1,
+    (el.getIdealAspect() * el.clientHeight) / Math.max(1, el.clientWidth),
+  )
+  initialPose = {
+    orbit: `${values[0]}rad ${values[1]}rad ${values[2]}m`,
+    target: `${values[3]}m ${values[4]}m ${values[5]}m`,
+    fov: `${2 * Math.atan(Math.tan((values[6] * Math.PI) / 360) / correction)}rad`,
+    values,
+  }
+}
+
+function resetView(): void {
+  if (!viewer || !initialPose) return
+  viewer.cameraOrbit = initialPose.orbit
+  viewer.cameraTarget = initialPose.target
+  viewer.fieldOfView = initialPose.fov
+  cameraRoll = 0
+  const el = viewer
+  void el.updateComplete.then(() => el.jumpCameraToGoal())
+}
+
+$effect(() => {
+  const el = viewer,
+    pose = initialPose,
+    roll = cameraRoll
+  if (!el || !pose) return
+  const update = (): void => {
+    const current = cameraValues(el)
+    viewMoved =
+      Math.abs(roll) > 0.1 ||
+      current.some((v, i) => {
+        const delta =
+          i === 0
+            ? Math.atan2(Math.sin(v - pose.values[i]), Math.cos(v - pose.values[i]))
+            : v - pose.values[i]
+        return (
+          Math.abs(delta) >
+          (i >= 2 && i <= 5 ? Math.max(0.0001, pose.values[2] * 0.0001) : 0.001)
+        )
+      })
+  }
+  update()
+  el.addEventListener('camera-change', update)
+  return () => el.removeEventListener('camera-change', update)
 })
 // The camera looks inward from its orbit. In the facade coordinate frame, -Z is north.
 $effect(() => {
@@ -436,7 +512,9 @@ $effect(() => {
   if (!el || flat) return
   function updateHeading() {
     heading =
-      ((Math.round((-el!.getCameraOrbit().theta * 180) / Math.PI) % 360) + 360) % 360
+      ((Math.round((-el!.getCameraOrbit().theta * 180) / Math.PI - cameraRoll) % 360) +
+        360) %
+      360
   }
   updateHeading()
   el.addEventListener('camera-change', updateHeading)
@@ -543,8 +621,6 @@ let pinch: {
   distance: number
   halfFovTangent: number
   aspectCorrection: number
-  angle: number
-  theta: number
 } | null = null
 let moved = false,
   start = [0, 0]
@@ -576,8 +652,6 @@ function beginGesture(e: PointerEvent): void {
   const [a, b] = taps.values()
   if (a.pointerType !== 'touch' || b.pointerType !== 'touch') return
   pinch = {
-    angle: Math.atan2(b.clientY - a.clientY, b.clientX - a.clientX),
-    theta: viewer.getCameraOrbit().theta,
     distance: Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)),
     halfFovTangent: Math.tan((viewer.getFieldOfView() * Math.PI) / 360),
     aspectCorrection: Math.max(
@@ -585,7 +659,7 @@ function beginGesture(e: PointerEvent): void {
       (viewer.getIdealAspect() * viewer.clientHeight) / viewer.clientWidth,
     ),
   }
-  // Preserve native two-finger pan while applying pinch field of view and twist orbit.
+  // Keep native two-finger panning and custom pinch zoom; 3D twist does not rotate the model.
   viewer.zoomSensitivity = 0
 }
 
@@ -598,14 +672,6 @@ function moveGesture(e: PointerEvent): void {
       1,
       Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY),
     )
-    const angle = Math.atan2(b.clientY - a.clientY, b.clientX - a.clientX)
-    const turn = Math.atan2(
-      Math.sin(angle - pinch.angle),
-      Math.cos(angle - pinch.angle),
-    )
-    const orbit = viewer.getCameraOrbit()
-    viewer.cameraOrbit =
-      pinch.theta + turn + 'rad ' + orbit.phi + 'rad ' + orbit.radius + 'm'
     const tangent = (pinch.halfFovTangent * pinch.distance) / distance
     // The property uses an unadjusted field of view. The getter includes portrait framing.
     viewer.fieldOfView = 2 * Math.atan(tangent / pinch.aspectCorrection) + 'rad'
@@ -647,22 +713,25 @@ function endGesture(e: PointerEvent): void {
   onpointercancelcapture={endGesture}
   onpointerupcapture={endGesture}
 >
-  <div bind:this={host} class="absolute inset-0"></div>
+  <div class="absolute inset-0 origin-center" style:rotate={`${cameraRoll}deg`}>
+    <div bind:this={host} class="absolute inset-0"></div>
+    {#if markPixel}
+      <span
+        role="img"
+        aria-label={t('marker')}
+        class="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 text-3xl font-bold text-red-600 [text-shadow:0_0_2px_white]"
+        style:left={markPixel.x + 'px'}
+        style:top={markPixel.y + 'px'}
+        >×</span
+      >
+    {/if}
+  </div>
   {#if loading}
     <BuildingModelSkeleton />
   {/if}
   {#if readyToPick && !flat}
     <MapCompass {heading} />
-  {/if}
-  {#if markPixel}
-    <span
-      role="img"
-      aria-label={t('marker')}
-      class="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 text-3xl font-bold text-red-600 [text-shadow:0_0_2px_white]"
-      style:left={markPixel.x + 'px'}
-      style:top={markPixel.y + 'px'}
-      >×</span
-    >
+    <ViewReset visible={viewMoved} onclick={resetView} />
   {/if}
   {#if flat}
     {#each linePixels as y, i}

@@ -2,8 +2,10 @@
 // SVELTE
 import { untrack } from 'svelte'
 import { prefersReducedMotion } from 'svelte/motion'
+import { fade, slide } from 'svelte/transition'
 // COMPONENTS
 import MapCompass from './MapCompass.svelte'
+import ViewReset from './ViewReset.svelte'
 // I18N
 import Selector from './Selector.svelte'
 import { t } from './i18n'
@@ -130,6 +132,32 @@ let spacing = $derived(
     ? fittedSpacing * Math.sin((tilt * Math.PI) / 180)
     : manualSpacing,
 )
+let heightFrame = 0
+$effect(() => () => cancelAnimationFrame(heightFrame))
+
+/** Ease manually spaced floors back to the measured building height. */
+function restoreBuildingHeight(): void {
+  if (fittedSpacing === null) return
+  cancelAnimationFrame(heightFrame)
+  const from = spacing
+  const target = fittedSpacing * Math.sin((tilt * Math.PI) / 180)
+  if (prefersReducedMotion.current) {
+    fitHeight = true
+    return
+  }
+  manualSpacing = from
+  fitHeight = false
+  const began = performance.now()
+  const step = (now: number): void => {
+    const progress = Math.min(1, (now - began) / 300)
+    const ease = progress * progress * (3 - 2 * progress)
+    manualSpacing = from + (target - from) * ease
+    if (progress < 1) heightFrame = requestAnimationFrame(step)
+    else fitHeight = true
+  }
+  heightFrame = requestAnimationFrame(step)
+}
+
 let dragOrbits = false
 let animatedView = $state.raw<number[] | null>(null)
 let frame = 0
@@ -139,7 +167,7 @@ let pinch: {
   level: string
   angle: number
   distance: number
-  bearing: number
+  roll: number
   zoom: number
   canExplode: boolean
 } | null = null
@@ -148,8 +176,25 @@ let gestureBox = $state.raw<[number, number, number, number] | null>(null)
 let lastWheel = -Infinity
 let wheelCanExplode = false
 let zoom = $state(1)
+let cameraRoll = $state(0)
 let offset = $state<MapPoint>([0, 0])
+// Reset has a stable upright destination; changing floors never promotes a rolled pose to the default.
+let entryPose = $state.raw<number[] | null>(null)
+function captureEntryPose(): void {
+  entryPose = [alignedBearing, 60, 1, 0, 0, 0, 25, 1]
+}
+let viewMoved = $derived(
+  entryPose !== null &&
+    [bearing, tilt, zoom, cameraRoll, ...offset, manualSpacing, Number(fitHeight)].some(
+      (value, i) => Math.abs(value - entryPose![i]) > 0.001,
+    ),
+)
+$effect(() => {
+  if (active && data && exploded) untrack(captureEntryPose)
+})
+
 let svg = $state<SVGSVGElement>()
+let drawing = $state<SVGGElement>()
 let viewportWidth = $state(0)
 let viewportHeight = $state(0)
 let mapId = $derived(map.id)
@@ -173,6 +218,7 @@ $effect(() => {
   atMinimum = false
   lastWheel = -Infinity
   zoom = 1
+  cameraRoll = 0
   offset = [0, 0]
   async function load(): Promise<void> {
     try {
@@ -247,14 +293,15 @@ let flightTreads = $derived(
     .flatMap(room => reviewedTreads(room) ?? []),
 )
 let north = $derived.by(() => {
-  if (!data || !floor || !displayedProjection) return null
+  if (!data || !floor || !flatProjection) return null
   const vector =
     planNorth(data, floor, releaseHash, map.calibration) ??
     planNorth(data, initialLevel(data), releaseHash, map.calibration)
   if (!vector) return null
+  // Compass heading is geographic azimuth; perspective tilt must not change it.
   const origin = centre(floor)
-  const start = displayedProjection.project(origin, floorId)
-  const end = displayedProjection.project(
+  const start = flatProjection.project(origin, floorId)
+  const end = flatProjection.project(
     [origin[0] + vector[0], origin[1] + vector[1]],
     floorId,
   )
@@ -265,28 +312,22 @@ $effect(() => {
   const camera = modelCamera
   if (!active || !data || !camera) return
   untrack(() => {
-    const vector =
-      planNorth(data!, floor ?? initialLevel(data!), releaseHash, map.calibration) ??
-      planNorth(data!, initialLevel(data!), releaseHash, map.calibration)
-    if (!vector) return
-    const rotation =
-      -camera.bearing - (Math.atan2(vector[0], -vector[1]) * 180) / Math.PI
-    bearing = ((rotation % 360) + 360) % 360
+    if (north === null) return
+    // Use the same projected north as the compass, including calibrated image axes.
+    bearing = (((bearing - camera.bearing - north) % 360) + 360) % 360
+    cameraRoll = 0
     if (exploded) tilt = Math.max(0, Math.min(75, camera.tilt))
     gestureBox = null
     offset = [0, 0]
+    captureEntryPose()
   })
 })
 // Publish only a visible, geographically oriented floor, including the ALL-view inclination.
 $effect(() => {
   if (!active || !data || !floor || animatedView) return
-  const vector =
-    planNorth(data, floor, releaseHash, map.calibration) ??
-    planNorth(data, initialLevel(data), releaseHash, map.calibration)
-  if (!vector) return
-  const geographicRotation =
-    bearing + (Math.atan2(vector[0], -vector[1]) * 180) / Math.PI
-  oncamera?.({ bearing: -geographicRotation, tilt: exploded ? tilt : 0 })
+  if (north === null) return
+  // Hand off the complete visible heading, including any flat-plan twist.
+  oncamera?.({ bearing: -north - cameraRoll, tilt: exploded ? tilt : 0 })
 })
 // Geographic streets remain separate from immutable plan geometry and capture coordinates.
 let frontage = $derived.by(() => {
@@ -367,27 +408,16 @@ let frontage = $derived.by(() => {
       : mark.label,
   }))
 })
-/** Include geographic road context in both flat and exploded framing. */
+/** Fit only the selected floor or stack; surrounding streets may extend outside the viewport. */
 function contextBox(): [number, number, number, number] {
-  const base =
-    exploded && stackProjection && levels.length
-      ? stackProjection.box(levels)
-      : floor && flatProjection
-        ? flatProjection.box([floor])
-        : [0, 0, 1, 1]
-  let [left, top, w, h] = base,
-    right = left + w,
-    bottom = top + h
-  for (const mark of frontage) {
-    const padding = mark.textSize * Math.max(2, mark.label.length * 0.3)
-    left = Math.min(left, mark.px - padding, mark.tx - padding)
-    right = Math.max(right, mark.px + padding, mark.tx + padding)
-    top = Math.min(top, mark.py - padding, mark.ty - padding)
-    bottom = Math.max(bottom, mark.py + padding, mark.ty + padding)
-  }
-  return [left, top, right - left, bottom - top]
+  return exploded && stackProjection && levels.length
+    ? stackProjection.box(levels)
+    : floor && flatProjection
+      ? flatProjection.box([floor])
+      : [0, 0, 1, 1]
 }
-let box = $derived(gestureBox ?? contextBox())
+// Orbit changes the projected bounds; a previous pinch must not freeze the old framing.
+let box = $derived(exploded && !pinch ? contextBox() : (gestureBox ?? contextBox()))
 let margin = $derived(Math.max(box[2], box[3]) * 0.025 || 1)
 let spot = $derived(
   pin?.point && projection ? projection.project(pin.point, pin.floorId) : null,
@@ -461,10 +491,33 @@ const matchedView = $derived.by(() => {
   const [x, y, bw, bh] = stackProjection.box(levels)
   return [x + bw / 2 + offset[0] - w / 2, y + bh / 2 + offset[1] - h / 2, w, h]
 })
-const view = $derived(
-  animatedView ??
-    matchedView ?? [camera[0] - width / 2, camera[1] - height / 2, width, height],
-)
+const view = $derived.by(() => {
+  if (animatedView) return animatedView
+  const base = matchedView ?? [
+    camera[0] - width / 2,
+    camera[1] - height / 2,
+    width,
+    height,
+  ]
+  if (!viewportWidth || !viewportHeight) return base
+  // Fit rotated flat plans and floor stacks in the rectangular viewport before user zoom.
+  const [x, y, w, h] = contextBox()
+  const angle = (cameraRoll * Math.PI) / 180
+  const c = Math.abs(Math.cos(angle)),
+    s = Math.abs(Math.sin(angle))
+  const scale =
+    (Math.max((w * c + h * s) / viewportWidth, (w * s + h * c) / viewportHeight) *
+      1.05) /
+    zoom
+  const fittedWidth = Math.max(base[2], scale * viewportWidth)
+  const fittedHeight = Math.max(base[3], scale * viewportHeight)
+  return [
+    x + w / 2 + offset[0] - fittedWidth / 2,
+    y + h / 2 + offset[1] - fittedHeight / 2,
+    fittedWidth,
+    fittedHeight,
+  ]
+})
 
 /** Transform cached flat paths together so every floor stays registered throughout the transition. */
 function floorTransform(id: string): string | undefined {
@@ -489,6 +542,13 @@ function showView(next: string): void {
   cancelAnimationFrame(frame)
   gestureBox = null
   pinch = null
+  // Transfer flat-screen rotation into ground-plane azimuth before raising the stack.
+  // At zero tilt these transforms are equivalent; the stack then grows vertically.
+  if (all !== exploded) {
+    bearing = (((bearing + cameraRoll) % 360) + 360) % 360
+    cameraRoll = 0
+  }
+  // Switching between individual floors keeps the existing orientation unchanged.
   exploded = all
   focusedUnit = ''
   if (!all) chosenFloor = next
@@ -496,6 +556,7 @@ function showView(next: string): void {
   lastTap = null
   zoom = 1
   offset = [0, 0]
+  captureEntryPose()
   if (prefersReducedMotion.current || start === end) {
     spread = end
     animatedView = null
@@ -523,19 +584,34 @@ function applyZoom(ratio: number, canExplode: boolean): boolean {
     showView(allFloors)
     return true
   }
-  zoom = Math.min(16, Math.max(1, zoom * ratio))
+  zoom = Math.min(16, Math.max(exploded ? 0.1 : 1, zoom * ratio))
   if (ratio !== 1) atMinimum = zoom === 1 && ratio < 1
   return false
 }
 
 function resetCamera(): void {
+  cancelAnimationFrame(heightFrame)
+  // Finish any transition and release gesture anchors before restoring the fitted camera.
+  cancelAnimationFrame(frame)
+  animatedView = null
+  spread = exploded ? 1 : 0
+  pinch = null
+  fingers.clear()
   gestureBox = null
   atMinimum = false
+  if (exploded && entryPose) {
+    ;[bearing, tilt, zoom, cameraRoll] = entryPose
+    offset = [entryPose[4], entryPose[5]]
+    manualSpacing = entryPose[6]
+    fitHeight = Boolean(entryPose[7])
+    return
+  }
   bearing = alignedBearing
   tilt = 60
   manualSpacing = 25
   fitHeight = true
   zoom = 1
+  cameraRoll = 0
   offset = [0, 0]
 }
 
@@ -570,7 +646,7 @@ $effect(() => {
 })
 
 function local(x: number, y: number): MapPoint {
-  const pt = new DOMPoint(x, y).matrixTransform(svg!.getScreenCTM()!.inverse())
+  const pt = new DOMPoint(x, y).matrixTransform(drawing!.getScreenCTM()!.inverse())
   return [pt.x, pt.y]
 }
 function down(event: PointerEvent): void {
@@ -578,7 +654,7 @@ function down(event: PointerEvent): void {
   if (fingers.size >= 2 || !displayedProjection) return
   const point: MapPoint = [event.clientX, event.clientY]
   if (!fingers.size) {
-    dragOrbits = exploded && event.button === 0 && !event.shiftKey
+    dragOrbits = event.button === 0 && !event.shiftKey
     if (event.button === 1) event.preventDefault()
     origin = point
     travelled = false
@@ -602,9 +678,9 @@ function down(event: PointerEvent): void {
       level,
       angle: Math.atan2(dy, dx),
       distance: Math.hypot(dx, dy),
-      bearing,
+      roll: cameraRoll,
       zoom,
-      canExplode: atMinimum && zoom === 1,
+      canExplode: !exploded && atMinimum && zoom === 1,
     }
     travelled = true
     lastTap = null
@@ -622,7 +698,7 @@ function move(event: PointerEvent): void {
   travelled = true
   lastTap = null
   if (dragOrbits && !other) {
-    orbit((next[0] - prev[0]) * 0.4, (prev[1] - next[1]) * 0.3)
+    orbit((next[0] - prev[0]) * 0.4, exploded ? (prev[1] - next[1]) * 0.3 : 0)
     return
   }
   if (!other || !pinch || !displayedProjection) {
@@ -643,28 +719,35 @@ function move(event: PointerEvent): void {
   const angle = Math.atan2(dy, dx) - pinch.angle
   const turn = Math.atan2(Math.sin(angle), Math.cos(angle))
   const ratio = distance / pinch.distance
-  if (pinch.canExplode && ratio < 0.94 && Math.abs(turn) < 0.12 && levels.length > 1) {
+  if (
+    !exploded &&
+    pinch.canExplode &&
+    ratio < 0.94 &&
+    Math.abs(turn) < 0.12 &&
+    levels.length > 1
+  ) {
     showView(allFloors)
     return
   }
-  bearing = (((pinch.bearing + (turn * 180) / Math.PI) % 360) + 360) % 360
-  zoom = Math.max(1, Math.min(16, pinch.zoom * ratio))
+  // Flat plans can twist; 3D stacks stay upright and rotate only through one-finger orbit.
+  if (!exploded) cameraRoll = pinch.roll + (turn * 180) / Math.PI
+  // The fitted stack is the reset pose, not a minimum zoom: 3D pinches can zoom out too.
+  zoom = Math.max(exploded ? 0.1 : 1, Math.min(16, pinch.zoom * ratio))
   if (zoom > 1 || Math.abs(turn) >= 0.12) pinch.canExplode = false
   if (ratio < 0.94 || zoom > 1) atMinimum = zoom === 1
 
   // With SVG's centered 'meet' fit, one screen pixel spans the larger of these two scales.
   const rect = svg.getBoundingClientRect()
-  const scale = Math.max(width / rect.width, height / rect.height)
+  const scale = Math.max(view[2] / svg.clientWidth, view[3] / svg.clientHeight)
+  const screenX = (a[0] + b[0]) / 2 - rect.left - rect.width / 2
+  const screenY = (a[1] + b[1]) / 2 - rect.top - rect.height / 2
+  const roll = (cameraRoll * Math.PI) / 180
+  const localX = screenX * Math.cos(roll) + screenY * Math.sin(roll)
+  const localY = -screenX * Math.sin(roll) + screenY * Math.cos(roll)
   const anchor = displayedProjection.project(pinch.anchor, pinch.level)
   offset = [
-    anchor[0] -
-      box[0] -
-      box[2] / 2 -
-      ((a[0] + b[0] - rect.width) / 2 - rect.left) * scale,
-    anchor[1] -
-      box[1] -
-      box[3] / 2 -
-      ((a[1] + b[1] - rect.height) / 2 - rect.top) * scale,
+    anchor[0] - box[0] - box[2] / 2 - localX * scale,
+    anchor[1] - box[1] - box[3] / 2 - localY * scale,
   ]
 }
 function selectPoint(point: MapPoint, client: MapPoint): void {
@@ -791,15 +874,14 @@ function changeFloor(next: string): void {
     bind:clientHeight={viewportHeight}
     class="relative flex min-h-52 flex-1 touch-none"
   >
+    <!-- The drawing is a non-focusable touch surface; controls retain their own focus behavior. -->
     <div class="bg-surface relative min-h-52 flex-1 overflow-hidden rounded-xl">
-      <!-- The role becomes a keyboard-operable button when pin placement is enabled. -->
-      <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
       <svg
         bind:this={svg}
-        role={onpick ? 'button' : 'img'}
-        tabindex={onpick ? 0 : undefined}
+        role="img"
+        focusable="false"
         aria-label={t('floor_plan')}
-        class="absolute inset-0 size-full touch-none select-none"
+        class="absolute inset-0 size-full origin-center touch-none outline-none select-none"
         onpointerdown={down}
         onpointermove={move}
         onpointerup={up}
@@ -809,220 +891,240 @@ function changeFloor(next: string): void {
           travelled = true
           lastTap = null
         }}
-        onkeydown={event => {
-          if (
-            (event.key === 'Enter' || event.key === ' ') &&
-            floor &&
-            projection &&
-            !exploded &&
-            !animatedView
-          ) {
-            event.preventDefault()
-            const target =
-              rooms.find(room =>
-                selectedUnits.has(value(room.properties, 'unit_id')),
-              ) ?? floor
-            selectPoint(connectionAnchor(target), [0, 0])
-          }
-        }}
         viewBox={view.join(' ')}
       >
-        {#each visibleFloors as level (level.properties.level_id)}
-          {@const id = value(level.properties, 'level_id')}
-          {@const transform = imageTransform(level)}
-          <g
-            data-level={id}
-            transform={floorTransform(id)}
-            opacity={id === floorId ? 1 : spread}
-          >
-            <path
-              d={projection.path(level)}
-              fill="var(--station-paper)"
-              stroke="var(--station-edge)"
-              vector-effect="non-scaling-stroke"
-              fill-rule="evenodd"
-            />
-            {#if transform}
-              <image
-                href={value(level.properties, 'image_url')}
-                width="1"
-                height="1"
-                {transform}
-                preserveAspectRatio="none"
-                pointer-events="none"
-              />
-            {/if}
-            {#each roomsByFloor.get(id) ?? [] as room (room.properties.unit_id)}
-              {@const id = value(room.properties, 'unit_id')}
+        <!-- Rotate scene geometry inside a fixed SVG viewport so its clip rectangle never rotates. -->
+        <g
+          bind:this={drawing}
+          transform={`rotate(${cameraRoll} ${view[0] + view[2] / 2} ${view[1] + view[3] / 2})`}
+        >
+          {#each visibleFloors as level (level.properties.level_id)}
+            {@const id = value(level.properties, 'level_id')}
+            {@const transform = imageTransform(level)}
+            <g
+              data-level={id}
+              transform={floorTransform(id)}
+              opacity={id === floorId ? 1 : spread}
+            >
               <path
-                d={projection.path(room)}
-                fill={selectedUnits.has(id)
-                  ? 'var(--station-accent)'
-                  : assigned.has(id)
-                    ? 'var(--station-connector)'
-                    : stationFill(room)}
-                fill-rule="evenodd"
+                d={projection.path(level)}
+                fill="var(--station-paper)"
                 stroke="var(--station-edge)"
-                fill-opacity={transform ? (selectedUnits.has(id) ? 0.45 : 0.12) : 1}
-                stroke-width="0.8"
                 vector-effect="non-scaling-stroke"
+                fill-rule="evenodd"
               />
-            {/each}
-            {#each doorsByFloor.get(id) ?? [] as door}
-              <path
-                d={projection.path(door)}
-                fill="none"
-                stroke="var(--station-ink)"
-                vector-effect="non-scaling-stroke"
-              />
-            {/each}
-            {#if projection && id === floorId && !exploded && spread === 0}
-              {@const camera = projection}
-              <g
-                pointer-events="none"
-                fill="var(--station-ink)"
-                text-anchor="middle"
-                dominant-baseline="central"
-              >
-                {#each flightTreads as tread}
-                  <path
-                    d={camera.path(tread)}
-                    stroke="var(--station-connector)"
-                    stroke-width="0.6"
-                    vector-effect="non-scaling-stroke"
-                  />
-                {/each}
-                {#each flightTreads.filter(
-                  tread => tread.properties.flight_label,
-                ) as tread}
-                  {@const p = camera.project(centre(tread), id)}
-                  <text
-                    x={p[0]}
-                    y={p[1]}
-                    data-selected-unit={selectedUnits.has(
-                      value(tread.properties, 'unit_id'),
-                    ) || undefined}
-                    font-size={margin * 0.85}
-                    paint-order="stroke"
-                    stroke="var(--station-paper)"
-                    stroke-width={margin * 0.2}
-                  >
-                    {tread.properties.flight_label}
-                  </text>
-                {/each}
-                {#each rooms.filter(
-                  room =>
-                    room.properties.unit_address_en &&
-                    room.properties.unit_unitnumbername,
-                ) as room}
-                  {@const text = value(room.properties, 'unit_unitnumbername')}
-                  {#each polygonLabels(room, point =>
-                    camera.project(point, id),
-                  ) as anchor}
-                    {@const label = fitPolygonText(
-                      anchor,
-                      margin * 1.2,
-                      text.length,
-                      1,
-                    )}
+              {#if transform}
+                <image
+                  href={value(level.properties, 'image_url')}
+                  width="1"
+                  height="1"
+                  {transform}
+                  preserveAspectRatio="none"
+                  pointer-events="none"
+                />
+              {/if}
+              {#each roomsByFloor.get(id) ?? [] as room (room.properties.unit_id)}
+                {@const id = value(room.properties, 'unit_id')}
+                <path
+                  d={projection.path(room)}
+                  fill={selectedUnits.has(id)
+                    ? 'var(--station-accent)'
+                    : assigned.has(id)
+                      ? 'var(--station-connector)'
+                      : stationFill(room)}
+                  fill-rule="evenodd"
+                  stroke="var(--station-edge)"
+                  fill-opacity={transform ? (selectedUnits.has(id) ? 0.45 : 0.12) : 1}
+                  stroke-width="0.8"
+                  vector-effect="non-scaling-stroke"
+                />
+              {/each}
+              {#each doorsByFloor.get(id) ?? [] as door}
+                <path
+                  d={projection.path(door)}
+                  fill="none"
+                  stroke="var(--station-ink)"
+                  vector-effect="non-scaling-stroke"
+                />
+              {/each}
+              {#if projection && id === floorId && !exploded && spread === 0}
+                {@const camera = projection}
+                <g
+                  pointer-events="none"
+                  fill="var(--station-ink)"
+                  text-anchor="middle"
+                  dominant-baseline="central"
+                >
+                  {#each flightTreads as tread}
+                    <path
+                      d={camera.path(tread)}
+                      stroke="var(--station-connector)"
+                      stroke-width="0.6"
+                      vector-effect="non-scaling-stroke"
+                    />
+                  {/each}
+                  {#each flightTreads.filter(
+                    tread => tread.properties.flight_label,
+                  ) as tread}
+                    {@const p = camera.project(centre(tread), id)}
                     <text
-                      x={label.point[0]}
-                      y={label.point[1]}
-                      font-size={label.size}
+                      x={p[0]}
+                      y={p[1]}
                       data-selected-unit={selectedUnits.has(
-                        value(room.properties, 'unit_id'),
+                        value(tread.properties, 'unit_id'),
                       ) || undefined}
+                      font-size={margin * 0.85}
+                      paint-order="stroke"
+                      stroke="var(--station-paper)"
+                      stroke-width={margin * 0.2}
                     >
-                      <title>{room.properties.unit_address_en}</title>
-                      {text}
+                      {tread.properties.flight_label}
                     </text>
                   {/each}
-                {/each}
-                {#each symbols as marker}
-                  {@const p = camera.project(centre(marker), id)}
-                  {@const icon = facilitySymbol(
-                    value(marker.properties, 'amenity_category'),
-                  )}
-                  <g transform={`translate(${p[0]} ${p[1]}) scale(${margin / 14})`}>
-                    <title>{marker.properties.amenity_name_en}</title>
-                    <circle r="13" fill={icon.background} stroke={icon.color} />
-                    <path
-                      d={icon.path}
-                      transform="translate(-10 -10) scale(0.8333)"
-                      fill="none"
-                      stroke={icon.color}
-                      stroke-width="1.8"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                    />
-                  </g>
-                {/each}
-              </g>
-            {/if}
-            {#if spot && id === pin?.floorId}
-              <svg
-                x={spot[0] - width * 0.021}
-                y={spot[1] - width * 0.021}
-                width={width * 0.042}
-                height={width * 0.042}
-                viewBox="0 0 20 20"
-                aria-hidden="true"
+                  {#each rooms.filter(
+                    room =>
+                      room.properties.unit_address_en &&
+                      room.properties.unit_unitnumbername,
+                  ) as room}
+                    {@const text = value(room.properties, 'unit_unitnumbername')}
+                    {#each polygonLabels(room, point =>
+                      camera.project(point, id),
+                    ) as anchor}
+                      {@const label = fitPolygonText(
+                        anchor,
+                        margin * 1.2,
+                        text.length,
+                        1,
+                      )}
+                      <text
+                        x={label.point[0]}
+                        y={label.point[1]}
+                        font-size={label.size}
+                        data-selected-unit={selectedUnits.has(
+                          value(room.properties, 'unit_id'),
+                        ) || undefined}
+                      >
+                        <title>{room.properties.unit_address_en}</title>
+                        {text}
+                      </text>
+                    {/each}
+                  {/each}
+                  {#each symbols as marker}
+                    {@const p = camera.project(centre(marker), id)}
+                    {@const icon = facilitySymbol(
+                      value(marker.properties, 'amenity_category'),
+                    )}
+                    <g transform={`translate(${p[0]} ${p[1]}) scale(${margin / 14})`}>
+                      <title>{marker.properties.amenity_name_en}</title>
+                      <circle r="13" fill={icon.background} stroke={icon.color} />
+                      <path
+                        d={icon.path}
+                        transform="translate(-10 -10) scale(0.8333)"
+                        fill="none"
+                        stroke={icon.color}
+                        stroke-width="1.8"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                      />
+                    </g>
+                  {/each}
+                </g>
+              {/if}
+              {#if spot && id === pin?.floorId}
+                <svg
+                  x={spot[0] - width * 0.021}
+                  y={spot[1] - width * 0.021}
+                  width={width * 0.042}
+                  height={width * 0.042}
+                  viewBox="0 0 20 20"
+                  aria-hidden="true"
+                >
+                  <path d="M2 2l16 16M18 2 2 18" stroke="white" stroke-width="5" />
+                  <path d="M2 2l16 16M18 2 2 18" stroke="#dc2626" stroke-width="3" />
+                </svg>
+              {/if}
+            </g>
+          {/each}
+          {#each frontage as mark}
+            <g pointer-events="none" fill="var(--station-ink)">
+              <line
+                x1={mark.px}
+                y1={mark.py}
+                x2={mark.tx}
+                y2={mark.ty}
+                stroke="var(--station-ink)"
+                stroke-opacity="0.3"
+                stroke-width="3"
+                vector-effect="non-scaling-stroke"
+              />
+              <text
+                x={(mark.px + mark.tx) / 2}
+                y={(mark.py + mark.ty) / 2 - mark.textSize * 0.7}
+                transform={`rotate(${mark.angle} ${(mark.px + mark.tx) / 2} ${(mark.py + mark.ty) / 2})`}
+                text-anchor={mark.anchor}
+                dominant-baseline="central"
+                font-size={mark.textSize}
+                stroke="var(--station-paper)"
+                stroke-width={mark.textSize * 0.25}
+                paint-order="stroke"
               >
-                <path d="M2 2l16 16M18 2 2 18" stroke="white" stroke-width="5" />
-                <path d="M2 2l16 16M18 2 2 18" stroke="#dc2626" stroke-width="3" />
-              </svg>
-            {/if}
-          </g>
-        {/each}
-        {#each frontage as mark}
-          <g pointer-events="none" fill="var(--station-ink)">
-            <line
-              x1={mark.px}
-              y1={mark.py}
-              x2={mark.tx}
-              y2={mark.ty}
-              stroke="var(--station-ink)"
-              stroke-opacity="0.3"
-              stroke-width="3"
-              vector-effect="non-scaling-stroke"
-            />
-            <text
-              x={(mark.px + mark.tx) / 2}
-              y={(mark.py + mark.ty) / 2 - mark.textSize * 0.7}
-              transform={`rotate(${mark.angle} ${(mark.px + mark.tx) / 2} ${(mark.py + mark.ty) / 2})`}
-              text-anchor={mark.anchor}
-              dominant-baseline="central"
-              font-size={mark.textSize}
-              stroke="var(--station-paper)"
-              stroke-width={mark.textSize * 0.25}
-              paint-order="stroke"
-            >
-              {mark.label}
-            </text>
-          </g>
-        {/each}
+                {mark.label}
+              </text>
+            </g>
+          {/each}
+        </g>
       </svg>
     </div>
     {#if north !== null}
-      <MapCompass heading={((Math.round(-north) % 360) + 360) % 360} />
+      <MapCompass heading={((Math.round(-north - cameraRoll) % 360) + 360) % 360} />
     {/if}
-    <div class="absolute right-2 bottom-2 flex gap-1">
-      {#if exploded || Math.abs(bearing - alignedBearing) > 0.01}
-        <button
-          type="button"
-          class="bg-surface h-11 rounded-lg px-2 text-sm"
-          disabled={Boolean(animatedView)}
-          onclick={resetCamera}
+    <ViewReset
+      visible={exploded
+        ? viewMoved
+        : Math.abs(bearing - alignedBearing) > 0.01 ||
+          Math.abs(cameraRoll) > 0.01 ||
+          Math.abs(zoom - 1) > 0.001 ||
+          offset.some(value => Math.abs(value) > 0.001)}
+      onclick={resetCamera}
+      disabled={Boolean(animatedView)}
+    />
+    {#if exploded &&
+      fittedSpacing !== null &&
+      Math.abs(spacing - fittedSpacing * Math.sin((tilt * Math.PI) / 180)) > 0.05}
+      <button
+        type="button"
+        class="bg-panel text-ink border-line absolute right-2 bottom-2 flex size-[2.125rem] items-center justify-center rounded-full border p-1 shadow-md"
+        aria-label={t('fit_to_building')}
+        title={t('fit_to_building')}
+        disabled={Boolean(animatedView)}
+        onclick={restoreBuildingHeight}
+        transition:fade={{ duration: prefersReducedMotion.current ? 0 : 180 }}
+      >
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 24 24"
+          class="size-5"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.75"
+          stroke-linecap="round"
+          stroke-linejoin="round"
         >
-          {t('stack_reset')}
-        </button>
-      {/if}
-    </div>
+          <path
+            d="M3 21V3h10v18H3Zm4-14h2M7 11h2M7 15h2M19 3v18m-3-15 3-3 3 3m-6 12 3 3 3-3"
+          />
+        </svg>
+      </button>
+    {/if}
   </div>
   {#if controls}
     <div class="grid content-end gap-3">
       {#if exploded}
-        <fieldset class="grid grid-cols-3 gap-x-3" disabled={Boolean(animatedView)}>
+        <fieldset
+          class="grid grid-cols-3 gap-x-3"
+          disabled={Boolean(animatedView)}
+          transition:slide={{ duration: prefersReducedMotion.current ? 0 : 200 }}
+        >
           <legend class="sr-only">{t('stack_camera')}</legend>
           <label class="grid min-w-0 text-xs">
             {t('stack_rotation')}
@@ -1059,23 +1161,12 @@ function changeFloor(next: string): void {
               class="accent-accent h-8 w-full"
               value={spacing}
               oninput={event => {
+                cancelAnimationFrame(heightFrame)
                 manualSpacing = event.currentTarget.valueAsNumber
                 fitHeight = false
               }}
             >
           </label>
-          {#if fittedSpacing !== null}
-            <button
-              type="button"
-              aria-pressed={fitHeight}
-              class="border-line col-span-3 min-h-11 rounded-lg border text-sm"
-              onclick={() => {
-                fitHeight = true
-              }}
-            >
-              {t('fit_to_building')}
-            </button>
-          {/if}
         </fieldset>
       {/if}
       <Selector
