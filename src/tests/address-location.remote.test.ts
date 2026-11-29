@@ -12,20 +12,23 @@ const mocks = vi.hoisted(() => ({
   authorize: vi.fn(),
   nearby: vi.fn(),
 }))
-vi.mock('#lib/api/server/guarded.js', () => ({
-  guardedQuery: (
-    schema: { parse: (value: unknown) => unknown },
-    handler: (value: unknown, ctx: unknown) => unknown,
-  ) =>
-    withRemoteMeta(
-      async (value: unknown) =>
-        handler(schema.parse(value), {
-          db: {},
-          user: { id: 'actor', isAnonymous: mocks.anonymous },
-        }),
-      'query',
-    ),
-}))
+vi.mock('#lib/api/server/guarded.js', () => {
+  const wrap =
+    (kind: 'query' | 'command') =>
+    (
+      schema: { parse: (value: unknown) => unknown },
+      handler: (value: unknown, ctx: unknown) => unknown,
+    ) =>
+      withRemoteMeta(
+        async (value: unknown) =>
+          handler(schema.parse(value), {
+            db: {},
+            user: { id: 'actor', isAnonymous: mocks.anonymous },
+          }),
+        kind,
+      )
+  return { guardedQuery: wrap('query'), guardedCommand: wrap('command') }
+})
 vi.mock('#lib/api/services/locationOwnership.js', () => ({
   requireLocationOrganisationManager: mocks.authorize,
 }))

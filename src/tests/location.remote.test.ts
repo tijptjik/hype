@@ -1471,6 +1471,7 @@ describe('standalone Location reads', () => {
       sharedFacts: undefined,
       sharedRevision: null,
       editingOrganisationId: 'p',
+      buildingInterior: null,
     })
     expect(mocks.directory).toHaveBeenCalledWith(mocks.context.db, {
       id: 'location',
