@@ -15,7 +15,13 @@ import {
 import IndoorFloorLayer from './IndoorFloorLayer.svelte'
 import { prepareConnectorReliefs } from '#lib/indoor/connectorRelief.js'
 import { shopArtwork } from '#lib/indoor/artwork.js'
-import { cameraTravel, floorInViewport } from '#lib/indoor/cameraTransition.js'
+import {
+  cameraTravel,
+  floorInViewport,
+  MAX_PLAN_ZOOM,
+  MIN_PLAN_ZOOM,
+  planWheelZoom,
+} from '#lib/indoor/cameraTransition.js'
 import { stationFloorCallout } from '#lib/indoor/levels.js'
 import { stationProjection } from '#lib/indoor/scene.js'
 import { connectionCandidates, stairTreads } from '#lib/indoor/spatial.js'
@@ -219,8 +225,6 @@ $effect(() => {
     station.preserveFloorCamera = null
   }
 })
-// Allow a wider floor overview consistently across wheel, pinch, and keyboard input.
-const MIN_ZOOM = 0.25
 let lastWheelZoom = -Infinity
 let pinchCanExplode = false
 let zoom = $state(1),
@@ -545,13 +549,13 @@ function changeZoom(next: number, fresh = false): boolean {
     fresh &&
     station.isBuilding &&
     !station.exploded &&
-    zoom <= MIN_ZOOM &&
+    zoom <= MIN_PLAN_ZOOM &&
     next < zoom
   ) {
     station.selectLevel('all')
     return true
   }
-  zoom = Math.max(MIN_ZOOM, Math.min(12, next))
+  zoom = Math.max(MIN_PLAN_ZOOM, Math.min(MAX_PLAN_ZOOM, next))
   return false
 }
 function wheel(event: WheelEvent): void {
@@ -568,7 +572,7 @@ function wheel(event: WheelEvent): void {
     const now = performance.now()
     const fresh = now - lastWheelZoom > 250
     lastWheelZoom = now
-    changeZoom(zoom * Math.exp(-event.deltaY * 0.001), fresh)
+    changeZoom(planWheelZoom(zoom, event.deltaY), fresh)
   }
   shareGalleryCamera()
 }
@@ -588,7 +592,7 @@ function move(event: PointerEvent): void {
       dragged = true
       return
     }
-    if (zoom > MIN_ZOOM) pinchCanExplode = false
+    if (zoom > MIN_PLAN_ZOOM) pinchCanExplode = false
     // A flat plan has no 3D rotation gesture; reserve two-finger twist for buildings.
     if (station.exploded)
       station.bearing =
@@ -656,7 +660,7 @@ function chooseFloor(id: string): void {
   tabindex="0"
   onkeydown={e => {
     station.stopFly()
-    if (e.key === '+' || e.key === '=') zoom = Math.min(12, zoom * 1.3)
+    if (e.key === '+' || e.key === '=') zoom = Math.min(MAX_PLAN_ZOOM, zoom * 1.3)
     if (e.key === '-') changeZoom(zoom / 1.3, !e.repeat)
     if (e.key === 'ArrowLeft') {
       e.preventDefault()
@@ -729,7 +733,7 @@ function chooseFloor(id: string): void {
       station.stopFly()
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
       if (pointers.size === 2) {
-        pinchCanExplode = zoom <= MIN_ZOOM
+        pinchCanExplode = zoom <= MIN_PLAN_ZOOM
         const [a, b] = [...pointers.values()]
         pinch = {
           distance: Math.max(1, Math.hypot(b.x - a.x, b.y - a.y)),

@@ -1,5 +1,6 @@
 <script lang="ts">
 // SVELTE
+import type { Snippet } from 'svelte'
 import { flip } from 'svelte/animate'
 import { prefersReducedMotion } from 'svelte/motion'
 // CONTEXT
@@ -23,7 +24,7 @@ let {
   showLevels = true,
   disabled = false,
   embedded = false,
-  compare = false,
+  compareControls,
 }: {
   station: StationState
   legend: {
@@ -36,7 +37,7 @@ let {
   showLevels?: boolean
   disabled?: boolean
   embedded?: boolean
-  compare?: boolean
+  compareControls?: Snippet
 } = $props()
 const responsive = getResponsiveCtx()
 const reviewedBuilding = $derived(legend?.data.sourceDataset?.startsWith('gbp:'))
@@ -47,7 +48,7 @@ const indexedAreas = $derived(
     ? legend.data.unit_polygon.features.filter(
         f =>
           f.properties.level_id === legend?.floor &&
-          (!compare || !f.properties.extraction_residual),
+          (!compareControls || !f.properties.extraction_residual),
       )
     : [],
 )
@@ -78,7 +79,7 @@ function animateEntriesHeight(node: HTMLDivElement): { destroy: () => void } {
       class={[
         'pointer-events-auto z-20 flex min-h-0 flex-col px-3 py-2 text-left text-sm text-[var(--station-legend-ink)]',
         embedded
-          ? 'col-start-1 row-start-1 overflow-y-auto lg:row-span-2'
+          ? 'col-start-1 row-start-1 overflow-y-auto lg:my-auto lg:max-h-full'
           : 'absolute top-1/2 left-3 max-h-[calc(100%-15rem)] w-64 max-w-[45vw] -translate-y-1/2 sm:left-5 sm:w-72 sm:max-w-[calc(100vw-2rem)]',
         !embedded && reviewedBuilding && 'max-sm:top-36 max-sm:translate-y-0',
       ]}
@@ -138,24 +139,27 @@ function animateEntriesHeight(node: HTMLDivElement): { destroy: () => void } {
           </div>
         </div>
       </details>
-      {#if !compare}
-        <details
-          class="group mt-4 shrink-0 [interpolate-size:allow-keywords] [&::details-content]:h-0 [&::details-content]:overflow-hidden [&::details-content]:opacity-0 [&::details-content]:[transition:height_240ms_ease,opacity_240ms_ease,content-visibility_240ms_allow-discrete] motion-reduce:[&::details-content]:transition-none [&[open]::details-content]:h-auto [&[open]::details-content]:opacity-100"
-          data-station-controls
+      <details
+        class="group mt-4 shrink-0 [interpolate-size:allow-keywords] [&::details-content]:h-0 [&::details-content]:overflow-hidden [&::details-content]:opacity-0 [&::details-content]:[transition:height_240ms_ease,opacity_240ms_ease,content-visibility_240ms_allow-discrete] motion-reduce:[&::details-content]:transition-none [&[open]::details-content]:h-auto [&[open]::details-content]:opacity-100"
+        data-station-controls
+        open={compareControls ? true : undefined}
+      >
+        <summary
+          class="text-primary focus-visible:outline-focus flex w-fit max-w-full cursor-pointer list-none items-center gap-3 px-2 py-2 text-xs font-medium tracking-[0.1em] uppercase [&::-webkit-details-marker]:hidden"
         >
-          <summary
-            class="text-primary focus-visible:outline-focus flex w-fit max-w-full cursor-pointer list-none items-center gap-3 px-2 py-2 text-xs font-medium tracking-[0.1em] uppercase [&::-webkit-details-marker]:hidden"
-          >
-            Controls<ChevronDown
-              class="size-4 -rotate-90 transition-transform group-open:rotate-0"
-              aria-hidden="true"
-            />
-          </summary>
-          <div class="mt-3 px-2">
+          Controls<ChevronDown
+            class="size-4 -rotate-90 transition-transform group-open:rotate-0"
+            aria-hidden="true"
+          />
+        </summary>
+        <div class="mt-3 px-2">
+          {#if compareControls}
+            {@render compareControls()}
+          {:else}
             <StationCameraControls {station} />
-          </div>
-        </details>
-      {/if}
+          {/if}
+        </div>
+      </details>
     </nav>
   {/if}
 
@@ -165,7 +169,7 @@ function animateEntriesHeight(node: HTMLDivElement): { destroy: () => void } {
     class={[
       'pointer-events-auto z-20 flex min-h-0 flex-col overflow-y-auto px-3 py-2 text-sm text-[var(--station-legend-ink)]',
       embedded
-        ? 'col-start-2 row-start-1 lg:col-start-3 lg:row-span-2'
+        ? 'col-start-2 row-start-1 lg:col-start-3 lg:my-auto lg:max-h-full'
         : 'absolute top-1/2 right-3 max-h-[calc(100%-15rem)] w-48 max-w-[45vw] -translate-y-1/2 sm:right-5 sm:w-52',
       !embedded && reviewedBuilding && 'max-sm:top-36 max-sm:translate-y-0',
     ]}
@@ -212,7 +216,7 @@ function animateEntriesHeight(node: HTMLDivElement): { destroy: () => void } {
         </details>
       </section>
     {/if}
-    {#if !compare}
+    {#if !compareControls}
       {#if !legend.isBuilding}
         <details
           class="group mb-4 shrink-0 [interpolate-size:allow-keywords] [&::details-content]:h-0 [&::details-content]:overflow-hidden [&::details-content]:opacity-0 [&::details-content]:[transition:height_240ms_ease,opacity_240ms_ease,content-visibility_240ms_allow-discrete] motion-reduce:[&::details-content]:transition-none [&[open]::details-content]:h-auto [&[open]::details-content]:opacity-100"

@@ -47,6 +47,14 @@ let pages = $state<string[]>([])
 let cleanedPages = $state<string[]>([])
 let showingMap = $state(false)
 let calibrating = $state(false)
+let blend = $state(2)
+const blendStops = ['Original', 'Cleaned', 'AI polygons']
+const blendStopsId = $props.id()
+const blendLabel = $derived(
+  Number.isInteger(blend)
+    ? blendStops[blend]
+    : blendStops[Math.floor(blend)] + ' to ' + blendStops[Math.ceil(blend)],
+)
 let floorIndex = $state(0)
 let unitIndex = $state(-1)
 let drawing = $state(false)
@@ -266,6 +274,7 @@ function preview(): void {
     next.loadDraft(floorplanBundle(reviewedPlan).data)
     next.floor = floor?.id ?? reviewedPlan.floors[0].id
     next.exploded = false
+    blend = 2
     showingMap = false
     scene = next
     previewing = true
@@ -348,6 +357,39 @@ async function save(): Promise<void> {
   }
 }
 </script>
+
+{#snippet comparisonControls()}
+  <fieldset aria-label="Floor plan layers" class="mb-4 w-full max-w-72">
+    <input
+      aria-label="Floor plan blend"
+      aria-valuetext={blendLabel}
+      type="range"
+      min="0"
+      max="2"
+      step="0.01"
+      list={blendStopsId}
+      bind:value={blend}
+      class="accent-primary block w-full cursor-pointer"
+    >
+    <datalist id={blendStopsId}>
+      <option value="0"></option>
+      <option value="1"></option>
+      <option value="2"></option>
+    </datalist>
+    <div class="flex justify-between gap-2">
+      {#each blendStops as label, i (label)}
+        <button
+          type="button"
+          aria-pressed={blend === i}
+          onclick={() => (blend = i)}
+          class="text-muted-foreground aria-pressed:text-foreground py-1 text-xs aria-pressed:font-semibold"
+        >
+          {label}
+        </button>
+      {/each}
+    </div>
+  </fieldset>
+{/snippet}
 
 <div class="bg-panel text-foreground flex min-h-0 flex-1 flex-col">
   {#if current?.canEdit && current.map?.publishedHash}
@@ -1021,7 +1063,10 @@ async function save(): Promise<void> {
       {#if cleanedPage && !scene.exploded}
         <Button
           text={showingMap ? 'Compare plans' : 'Indoor map'}
-          onClick={() => (showingMap = !showingMap)}
+          onClick={() => {
+            if (showingMap) blend = 2
+            showingMap = !showingMap
+          }}
         />
       {/if}
       {#if current?.map?.draftHash}
@@ -1041,12 +1086,17 @@ async function save(): Promise<void> {
       viewingFloor && evidence && cleanedPage && !showingMap && !scene.exploded,
     )}
     <div
-      class="relative grid min-h-96 flex-1 grid-cols-2 grid-rows-[auto_minmax(24rem,1fr)] overflow-auto bg-[var(--station-canvas)] lg:grid-cols-[minmax(7rem,0.6fr)_minmax(0,4fr)_minmax(10rem,1fr)] lg:grid-rows-[minmax(24rem,1fr)]"
+      class={[
+        'relative grid flex-1 grid-cols-2 overflow-auto bg-[var(--station-canvas)]',
+        comparing
+          ? 'min-h-0 grid-rows-[auto_minmax(12rem,1fr)] lg:grid-cols-[minmax(12rem,1fr)_minmax(0,4fr)_minmax(10rem,1fr)] lg:grid-rows-[minmax(0,1fr)]'
+          : 'min-h-96 grid-rows-[auto_minmax(24rem,1fr)] lg:grid-cols-[minmax(7rem,0.6fr)_minmax(0,4fr)_minmax(10rem,1fr)] lg:grid-rows-[minmax(24rem,1fr)]',
+      ]}
     >
       <StationIndexes
         station={scene}
         embedded
-        compare={comparing}
+        compareControls={comparing ? comparisonControls : undefined}
         legend={{
           data: scene.data,
           entries: scene.entries,
@@ -1059,15 +1109,18 @@ async function save(): Promise<void> {
         class="relative col-span-2 row-start-2 flex min-h-0 min-w-0 flex-col lg:col-span-1 lg:col-start-2 lg:row-start-1"
       >
         {#if comparing && viewingFloor && evidence && cleanedPage}
-          <InteriorPlanComparison
-            floor={viewingFloor}
-            original={base +
-              '/' +
-              evidence.jobId +
-              '/' +
-              evidence.pages[viewingFloor.page - 1]}
-            cleaned={base + '/' + evidence.jobId + '/' + cleanedPage}
-          />
+          {#key viewingFloor.id}
+            <InteriorPlanComparison
+              floor={viewingFloor}
+              {blend}
+              original={base +
+                '/' +
+                evidence.jobId +
+                '/' +
+                evidence.pages[viewingFloor.page - 1]}
+              cleaned={base + '/' + evidence.jobId + '/' + cleanedPage}
+            />
+          {/key}
         {:else}
           <StationScene station={scene} data={scene.data} onSelect={() => {}} />
         {/if}

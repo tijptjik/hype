@@ -2,6 +2,19 @@
 import type { IndoorFeature } from './model'
 import type { Point, StationProjection } from './scene'
 
+// Allow a wider floor overview consistently across wheel, pinch, and keyboard input.
+export const MIN_PLAN_ZOOM = 0.25
+export const MAX_PLAN_ZOOM = 12
+
+/** Apply the indoor camera's wheel sensitivity before limiting the zoom.
+ * @param zoom Current camera scale.
+ * @param deltaY Vertical wheel delta.
+ * @returns Requested camera scale.
+ */
+export function planWheelZoom(zoom: number, deltaY: number): number {
+  return zoom * Math.exp(-deltaY * 0.001)
+}
+
 /** Tests actual floor polygons against the aspect-correct visible SVG rectangle.
  * @param features Destination floor polygons.
  * @param projection Current camera projection.

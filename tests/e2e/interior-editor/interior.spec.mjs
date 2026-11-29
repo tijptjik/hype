@@ -176,11 +176,33 @@ test('service compartments remain distinct and uncovered space is flagged', asyn
   await expect(
     page.getByRole('button', { name: 'Back to review', exact: true }),
   ).toBeVisible()
-  const blend = page.getByRole('slider', { name: 'Floor plan blend' })
+  const controls = page
+    .locator('[data-station-controls]')
+    .filter({ hasText: 'Controls' })
+  const blend = controls.getByRole('slider', { name: 'Floor plan blend' })
   await expect(blend).toHaveValue('2')
-  await page.getByRole('button', { name: 'Original', exact: true }).click()
+  await controls.getByRole('button', { name: 'Original', exact: true }).click()
   await expect(blend).toHaveValue('0')
   const diagram = page.getByRole('img', { name: 'First floor floor plan comparison' })
+  await expect(diagram).toHaveAttribute('viewBox', '0 0 100 100')
+  expect(
+    await diagram.evaluate(svg => {
+      const viewport = svg.getBoundingClientRect()
+      const plan = svg.querySelector(':scope > image').getBoundingClientRect()
+      return (
+        plan.width > 0 &&
+        plan.height > 0 &&
+        plan.width <= viewport.width + 1 &&
+        plan.height <= viewport.height + 1
+      )
+    }),
+  ).toBe(true)
+  await diagram.hover()
+  const viewWidth = () => diagram.evaluate(svg => svg.viewBox.baseVal.width)
+  await page.mouse.wheel(0, -400)
+  await expect.poll(viewWidth).toBeLessThan(100)
+  await page.mouse.wheel(0, 400)
+  await expect.poll(viewWidth).toBeCloseTo(100)
   await expect(diagram.locator('[data-layer="cleaned"]')).toHaveAttribute(
     'opacity',
     '0',
@@ -218,7 +240,9 @@ test('service compartments remain distinct and uncovered space is flagged', asyn
       'background-color',
       panel,
     )
-    await expect(diagram.locator('..')).toHaveCSS('background-color', canvas)
+    await expect(
+      page.getByRole('application', { name: 'Floor plan comparison viewport' }),
+    ).toHaveCSS('background-color', canvas)
     await expect(diagram.locator('[data-layer="cleaned"] rect').first()).toHaveCSS(
       'fill',
       ink,
