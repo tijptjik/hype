@@ -11,6 +11,7 @@ let {
   expanded,
   ontoggle,
   records,
+  assessmentDecisions,
   projectImageRevision,
   recordAddress,
   onedit,
@@ -21,6 +22,7 @@ let {
   expanded: boolean
   ontoggle: (tray: HTMLElement) => void
   records: RecorderRecord[]
+  assessmentDecisions: Record<string, boolean | null>
   projectImageRevision?: string | null
   recordAddress: (row: RecorderRecord) => string
   onedit: (id: string) => void
@@ -96,7 +98,12 @@ const visibleHeight = $derived(
         aria-label={row.title || recordAddress(row)}
         inert={!expanded && index >= 4}
         class={[
-          'border-line bg-panel text-ink absolute top-0 left-0 overflow-hidden rounded-lg border-2 shadow-md transition-[transform,opacity] duration-300 ease-out motion-reduce:transition-none',
+          'bg-panel text-ink absolute top-0 left-0 overflow-hidden rounded-lg border-2 shadow-md transition-[transform,opacity] duration-300 ease-out motion-reduce:transition-none',
+          assessmentDecisions[row.id] === true
+            ? 'border-green-600'
+            : assessmentDecisions[row.id] === false
+              ? 'border-red-600'
+              : 'border-line',
           expanded || index < 4
             ? 'pointer-events-auto'
             : 'pointer-events-none opacity-0',

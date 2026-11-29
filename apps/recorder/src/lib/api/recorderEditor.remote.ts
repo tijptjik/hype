@@ -20,6 +20,11 @@ export const recorderFilters = query(
   'unchecked',
   (_id: string): RecorderFilterCatalogue => remoteOnly(),
 )
+/** @param id Session identity. @returns Current assessment decisions. */
+export const recorderAssessments = query(
+  'unchecked',
+  (_id: string): { id: string; decision: boolean | null }[] => remoteOnly(),
+)
 /** @param input Versioned edits. @returns Saved editor. */
 export const saveRecorder = command(
   'unchecked',

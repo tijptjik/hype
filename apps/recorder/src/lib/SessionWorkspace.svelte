@@ -44,7 +44,11 @@ import {
   type RecordCache,
   type SessionIndex,
 } from './recordCache'
-import { manageRecorder, removeRecorderPhoto } from './api/recorderEditor.remote'
+import {
+  manageRecorder,
+  removeRecorderPhoto,
+  recorderAssessments,
+} from './api/recorderEditor.remote'
 import type { IndexView } from './recordGroups'
 import type { RecordDraft } from './recordDraft'
 import type {
@@ -98,6 +102,7 @@ let sessionLoaded = $state(false)
 let session = $state<RecorderSession | null>(null)
 let places = $state<RecorderLocation[]>([])
 let savedRecords = $state<RecorderRecord[]>([])
+let assessmentDecisions = $state<Record<string, boolean | null>>({})
 type RecordAction = 'archive' | 'restore' | 'delete'
 const pendingActions = new SvelteMap<string, RecordAction>()
 let records = $derived(
@@ -317,10 +322,20 @@ async function load(): Promise<void> {
     } else {
       const locationsQuery = recorderLocations(selected.id)
       const recordsQuery = recorderIndex(selected.id)
+      const assessmentQuery = selected.canContribute
+        ? null
+        : recorderAssessments(selected.id)
+      const assessmentResult = assessmentQuery
+        ? assessmentQuery
+            .refresh()
+            .then(() => assessmentQuery)
+            .catch(() => [])
+        : Promise.resolve([])
       let latestUpload = uploads.lastResult
       await Promise.all([locationsQuery.refresh(), recordsQuery.refresh()])
       const locations = await locationsQuery
       let captures = await recordsQuery
+      const decisions = await assessmentResult
       // An upload can finish while the slower location request still holds the old index.
       while (current === request && latestUpload !== uploads.lastResult) {
         latestUpload = uploads.lastResult
@@ -328,6 +343,9 @@ async function load(): Promise<void> {
         captures = await recordsQuery
       }
       if (current === request) {
+        assessmentDecisions = Object.fromEntries(
+          decisions.map(row => [row.id, row.decision]),
+        )
         acceptCached = false
         const retained = new Set(captures.map(row => row.id))
         for (const row of savedRecords) {
@@ -412,6 +430,7 @@ $effect(() => {
     const changedSession = session?.id !== target.id
     if (changedSession) {
       rememberSession()
+      assessmentDecisions = {}
       session = target
       const cached = sessionCache.get(target.id)
       sessionLoaded = Boolean(cached)
@@ -816,6 +835,7 @@ async function capture(placement: RecorderPlacement): Promise<void> {
           }}
           projectImageRevision={session.projectImageRevision}
           {records}
+          {assessmentDecisions}
           {places}
           {recordAddress}
           onactions={openActions}

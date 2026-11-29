@@ -21,6 +21,7 @@ let {
   active,
   onstartfailure,
   records,
+  assessmentDecisions,
   projectImageRevision,
   places,
   recordAddress,
@@ -31,6 +32,7 @@ let {
   onstartfailure: () => void
   projectImageRevision?: string | null
   records: RecorderRecord[]
+  assessmentDecisions: Record<string, boolean | null>
   places: RecorderLocation[]
   recordAddress: (row: RecorderRecord) => string
   onactions: (row: RecorderRecord, photo: PhotoAction) => void
@@ -135,6 +137,9 @@ $effect(() => {
             })
         },
         records: group.records,
+        get assessmentDecisions() {
+          return assessmentDecisions
+        },
         get projectImageRevision() {
           return projectImageRevision
         },

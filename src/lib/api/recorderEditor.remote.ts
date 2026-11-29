@@ -10,6 +10,7 @@ import { premisesMapStorage } from '#lib/indoor/server/storage.js'
 import { textureComparisonBucket } from '#lib/locations/exterior/textureComparison.server.js'
 // DOMAIN
 import { researchFeatureDefaultsSchema } from '#lib/fieldResearch/configuration.js'
+import { listAssessmentRecords } from '#lib/db/services/fieldAssessment.js'
 // SERVICES
 import {
   readRecorderEditor,
@@ -35,6 +36,18 @@ export const recorderFilters = query(z.string().min(1).max(100), async id =>
   readRecorderFilters(await context(), id),
 )
 
+/** @param id Session identity. @returns Current assessment decisions for the session. */
+export const recorderAssessments = query(z.string().min(1).max(100), async id => {
+  const ctx = await context()
+  const decisions: { id: string; decision: boolean | null }[] = []
+  let before: number | undefined
+  do {
+    const page = await listAssessmentRecords(ctx, id, before)
+    decisions.push(...page.records.map(({ id, decision }) => ({ id, decision })))
+    before = page.next ?? undefined
+  } while (before !== undefined)
+  return decisions
+})
 /** @param input Versioned record edits. @returns Persisted editor state. */
 export const saveRecorder = command(
   z.object({
