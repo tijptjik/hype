@@ -719,7 +719,7 @@ function moveGesture(e: PointerEvent): void {
     target.y + dy * metresPerPixel,
     target.z + across * face.right[2],
   ]
-    .map(v => v + 'm')
+    .map(value => value + 'm')
     .join(' ')
   viewer.jumpCameraToGoal()
 }
