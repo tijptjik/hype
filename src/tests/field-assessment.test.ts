@@ -32,7 +32,7 @@ it('restricts assessment to the configured project field and records all three d
       INSERT INTO property(id,scope,key,projectId,type,dataType,component,audience,isTranslatable,isUserContributable,isDefaultEnabled,createdAt,modifiedAt,dateResolution,timeMaxHour,cardinality,presentation)
       VALUES('shortlist','project','shortlisted','project','classifier','boolean','ToggleField','internal',0,0,1,'now','now','day',24,'one','text');
       INSERT INTO property(id,scope,key,projectId,type,dataType,component,audience,isTranslatable,isUserContributable,isDefaultEnabled,createdAt,modifiedAt,dateResolution,timeMaxHour,cardinality,presentation)
-      VALUES('annotation','project','annotation','project','attribute','text','InputField','internal',0,0,1,'now','now','day',24,'one','text');
+      VALUES('annotation','project','annotation','project','specifier','text','InputField','internal',0,0,1,'now','now','day',24,'one','text');
       INSERT INTO projectRole VALUES('project','assessor','member','{}');
       INSERT INTO project(id,organisationId,isArchived) VALUES('other-project','org',0);`)
     const { content: baseline } = await f.initialize(false)
