@@ -30,6 +30,7 @@ import {
   displayedLocales,
   shortLocaleLabel,
 } from '#lib/bits/custom/localeControls/localeControls.js'
+import { completeBuildingPartNames } from '#lib/indoor/buildingPartVocabulary.js'
 // TYPES
 import type { ProfileLocaleState } from './profileLocales.js'
 import type { LocationKind } from '#lib/locations/kinds.js'
@@ -103,6 +104,31 @@ const review = new MultilingualReview(
     reviewVisible = true
   },
 )
+// Track suggestions created in this editing session so a renamed part updates them.
+let generatedNames: Record<string, string> = {}
+let generatedRecord: string | null | undefined
+function changeName(tag: string, value: string): void {
+  if (generatedRecord !== recordKey) {
+    generatedNames = {}
+    generatedRecord = recordKey
+  }
+  const next = { ...canonicalNames, [tag]: value }
+  if (kind === 'building_part' && tag === 'en') {
+    for (const [key, generated] of Object.entries(generatedNames)) {
+      if (next[key] === generated) next[key] = ''
+    }
+    const completed = completeBuildingPartNames(next)
+    generatedNames = Object.fromEntries(
+      Object.entries(completed).filter(
+        ([key, text]) => key !== 'en' && text !== next[key],
+      ),
+    )
+    onChange(completed)
+  } else {
+    delete generatedNames[tag]
+    onChange(next)
+  }
+}
 let editingLocale = $state<string | null>(null)
 let translating = $state<string | null>(null)
 let translationError = $state<string | null>(null)
@@ -183,8 +209,7 @@ onDestroy(() => {
               value={canonicalNames[tag] ?? ''}
               maxlength={1000}
               class="border-border bg-panel text-foreground focus-visible:outline-primary h-10 w-full min-w-0 rounded-md border px-3 py-2 text-base font-medium focus-visible:outline-2"
-              oninput={event =>
-                onChange({ ...canonicalNames, [tag]: event.currentTarget.value })}
+              oninput={event => changeName(tag, event.currentTarget.value)}
             >
           {:else}
             <button

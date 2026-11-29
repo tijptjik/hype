@@ -1,3 +1,9 @@
+import {
+  buildingPartTranslation,
+  completeBuildingPartNames,
+} from '#lib/indoor/buildingPartVocabulary.js'
+import { facilitySymbols } from '#lib/indoor/facilities.js'
+import { floorplanCategories } from '#lib/indoor/floorplans/extraction.js'
 import { locationFacilityNames } from '../lib/locations/facilityNames'
 import { describe, expect, it } from 'vitest'
 import {
@@ -109,5 +115,29 @@ describe('imported facility terminology', () => {
     expect(places(data).find(p => p.id === 'shop')?.name.en).toBe('IKEA')
     expect(places(data).find(p => p.id === 'retail')?.name.en).toBe('7-ELEVEN')
     expect(data.unit_polygon.features[0].properties.unit_name_en).toBe('RAMP')
+  })
+})
+
+it('provides both scripts for every fixed category and facility symbol', () => {
+  for (const label of [
+    ...floorplanCategories,
+    ...Object.values(facilitySymbols).map(symbol => symbol.label),
+  ]) {
+    const pair = buildingPartTranslation(label)
+    expect(pair, label).toBeDefined()
+    expect(
+      pair?.every(value => /\p{Script=Han}/u.test(value)),
+      label,
+    ).toBe(true)
+  }
+  expect(buildingPartTranslation('Flat B · Kitchen')).toEqual([
+    'B室 · 廚房',
+    'B室 · 厨房',
+  ])
+  expect(buildingPartTranslation('Example Bakery')).toBeUndefined()
+  expect(completeBuildingPartNames({ en: 'Kitchen', 'zh-hant': '示範廚房' })).toEqual({
+    en: 'Kitchen',
+    'zh-hant': '示範廚房',
+    'zh-Hans': '示范厨房',
   })
 })

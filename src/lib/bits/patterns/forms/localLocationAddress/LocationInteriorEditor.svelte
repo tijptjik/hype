@@ -1,4 +1,5 @@
 <script lang="ts">
+import { buildingPartTranslation } from '#lib/indoor/buildingPartVocabulary.js'
 // SVELTE
 import { onMount, onDestroy } from 'svelte'
 // API
@@ -915,6 +916,13 @@ async function save(): Promise<void> {
               oninput={() => (reviewed = false)}
             ></label
           >
+          {@const translations = buildingPartTranslation(unit.label)}
+          {#if translations}
+            <p class="text-muted-foreground text-xs">
+              <span lang="zh-Hant">{translations[0]}</span> ·
+              <span lang="zh-Hans">{translations[1]}</span>
+            </p>
+          {/if}
           <p class="text-muted-foreground text-xs">{unit.evidence}</p>
           <p class="text-muted-foreground text-xs">
             Drag the highlighted vertices to correct the outline.

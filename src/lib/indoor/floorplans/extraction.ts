@@ -3,6 +3,8 @@ import { z } from 'zod'
 // GEOMETRY
 import polygonClipping, { type MultiPolygon } from 'polygon-clipping'
 // DOMAIN
+import { partNumberLabel } from '../partNumber.js'
+import { buildingPartTranslation } from '../buildingPartVocabulary.js'
 import { collection, layerNames, type IndoorData } from '../model.js'
 import { polygonLabels } from '../labels.js'
 import { stairFlightsSchema } from '../stairFlights.js'
@@ -300,7 +302,9 @@ export function floorplanBundle(input: unknown): MapBundle {
     for (const unit of floor.units) {
       const geometry = polygon(unit.polygon, unit.holes)
       const unitId = floor.id + '-' + unit.id
-      const shortAddress = [unit.unitReference, floor.label].filter(Boolean).join(', ')
+      const shortAddress = [partNumberLabel(unit.unitReference ?? ''), floor.label]
+        .filter(Boolean)
+        .join(', ')
       data.unit_polygon.features.push({
         type: 'Feature',
         geometry,
@@ -323,7 +327,8 @@ export function floorplanBundle(input: unknown): MapBundle {
             : {}),
           ...(unit.locationId ? { canonical_location_id: unit.locationId } : {}),
           level_id: floor.id,
-          unit_name_en: unit.label,
+          unit_name_en: partNumberLabel(unit.label),
+          unit_name_zh: buildingPartTranslation(unit.label)?.[0] ?? '',
           unit_category: unit.category,
           extraction_confidence: unit.confidence,
           source_evidence: unit.evidence,
@@ -345,7 +350,8 @@ export function floorplanBundle(input: unknown): MapBundle {
               unit_id: unitId,
               amenity_id: unitId + '-symbol',
               amenity_category: unit.category,
-              amenity_name_en: unit.label,
+              amenity_name_en: partNumberLabel(unit.label),
+              amenity_name_zh: buildingPartTranslation(unit.label)?.[0] ?? '',
               marker_role: 'unit_symbol',
             },
           })

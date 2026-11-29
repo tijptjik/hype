@@ -10,6 +10,7 @@ import {
 } from '../schema/location'
 import { locationCanonicalDraft } from '../schema/locationCanonicalDraft'
 // DOMAIN
+import { completeBuildingPartNames } from '#lib/indoor/buildingPartVocabulary.js'
 import { LocationFactsSchema } from '#lib/locations/validation.js'
 import { serializeLocationFacts } from '#lib/locations/factsSnapshot.js'
 import { deriveLocationId } from '#lib/locations/id.server.js'
@@ -62,6 +63,8 @@ export async function createCanonicalLocationDraft(
     return { locationId: prior.locationId, existing: true }
   }
   const facts = LocationFactsSchema.parse(input.facts)
+  if (input.kind === 'building_part')
+    facts.names = completeBuildingPartNames(facts.names)
   if (facts.entity && facts.entity.kind !== input.kind)
     throw new Error('Draft facts classification differs from identity')
   const id = deriveLocationId('canonical-draft', input.sourceKey)

@@ -1,3 +1,4 @@
+import { completeBuildingPartNames } from '#lib/indoor/buildingPartVocabulary.js'
 import { sharedLocationFacts } from './locationShared'
 // SNAPSHOT CONTRACT
 import { locationTaxonomy } from '#lib/locations/taxonomy.js'
@@ -122,6 +123,7 @@ export async function createLocalLocation(
   const revisionId = nanoid(12)
   // The owning building is an explicit identity; address text never resolves membership.
   if (parsed.kind === 'building_part') {
+    parsed.facts.names = completeBuildingPartNames(parsed.facts.names)
     for (const [id, kind] of [
       [parsed.buildingId, 'building'],
       [parsed.parentPartId, 'building_part'],
