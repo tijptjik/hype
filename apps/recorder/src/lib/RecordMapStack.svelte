@@ -8,7 +8,8 @@ import type { ViewerPhoto } from './PhotoViewer.svelte'
 import type { RecorderRecord } from '../../../../src/lib/fieldResearch/recorder'
 let {
   mapSize,
-  onexpand,
+  expanded,
+  ontoggle,
   records,
   projectImageRevision,
   recordAddress,
@@ -17,7 +18,8 @@ let {
   onactions,
 }: {
   mapSize: { width: number; height: number }
-  onexpand: (tray: HTMLElement) => void
+  expanded: boolean
+  ontoggle: (tray: HTMLElement) => void
   records: RecorderRecord[]
   projectImageRevision?: string | null
   recordAddress: (row: RecorderRecord) => string
@@ -54,13 +56,13 @@ function openPhoto(button: HTMLButtonElement): void {
     photos.findIndex(photo => photo.button === button),
   )
 }
-let expanded = $state(false)
 let tray: HTMLFieldSetElement
 function toggle(): void {
-  if (expanded) tray.scrollTop = 0
-  else onexpand(tray)
-  expanded = !expanded
+  ontoggle(tray)
 }
+$effect(() => {
+  if (!expanded && tray) tray.scrollTop = 0
+})
 let layout = $derived(researchStackLayout(records.length, mapSize.width - 24))
 // Leave room for the count button and a margin at each map edge.
 const visibleHeight = $derived(

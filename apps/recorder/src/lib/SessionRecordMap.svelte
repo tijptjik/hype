@@ -1,6 +1,8 @@
 <script lang="ts">
 // SVELTE
 import { mount, unmount } from 'svelte'
+import { SvelteSet } from 'svelte/reactivity'
+import { t } from './i18n'
 // MAP
 import { Marker, LngLatBounds, type Map as StreetMap } from 'maplibre-gl'
 // COMPONENTS
@@ -63,6 +65,7 @@ let buildingOutlines = $derived.by(() => {
     })),
   }
 })
+const openStacks = new SvelteSet<string>()
 let viewer: PhotoViewer
 let map = $state.raw<StreetMap>()
 $effect(() => {
@@ -96,14 +99,10 @@ $effect(() => {
   }
   const container = target.getContainer()
   let mapSize = $state({ width: container.clientWidth, height: container.clientHeight })
-  const resize = () => {
-    mapSize = { width: container.clientWidth, height: container.clientHeight }
-  }
-  target.on('resize', resize)
   let priority = 0
   const bounds = new LngLatBounds()
   // Reuse the field-work photo stack layout for co-located capture receipts.
-  const markers = [...groups.values()].map(group => {
+  const markers = [...groups].map(([key, group]) => {
     bounds.extend(group.point)
     const element = document.createElement('div')
     const component = mount(RecordMapStack, {
@@ -112,7 +111,12 @@ $effect(() => {
         get mapSize() {
           return mapSize
         },
-        onexpand: (tray: HTMLElement) => {
+        get expanded() {
+          return openStacks.has(key)
+        },
+        ontoggle: (tray: HTMLElement) => {
+          if (openStacks.delete(key)) return
+          openStacks.add(key)
           element.style.zIndex = String(++priority)
           const mapBox = container.getBoundingClientRect()
           const gallery = tray.getBoundingClientRect()
@@ -143,15 +147,30 @@ $effect(() => {
     const marker = new Marker({ element }).setLngLat(group.point).addTo(target)
     return { marker, component }
   })
-  if (groups.size)
-    target.fitBounds(bounds, {
-      padding: 80,
-      maxZoom: 18,
-      duration: 0,
-      bearing: target.getBearing(),
-    })
+  let fitted = false
+  // A record refresh can rebuild markers while the retained map has no layout.
+  // Measure the DOM on reveal even when MapLibre retained its previous canvas size.
+  function measure(): void {
+    const width = container.clientWidth
+    const height = container.clientHeight
+    if (!width || !height) return
+    mapSize = { width, height }
+    if (!fitted && groups.size) {
+      fitted = true
+      target.fitBounds(bounds, {
+        padding: 80,
+        maxZoom: 18,
+        duration: 0,
+        bearing: target.getBearing(),
+      })
+    }
+  }
+  const observer = new ResizeObserver(measure)
+  observer.observe(container)
+  measure()
   return () => {
-    target.off('resize', resize)
+    openStacks.clear()
+    observer.disconnect()
     for (const { marker, component } of markers) {
       marker.remove()
       void unmount(component)
@@ -170,4 +189,15 @@ $effect(() => {
   onready={instance => (map = instance)}
 />
 
+{#if active}
+  <button
+    type="button"
+    inert={!openStacks.size}
+    class="border-line bg-panel text-ink fixed bottom-[calc(var(--queue-space)+var(--menu-space)+1rem)] left-1/2 z-10 -translate-x-1/2 rounded-full border px-5 py-2 font-semibold shadow-md transition-opacity duration-200 motion-reduce:transition-none"
+    class:opacity-0={!openStacks.size}
+    onclick={() => openStacks.clear()}
+  >
+    {t('reset_all')}
+  </button>
+{/if}
 <PhotoViewer bind:this={viewer} />

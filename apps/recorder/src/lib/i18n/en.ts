@@ -113,6 +113,7 @@ export const en = {
   stack_spacing: 'Floor spacing',
   fit_to_building: 'Fit height to building',
   stack_camera: 'Floor stack camera',
+  reset_all: 'Reset All',
   stack_reset: 'Reset view',
   plan_tap_help:
     'Twist with two fingers to rotate. Tap a space to select it. Double-tap to centre it, then tap to place your marker.',
