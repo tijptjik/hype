@@ -2,6 +2,8 @@
 // SVELTE
 import type { Snippet } from 'svelte'
 import { onDestroy, untrack } from 'svelte'
+import { prefersReducedMotion } from 'svelte/motion'
+import { fly } from 'svelte/transition'
 import { beforeNavigate } from '$app/navigation'
 // I18N
 import { t, errorMessage } from './i18n'
@@ -34,7 +36,6 @@ let {
   sessionId,
   recordCache,
   draft,
-  newRecord = false,
   onsaved,
   identity,
   summaryRecord,
@@ -56,7 +57,6 @@ let {
   removedPhoto?: RecorderEditor
   summaryRecord?: RecorderRecord
   identity: Snippet<[string]>
-  newRecord?: boolean
   onsaved: (id: string) => void
   draft?: RecordDraft
   onleave?: (id: string, draft: RecordDraft | null) => void
@@ -94,7 +94,6 @@ let savedText = $derived(
 )
 let fieldsDirty = $derived(record !== null && snapshot(record) !== saved)
 let dirty = $derived(fieldsDirty || photos.length > 0)
-let canSave = $derived(newRecord || dirty)
 let selectedType = $derived(
   record?.types.find(type => type.id === record?.status.featureType),
 )
@@ -259,7 +258,7 @@ $effect(() => {
 })
 async function save(event: SubmitEvent): Promise<void> {
   event.preventDefault()
-  if (!record || busy || !record.editable) return
+  if (!record || busy || !record.editable || !dirty) return
   busy = true
   failure = ''
   try {
@@ -605,15 +604,25 @@ function summary(field: RecorderEditor['fields'][number]): string {
         </label>
       </div>
     </section>
-    {#if record.editable}
-      <button
-        type="submit"
-        disabled={busy || !canSave}
-        aria-busy={busy}
-        class="bg-accent text-on-accent flex min-h-14 items-center justify-center gap-2 rounded-xl px-4 font-semibold disabled:opacity-50"
+    {#if record.editable && dirty}
+      <div
+        aria-hidden="true"
+        class="h-[calc(4.25rem+max(1rem,env(safe-area-inset-bottom)))]"
+      ></div>
+      <div
+        transition:fly={{ y: 12, duration: prefersReducedMotion.current ? 0 : 160 }}
+        inert={!dirty}
+        class="bg-canvas sticky bottom-0 z-20 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
       >
-        {t('save_changes')}
-      </button>
+        <button
+          type="submit"
+          disabled={busy}
+          aria-busy={busy}
+          class="bg-accent text-on-accent flex min-h-14 w-full items-center justify-center gap-2 rounded-xl px-4 font-semibold disabled:opacity-50"
+        >
+          {t('save_changes')}
+        </button>
+      </div>
     {/if}
   </form>
 {/if}

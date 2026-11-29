@@ -2067,6 +2067,8 @@ test('queues every remaining photo on save and retries an interrupted upload', a
   await page.getByRole('button', { name: 'Survey 1', exact: true }).click()
   const camera = page.getByRole('button', { name: 'Take photo' })
   const save = page.getByRole('button', { name: 'Save', exact: true })
+  await expect(camera).toBeVisible()
+  await expect(save).toHaveCount(0)
   const image = Buffer.from(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGM4oWEDAALoAS2IQFllAAAAAElFTkSuQmCC',
     'base64',
@@ -2082,6 +2084,8 @@ test('queues every remaining photo on save and retries an interrupted upload', a
     )
     await chooser.setFiles({ name, mimeType: 'image/png', buffer: image })
   }
+  await page.evaluate(() => window.scrollTo(0, 0))
+  await expect(save).toBeInViewport({ ratio: 1 })
   const strip = page.getByRole('region', { name: 'Photos', exact: true })
   await expect(strip.getByRole('checkbox')).toHaveCount(0)
   await expect(strip.getByRole('button').last()).toHaveText('Upload photo')

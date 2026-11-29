@@ -834,7 +834,6 @@ async function capture(placement: RecorderPlacement): Promise<void> {
       sessionId={session.id}
       {uploads}
       id={route.recordId}
-      newRecord={route.newRecord}
       archived={recordOnMap?.archived}
       summaryRecord={recordOnMap}
       {removedPhoto}
