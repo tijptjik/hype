@@ -6,6 +6,7 @@ import { t } from './i18n'
 import { mapContext } from './mapContext.svelte'
 import {
   installRecorderBasemap,
+  updateSimplifiedRoads,
   recorderBasemap,
   recorderStreetAttribution,
 } from './recorderBasemap'
@@ -57,6 +58,7 @@ let problem = $state('')
 let tilesReady = $state(false)
 let lastSourceLoad = 0
 let tileError = false
+let activeLanguage: typeof preferences.language
 let activeTheme: typeof preferences.theme
 onMount(() => {
   installRecorderBasemap()
@@ -73,6 +75,7 @@ onMount(() => {
           places.find(p => p.id === locationId)?.point ??
           visible[0] ?? [114.17, 22.31]
         lastSourceLoad = Date.now()
+        activeLanguage = preferences.language
         activeTheme = preferences.theme
         instance = new StreetMap({
           container,
@@ -89,7 +92,7 @@ onMount(() => {
           center: centre,
           bearing: mapContext.bearing,
           zoom: visible.length || point ? 18 : 10,
-          style: recorderBasemap(activeTheme === 'hype-dark'),
+          style: recorderBasemap(activeTheme === 'hype-dark', activeLanguage),
           attributionControl: {
             compact: true,
             customAttribution: recorderStreetAttribution,
@@ -133,7 +136,11 @@ onMount(() => {
           credits.classList.remove('maplibregl-compact-show')
         }
         instance.on('idle', () => {
-          if (instance) tilesReady = instance.isSourceLoaded('hongkong-latest')
+          if (instance) {
+            tilesReady = instance.isSourceLoaded('hongkong-latest')
+            if (tilesReady && activeLanguage === 'zh-Hans')
+              updateSimplifiedRoads(instance)
+          }
         })
         instance.on('rotate', () => {
           if (instance) mapContext.bearing = instance.getBearing()
@@ -186,10 +193,15 @@ $effect(() => {
   }
 })
 $effect(() => {
-  if (!map || activeTheme === preferences.theme) return
+  if (
+    !map ||
+    (activeTheme === preferences.theme && activeLanguage === preferences.language)
+  )
+    return
+  activeLanguage = preferences.language
   activeTheme = preferences.theme
   tilesReady = false
-  map.setStyle(recorderBasemap(activeTheme === 'hype-dark'))
+  map.setStyle(recorderBasemap(activeTheme === 'hype-dark', activeLanguage))
 })
 $effect(() => {
   if (!map) return

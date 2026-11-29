@@ -5,7 +5,10 @@ import { SvelteMap } from 'svelte/reactivity'
 import { pushState, replaceState } from '$app/navigation'
 import { page } from '$app/state'
 // I18N
-import { t, errorMessage } from './i18n'
+import { partLabel, t, errorMessage } from './i18n'
+import { preferences } from './preferences.svelte'
+import { pinAddress } from './pinAddress'
+import { localizedPlaces } from './localizedPlaces'
 // COMPONENTS
 import Selector from './Selector.svelte'
 import { selectorIcons as icons } from './selectorIcons'
@@ -54,6 +57,7 @@ import type { RecordDraft } from './recordDraft'
 import type {
   RecorderActionRevision,
   RecorderLocation,
+  RecorderPlace,
   RecorderRecord,
   RecorderPin,
   RecorderPlacement,
@@ -100,7 +104,8 @@ const sessionViews = new Map<
 >()
 let sessionLoaded = $state(false)
 let session = $state<RecorderSession | null>(null)
-let places = $state<RecorderLocation[]>([])
+let sourcePlaces = $state<RecorderLocation[]>([])
+let places = $derived(localizedPlaces(sourcePlaces, preferences.language))
 let savedRecords = $state<RecorderRecord[]>([])
 let assessmentDecisions = $state<Record<string, boolean | null>>({})
 type RecordAction = 'archive' | 'restore' | 'delete'
@@ -258,8 +263,18 @@ let placeIcon = $derived(
       ? facilitySymbol(pin.unitCategory, pin.unitLabel).path
       : (assignedPlace?.iconPath ?? icons[selectedPlace?.kind ?? 'location']),
 )
+const sourceById = $derived.by(() => {
+  const lookup = new Map<string, RecorderPlace>()
+  for (const row of sourcePlaces) {
+    for (const item of [row.premises, row.building, row])
+      if (item) lookup.set(item.id, item)
+  }
+  return lookup
+})
 let title = $derived(
-  (pin?.realm === 'interior' && pin.unitAddress) ||
+  (pin?.realm === 'interior' &&
+    pin.unitAddress &&
+    pinAddress(pin.unitAddress, sourceById.get(selectedId), preferences.language)) ||
     selectedPlace?.address ||
     assignedPlace?.building?.address ||
     assignedPlace?.premises?.address ||
@@ -270,7 +285,10 @@ let detail = $derived(
   pin?.realm === 'exterior' && 'surface' in pin
     ? [pin.floorLabel, pin.direction + ' facade'].filter(Boolean).join(' · ')
     : pin?.realm === 'interior' && pin.unitLabel
-      ? pin.unitLabel
+      ? selectedPlace?.kind === 'building_part' &&
+        selectedPlace.id === pin.unitLocationId
+        ? selectedPlace.name
+        : partLabel(pin.unitLabel)
       : selectedPlace?.name,
 )
 
@@ -278,7 +296,13 @@ let addressById = $derived(recorderLocationAddresses(places))
 
 function recordAddress(row: Pick<RecorderRecord, 'locationId' | 'pin'>): string {
   return (
-    (row.pin?.realm === 'interior' && row.pin.unitAddress) ||
+    (row.pin?.realm === 'interior' &&
+      row.pin.unitAddress &&
+      pinAddress(
+        row.pin.unitAddress,
+        sourceById.get(row.locationId ?? ''),
+        preferences.language,
+      )) ||
     addressById.get(row.locationId ?? '') ||
     t('no_record_address')
   )
@@ -301,7 +325,7 @@ async function load(): Promise<void> {
         !Array.isArray(cached.places)
       )
         return
-      places = cached.places
+      sourcePlaces = cached.places
       savedRecords = cached.records
       sessionCache.set(selected.id, cached)
       sessionLoaded = true
@@ -354,9 +378,9 @@ async function load(): Promise<void> {
             drafts.delete(row.id)
           }
         }
-        places = reconcileRows(places, locations)
+        sourcePlaces = reconcileRows(sourcePlaces, locations)
         savedRecords = reconcileRows(savedRecords, captures)
-        const index = { places, records: savedRecords }
+        const index = { places: sourcePlaces, records: savedRecords }
         sessionCache.set(selected.id, index)
         recordCache.saveIndex(selected.id, index)
         sessionLoaded = true
@@ -370,7 +394,7 @@ async function load(): Promise<void> {
         forgetSession(selected.id)
         sessionLoaded = false
         savedRecords = []
-        places = []
+        sourcePlaces = []
         filterDetails = undefined
         if (!onIndex) interrupt()
       } else {
@@ -400,7 +424,7 @@ function forgetSession(id: string): void {
 /** Retain each visited session's data and display choices for immediate return navigation. */
 function rememberSession(): void {
   if (!session || !sessionLoaded) return
-  sessionCache.set(session.id, { places, records: savedRecords })
+  sessionCache.set(session.id, { places: sourcePlaces, records: savedRecords })
   sessionViews.set(session.id, {
     filters,
     view: indexView,
@@ -446,7 +470,7 @@ $effect(() => {
         ascending: false,
         collapsed: [],
       }
-      places = cached?.places ?? []
+      sourcePlaces = cached?.places ?? []
       selectedId = remembered?.selectedId ?? ''
       notice = ''
       savedRecords = cached?.records ?? []
@@ -462,7 +486,7 @@ $effect(() => {
       screen !== nextScreen ||
       (lastView === 'edit' && next?.view !== 'edit') ||
       (next?.view === 'session' &&
-        (!places.length || lastView === 'edit' || lastView === 'recordMap'))
+        (!sourcePlaces.length || lastView === 'edit' || lastView === 'recordMap'))
     const restoreIndex =
       lastView === 'edit' && (next?.view === 'session' || next?.view === 'records')
     lastView = next?.view ?? ''
@@ -503,7 +527,7 @@ function updateGallery(result: EditorData): void {
     row.thumbnailRevision = result.photoRevisions[0] ?? null
   recordCache.saveEditor(session.id, row.id, result)
   if (sessionLoaded)
-    recordCache.saveIndex(session.id, { places, records: savedRecords })
+    recordCache.saveIndex(session.id, { places: sourcePlaces, records: savedRecords })
 }
 
 $effect(() => {

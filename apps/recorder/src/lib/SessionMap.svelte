@@ -2,7 +2,7 @@
 // SVELTE
 import { untrack } from 'svelte'
 // I18N
-import { t } from './i18n'
+import { partLabel, t } from './i18n'
 // COMPONENTS
 import Selector from './Selector.svelte'
 import BuildingModel from './BuildingModel.svelte'
@@ -207,7 +207,9 @@ let units = $derived(
   ),
 )
 let activeTitle = $derived(
-  indoor?.unitLabel ||
+  (indoor?.unitLocationId &&
+    places.find(place => place.id === indoor?.unitLocationId)?.name) ||
+    (indoor?.unitLabel && partLabel(indoor.unitLabel)) ||
     (assigned?.kind === 'building_part' ? assigned.name : '') ||
     (record ? parent?.name : ''),
 )

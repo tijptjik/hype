@@ -6,7 +6,12 @@ import OptionIcon from './OptionIcon.svelte'
 import { selectorIcons } from './selectorIcons'
 import Choice from './Choice.svelte'
 // PREFERENCES
-import { preferences, setPreferences, type RecorderTheme } from './preferences.svelte'
+import {
+  preferences,
+  setPreferences,
+  type RecorderLanguage,
+  type RecorderTheme,
+} from './preferences.svelte'
 let {
   account = null,
   onSignOut,
@@ -156,6 +161,8 @@ async function signOut(): Promise<void> {
         class="border-line bg-surface text-ink min-h-12 rounded-xl border px-3 pr-11"
       >
         <option value="en">{t('english')}</option>
+        <option value="zh-Hant" lang="zh-Hant">繁體中文</option>
+        <option value="zh-Hans" lang="zh-Hans">简体中文</option>
       </select>
     </label>
   </div>

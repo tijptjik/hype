@@ -72,7 +72,7 @@ function locationFixture() {
       CREATE VIEW locationCanonical AS SELECT id aliasId,id locationId FROM location;
       CREATE TABLE locationAddressHead(locationId TEXT,relationshipId TEXT,scopeOrganisationId TEXT,priority INTEGER,assertionState TEXT,addressState TEXT,effectiveFrom TEXT,effectiveTo TEXT,addressRevisionId TEXT);
       CREATE TABLE addressRevision(id TEXT,components TEXT);
-      INSERT INTO addressRevision VALUES('linked-address','{"i18n":{"en":{"formattedAddress":"12 Station Road"}}}');
+      INSERT INTO addressRevision VALUES('linked-address','{"i18n":{"en":{"formattedAddress":"12 Station Road"},"zh-hant":{"streetName":"車站道","formattedAddress":"車站道12號"},"zh-hans":{"streetName":"车站道","formattedAddress":"车站道12号"}}}');
       INSERT INTO locationAddressHead VALUES('building:tower','addr',NULL,1,'asserted','current',NULL,NULL,'linked-address');
       CREATE TABLE locationRevisionI18n(revisionId TEXT,locale TEXT,name TEXT);
       CREATE TABLE organisationLocationHead(locationId TEXT,organisationId TEXT,overrides TEXT);
@@ -249,6 +249,10 @@ describe('Android shared field sessions', () => {
     expect(rows.find(r => r.id === 'lift')).toMatchObject({
       address: '12 Station Road',
       addressSortKey: 'Station Road 12',
+      localizedAddresses: {
+        'zh-hant': { address: '車站道12號', streetName: '車站道' },
+        'zh-hans': { address: '车站道12号', streetName: '车站道' },
+      },
       maps: [{ id: 'plan', unitId: 'unit-one', hash: 'published' }],
       building: {
         id: 'building:tower',

@@ -9,7 +9,9 @@ import ViewReset from './ViewReset.svelte'
 import { streetPaths } from './streetPaths'
 // I18N
 import Selector from './Selector.svelte'
-import { t } from './i18n'
+import { partNumberLabel } from '../../../../src/lib/indoor/partNumber'
+import { partLabel, t } from './i18n'
+import { preferences } from './preferences.svelte'
 // API
 import { planNorth } from './planOrientation'
 import {
@@ -390,7 +392,7 @@ let frontage = $derived.by(() => {
         let angle = (Math.atan2(ty - py, tx - px) * 180) / Math.PI
         if (angle > 90 || angle < -90) angle += 180
         result.push({
-          label: road.name,
+          label: road.names?.[preferences.language] || road.name,
           flatStart: projection!.project(clipped[0], id),
           flatEnd: projection!.project(clipped[1], id),
           px,
@@ -1036,7 +1038,9 @@ function changeFloor(next: string): void {
                       room.properties.unit_address_en &&
                       room.properties.unit_unitnumbername,
                   ) as room}
-                    {@const text = value(room.properties, 'unit_unitnumbername')}
+                    {@const text = partNumberLabel(
+                      value(room.properties, 'unit_unitnumbername'),
+                    )}
                     {#each polygonLabels(room, point =>
                       camera.project(point, id),
                     ) as anchor}
@@ -1065,7 +1069,12 @@ function changeFloor(next: string): void {
                       value(marker.properties, 'amenity_category'),
                     )}
                     <g transform={`translate(${p[0]} ${p[1]}) scale(${margin / 14})`}>
-                      <title>{marker.properties.amenity_name_en}</title>
+                      <title>
+                        {partLabel(
+                          value(marker.properties, 'amenity_name_en'),
+                          value(marker.properties, 'amenity_name_zh'),
+                        )}
+                      </title>
                       <circle r="13" fill={icon.background} stroke={icon.color} />
                       <path
                         d={icon.path}

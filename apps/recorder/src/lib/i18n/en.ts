@@ -64,6 +64,7 @@ export const en = {
   finish_source_photos: 'Waiting for this record’s photos',
   north: 'North',
   north_unknown: 'North unverified',
+  unnamed_building: 'Unnamed Building',
   building_address: 'Building address',
   remove: 'Remove',
   details: 'Details',

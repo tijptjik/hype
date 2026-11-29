@@ -1348,9 +1348,21 @@ test('interrupts a session, selects an interior and reopens its saved record', a
   await expect(
     page.getByRole('combobox', { name: 'Language', exact: true }),
   ).toHaveValue('en')
-  await expect(
-    page.getByRole('combobox', { name: 'Language', exact: true }).locator('option'),
-  ).toHaveCount(1)
+  const language = page.getByRole('combobox', { name: /^(Language|語言|语言)$/ })
+  await expect(language.locator('option')).toHaveText([
+    'English',
+    '繁體中文',
+    '简体中文',
+  ])
+  await language.selectOption('zh-Hant')
+  await expect(page.getByRole('dialog', { name: '帳戶' })).toBeVisible()
+  await language.selectOption('zh-Hans')
+  await expect(page.getByRole('dialog', { name: '账户' })).toBeVisible()
+  await page.reload()
+  await expect(page.locator('html')).toHaveAttribute('lang', 'zh-Hans')
+  await page.getByRole('button', { name: '使用者', exact: true }).click()
+  await expect(language).toHaveValue('zh-Hans')
+  await language.selectOption('en')
   await expect(page.locator('html')).toHaveAttribute('lang', 'en')
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'hype-dark')
   if (themeArtifacts)

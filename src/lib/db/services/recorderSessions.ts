@@ -18,6 +18,7 @@ import {
 import {
   emptyFeatureAddress,
   getAddressDisplay,
+  getAddressPresentationLocale,
   type FeatureAddress,
 } from '#lib/addresses/featureAddress.js'
 import { unnamedRecorderBuilding } from '#lib/fieldResearch/recorder.js'
@@ -111,6 +112,11 @@ async function sessionOrganisation(
   return row.organisationId
 }
 
+type LinkedRecorderAddress = {
+  label: string | null
+  i18n: Record<string, { formattedAddress?: string; streetName?: string }> | null
+}
+
 /** Choose a readable address and derive its street and number ordering from the same label.
  * @param source Effective location address. @param linked Current reviewed address labels in priority order.
  * @param kind Location type. @param names Retained names to exclude from address-only subtitles.
@@ -118,12 +124,17 @@ async function sessionOrganisation(
  */
 function placeAddress(
   source: FeatureAddress['source'] | undefined,
-  linked: (string | null)[],
+  links: LinkedRecorderAddress[],
   kind: RecorderPlace['kind'],
   names: Record<string, string>,
-): Pick<RecorderPlace, 'address' | 'addressSortKey' | 'streetName'> {
+): Pick<
+  RecorderPlace,
+  'address' | 'addressSortKey' | 'streetName' | 'localizedAddresses'
+> {
   const value = emptyFeatureAddress()
   const normalizedNames = Object.values(names).map(name => name.trim().toLowerCase())
+  const linked = links.map(link => link.label)
+  const localizedAddresses: NonNullable<RecorderPlace['localizedAddresses']> = {}
   let address = ''
   if (source) {
     value.source = { ...value.source, ...source }
@@ -139,10 +150,33 @@ function placeAddress(
         (source.displayOverrides?.[tag] ?? content?.i18n[tag]?.formattedAddress)
       )?.trim()
       if (candidate && !normalizedNames.includes(candidate.toLowerCase())) {
-        address = candidate
-        break
+        address ||= candidate
+        if (locale !== 'en') {
+          const street = getAddressPresentationLocale(value, locale).streetName
+          localizedAddresses[tag] = {
+            address: candidate,
+            streetName: typeof street === 'string' ? street : undefined,
+          }
+        }
       }
     }
+  }
+  // Use reviewed frontages in display order when the location has no label for this script.
+  const primary = links.find(link => link.label?.trim())
+  for (const tag of ['zh-hant', 'zh-hans'] as const) {
+    if (source?.displayOverrides?.[tag] === '') {
+      delete localizedAddresses[tag]
+      continue
+    }
+    const translated = primary?.i18n?.[tag]
+    if (!localizedAddresses[tag] && translated?.formattedAddress?.trim())
+      localizedAddresses[tag] = {
+        address: translated.formattedAddress.trim(),
+        streetName: translated.streetName,
+      }
+    const label = localizedAddresses[tag]
+    if (label && links.some(link => link.i18n?.[tag]?.streetName !== label.streetName))
+      delete label.streetName
   }
   address ||= linked.find(label => label?.trim())?.trim() ?? ''
   const [first] = researchStreetAddresses(address)
@@ -151,6 +185,7 @@ function placeAddress(
   )
   return {
     address,
+    localizedAddresses,
     streetName:
       first.street && frontage.every(item => item.street === first.street)
         ? first.street
@@ -231,7 +266,7 @@ export async function listRecorderLocations(
     assetId: string | null
     sourceModelId: string | null
   }>(sql`SELECT l.id,${fields.location} position,
-    ${linkedAddressLabels(sql`l.id`, org)} linked,e.assetId,e.sourceModelId
+    ${linkedAddressLabels(sql`l.id`, org, true)} linked,e.assetId,e.sourceModelId
     FROM json_each(${reached}) ids JOIN location l ON l.id=ids.value
     LEFT JOIN locationExteriorModel e ON e.locationId=l.id
     LEFT JOIN locationRevisionContent r ON r.id=(SELECT current.id FROM locationRevision current WHERE current.locationId=l.id
@@ -246,7 +281,7 @@ export async function listRecorderLocations(
         row.id,
         {
           position,
-          linked: JSON.parse(row.linked) as (string | null)[],
+          linked: JSON.parse(row.linked) as LinkedRecorderAddress[],
           exteriorUrl:
             row.assetId && row.sourceModelId
               ? `/api/location-exterior/${encodeURIComponent(row.id)}/${row.assetId}/${row.sourceModelId}.gltf`
@@ -292,6 +327,7 @@ export async function listRecorderLocations(
     return {
       id: row.id,
       kind: row.kind,
+      names,
       ...placeAddress(asset?.position?.address, asset?.linked ?? [], row.kind, names),
       point: asset?.position?.geometry?.coordinates ?? null,
       exteriorUrl: asset?.exteriorUrl ?? null,
@@ -324,7 +360,12 @@ export async function listRecorderLocations(
       return {
         ...location,
         ...(inheritAddress
-          ? { address: building.address, addressSortKey: building.addressSortKey }
+          ? {
+              address: building.address,
+              streetName: building.streetName,
+              addressSortKey: building.addressSortKey,
+              localizedAddresses: building.localizedAddresses,
+            }
           : {}),
         kind: self.kind,
         premises: parent('premises'),

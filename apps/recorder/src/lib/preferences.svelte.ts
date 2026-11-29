@@ -1,5 +1,5 @@
 export type RecorderTheme = 'breadline-light' | 'hype-dark'
-export type RecorderLanguage = 'en'
+export type RecorderLanguage = 'en' | 'zh-Hant' | 'zh-Hans'
 export const preferences = $state<{ theme: RecorderTheme; language: RecorderLanguage }>(
   {
     theme: 'hype-dark',
@@ -13,7 +13,9 @@ export function initializePreferences(): void {
     document.documentElement.dataset.theme === 'breadline-light'
       ? 'breadline-light'
       : 'hype-dark'
-  document.documentElement.lang = preferences.language
+  const language = document.documentElement.lang
+  preferences.language =
+    language === 'zh-Hant' || language === 'zh-Hans' ? language : 'en'
 }
 
 /** Apply and persist this device's supported appearance and language.
@@ -22,7 +24,7 @@ export function initializePreferences(): void {
  */
 export function setPreferences(
   theme: RecorderTheme,
-  language: RecorderLanguage = 'en',
+  language: RecorderLanguage = preferences.language,
 ): void {
   preferences.theme = theme
   preferences.language = language

@@ -4,13 +4,32 @@ export {
   planToStreet,
   streetToPlan,
 } from '../../../../src/lib/indoor/planCalibration'
-export type {
-  PlanRegistration,
-  MapStreet,
-} from '../../../../src/lib/indoor/planCalibration'
-import type { MapStreet } from '../../../../src/lib/indoor/planCalibration'
+export type { PlanRegistration } from '../../../../src/lib/indoor/planCalibration'
+import type { MapStreet as PlanStreet } from '../../../../src/lib/indoor/planCalibration'
 import type { MapPoint } from '../../../../src/lib/fieldResearch/recorder'
+import { simplifiedChinese } from '../../../../src/lib/addresses/simplifiedChinese'
 import type { Geometry } from 'geojson'
+import type { RecorderLanguage } from './preferences.svelte'
+
+export type MapStreet = PlanStreet & {
+  names?: Partial<Record<RecorderLanguage, string>>
+}
+
+/** Select tile properties in display order for the requested Chinese script.
+ * @param language Selected Chinese language. @returns Tile name keys in fallback order.
+ */
+export function streetNameKeys(language: Exclude<RecorderLanguage, 'en'>): string[] {
+  return [
+    `name:${language}`,
+    'name:zh',
+    'name_zh',
+    language === 'zh-Hans' ? 'name:zh-Hant' : 'name:zh-Hans',
+    'name',
+    'name:en',
+    'name_en',
+    'name2',
+  ]
+}
 /** Extract named surface carriageways, excluding footpaths and grade-separated roads.
  * @param features Loaded vector map features. @returns Deduplicated geographic road lines.
  */
@@ -27,7 +46,16 @@ export function mapStreets(
       p.is_bridge
     )
       continue
-    const name = p['name:en'] || p.name
+    const names: MapStreet['names'] = {}
+    for (const language of ['zh-Hant', 'zh-Hans'] as const) {
+      const label = streetNameKeys(language)
+        .map(key => p[key])
+        .find(value => typeof value === 'string' && value.trim())
+      if (typeof label === 'string')
+        names[language] = language === 'zh-Hans' ? simplifiedChinese(label) : label
+    }
+    const name =
+      p['name:en'] || p.name_en || p.name || names['zh-Hant'] || names['zh-Hans']
     if (typeof name !== 'string') continue
     const lines =
       feature.geometry.type === 'LineString'
@@ -37,7 +65,7 @@ export function mapStreets(
           : []
     for (const line of lines) {
       const points: MapPoint[] = line.map(p => [p[0], p[1]])
-      result.set(JSON.stringify([name, points]), { name, points })
+      result.set(JSON.stringify([name, points]), { name, names, points })
     }
   }
   return [...result.values()]

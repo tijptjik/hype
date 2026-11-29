@@ -3,8 +3,9 @@ try {
   const saved = JSON.parse(localStorage.getItem('hype-recorder-preferences') || '{}')
   document.documentElement.dataset.theme =
     saved.theme === 'breadline-light' ? 'breadline-light' : 'hype-dark'
+  document.documentElement.lang =
+    saved.language === 'zh-Hant' || saved.language === 'zh-Hans' ? saved.language : 'en'
 } catch {
+  document.documentElement.lang = 'en'
   document.documentElement.dataset.theme = 'hype-dark'
 }
-// Only English is currently available; unsupported stored languages fall back to English.
-document.documentElement.lang = 'en'

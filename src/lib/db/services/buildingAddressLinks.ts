@@ -35,13 +35,18 @@ export function sharedBuildingSourceId(
 
 /** Read reviewed addresses for presentation without inventing an overall range.
  * @param locationId Current Location identity. @param scope Authorized organisation.
+ * @param localized Include the retained address components for each locale.
  * @returns JSON array of published address labels in presentation order.
  */
 export function linkedAddressLabels(
   locationId: SQLWrapper,
   scope: string | null,
+  localized = false,
 ): SQL<string> {
-  return sql<string>`(SELECT json_group_array(label) FROM (SELECT coalesce(json_extract(ar.components,'$.i18n.en.formattedAddress'),
+  const projection = localized
+    ? sql`json_object('label',label,'i18n',json(i18n))`
+    : sql`label`
+  return sql<string>`(SELECT json_group_array(${projection}) FROM (SELECT json_extract(ar.components,'$.i18n') i18n,coalesce(json_extract(ar.components,'$.i18n.en.formattedAddress'),
     (SELECT json_extract(value,'$.formattedAddress') FROM json_each(ar.components,'$.i18n') LIMIT 1)) label
     ${currentAddressLinks(scope)} AND ${canonicalLocationSQL(sql`r.locationId`)}=${locationId}
     ORDER BY r.priority IS NULL,r.priority,label,r.relationshipId))`

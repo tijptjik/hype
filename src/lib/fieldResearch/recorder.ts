@@ -61,8 +61,11 @@ export type RecorderMap = RecorderOption & {
   calibration?: import('../indoor/planCalibration').PlanCalibration | null
 }
 export type RecorderPlace = RecorderOption & {
+  /** Retained names by language tag. Older Recorder responses contain only name. */
+  names?: Record<string, string>
   kind: 'premises' | 'building' | 'building_part'
   address: string
+  localizedAddresses?: Record<string, { address: string; streetName?: string }>
   streetName?: string
   addressSortKey: string
   exteriorUrl: string | null

@@ -115,10 +115,11 @@ function buildingHeading(owner?: RecorderPlace): string {
   if (
     name &&
     name !== owner.id &&
+    name !== t('unnamed_building') &&
     name.toLowerCase() !== unnamedRecorderBuilding.toLowerCase()
   )
     return name
-  return owner.address?.trim() || unnamedRecorderBuilding
+  return owner.address?.trim() || t('unnamed_building')
 }
 
 /** Reconcile common indoor and facade names for the same physical storey. */
