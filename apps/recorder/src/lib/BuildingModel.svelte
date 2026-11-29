@@ -4,6 +4,10 @@ import { untrack } from 'svelte'
 // COMPONENTS
 import MapCompass from './MapCompass.svelte'
 import ViewReset from './ViewReset.svelte'
+import StreetContext from './StreetContext.svelte'
+import { preferences } from './preferences.svelte'
+import type { MapStreet } from './planGeography'
+import type { MapPoint } from '../../../../src/lib/fieldResearch/recorder'
 // I18N
 import { t } from './i18n'
 // COMPONENTS
@@ -28,6 +32,7 @@ import type { ModelViewerElement } from '@google/model-viewer'
 
 let {
   url,
+  point = null,
   pin,
   readonly = false,
   onpick,
@@ -37,6 +42,7 @@ let {
   ondimensions,
 }: {
   url: string
+  point?: MapPoint | null
   ondimensions?: (dimensions: { x: number; y: number; z: number } | null) => void
   oncamera?: (camera: { bearing: number; tilt: number; verticalSpan?: number }) => void
   active?: boolean
@@ -47,6 +53,30 @@ let {
 } = $props()
 let host: HTMLDivElement
 let viewer = $state.raw<ModelViewerElement>()
+let streets = $state<MapStreet[]>([])
+$effect(() => {
+  const el = viewer,
+    anchor = point,
+    roads = streets,
+    language = preferences.language
+  const isFlat = flat
+  if (!el || !anchor || !roads.length || isFlat) return
+  let disposed = false
+  let cleanup: (() => void) | undefined
+  void import('./buildingStreets')
+    .then(module => module.bindBuildingStreets(el, anchor, roads, language))
+    .then(release => {
+      if (disposed) release()
+      else cleanup = release
+    })
+    .catch(() => {
+      /* Street context must not interrupt the building viewer. */
+    })
+  return () => {
+    disposed = true
+    cleanup?.()
+  }
+})
 let views = $state.raw<FacadeView[]>([])
 let lines = $state.raw<FloorLine[]>([])
 let revision = 0
@@ -705,6 +735,16 @@ function endGesture(e: PointerEvent): void {
   else if (!moved) tap(e)
 }
 </script>
+{#if point}
+  {#key point.join(',')}
+    <StreetContext
+      {point}
+      onstreets={rows => {
+        streets = rows
+      }}
+    />
+  {/key}
+{/if}
 <fieldset
   class="bg-surface relative min-h-56 min-w-0 flex-1 overflow-hidden rounded-xl"
   aria-label={t('building_model')}

@@ -382,6 +382,7 @@ function changeRealm(next: SpatialRealm): void {
         {:else if parent?.exteriorUrl}
           <BuildingModel
             url={parent.exteriorUrl}
+            point={parent.point}
             active={visibleRealm === 'exterior'}
             {floorCamera}
             ondimensions={dimensions => {
