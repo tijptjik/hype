@@ -397,6 +397,7 @@ it('extracts Lung Kong Road and repairs the Chinese number range on review and a
   content.i18n['zh-hant'].buildingName = '佳景樓'
   content.i18n['zh-hans'].buildingName = '佳景楼'
   const draft = localAddressDraft(content)
+  draft.source.displayOverrides = { 'zh-hant': source['zh-hant'] }
   const review = proposeLocalAddressParse(localAddressParseInput(draft, 'building'), [
     lungKongRoad,
   ])

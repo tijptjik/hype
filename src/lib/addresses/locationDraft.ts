@@ -79,10 +79,10 @@ export function localAddressDraft(content: LocalLocationAddress): FeatureAddress
   return draft
 }
 
-/** Apply reviewed components while keeping explicit display labels and division selections.
+/** Apply reviewed components and release copied labels whose collapsed range was repaired.
  * @param previous Editor snapshot that supplied the parse input.
  * @param content Reviewed authored address, including existing component edits.
- * @returns An editable draft with the same custom display labels.
+ * @returns An editable draft with custom display labels and division selections retained.
  */
 export function applyLocalAddressParse(
   previous: FeatureAddress,
@@ -90,8 +90,27 @@ export function applyLocalAddressParse(
 ): FeatureAddress {
   const next = localAddressDraft(content)
   next.divisionOverrides = previous.divisionOverrides
-  for (const [tag, label] of Object.entries(localAddressDisplayOverrides(previous)))
-    next.overrides[tag] = { formattedAddress: label }
+  for (const [tag, label] of Object.entries(localAddressDisplayOverrides(previous))) {
+    const fields = content.i18n[tag]
+    const original = previous.source.authored?.i18n[tag]?.formattedAddress
+    // A copied source label can contain the collapsed number that this review just resolved.
+    const digits =
+      fields?.buildingNumberFrom && fields.buildingNumberTo
+        ? fields.buildingNumberFrom + fields.buildingNumberTo
+        : ''
+    if (
+      tag.startsWith('zh-') &&
+      label === original &&
+      digits &&
+      fields?.streetName &&
+      (label
+        .split(/(?<=\D)(?=\d)/u)
+        .some(segment => segment.startsWith(digits + fields.streetName)) ||
+        label.includes(fields.streetName + digits + (tag === 'zh-hans' ? '号' : '號')))
+    ) {
+      next.source.authored!.i18n[tag].formattedAddress = ''
+    } else next.overrides[tag] = { formattedAddress: label }
+  }
   return next
 }
 
