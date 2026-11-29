@@ -157,7 +157,7 @@ describe('atomic organisation capability restrictions', () => {
   it('retains the configured field on the project only and revokes assessment when the organisation removes it', async () => {
     const { sqlite, db } = fixture()
     try {
-      sqlite.exec(`UPDATE project SET capabilities='{"assessFieldSessions":true,"assessmentPropertyId":"shortlist"}' WHERE id='p';
+      sqlite.exec(`UPDATE project SET capabilities='{"assessFieldSessions":true,"assessmentPropertyId":"shortlist","assessmentAnnotationPropertyId":"note"}' WHERE id='p';
         UPDATE projectRole SET capabilities='{"assessFieldSessions":true,"assessmentPropertyId":"other"}' WHERE projectId='p';`)
       await cascadeOrganisationCapabilitiesToProjects(db, {
         organisationId: 'o',
@@ -166,10 +166,12 @@ describe('atomic organisation capability restrictions', () => {
       expect(capabilities(sqlite, 'project', 'p')).toMatchObject({
         assessFieldSessions: true,
         assessmentPropertyId: 'shortlist',
+        assessmentAnnotationPropertyId: 'note',
       })
       const grant = capabilities(sqlite, 'projectRole', 'p')
       expect(grant.assessFieldSessions).toBe(true)
       expect(grant).not.toHaveProperty('assessmentPropertyId')
+      expect(grant).not.toHaveProperty('assessmentAnnotationPropertyId')
       await cascadeOrganisationCapabilitiesToProjects(db, {
         organisationId: 'o',
         organisationCapabilities: {},

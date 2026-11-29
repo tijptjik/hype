@@ -94,8 +94,15 @@ export function normalizeProjectCapabilities(value: unknown): ProjectCapabilitie
     value && typeof value === 'object' && 'assessmentPropertyId' in value
       ? value.assessmentPropertyId
       : undefined
+  const annotationId =
+    value && typeof value === 'object' && 'assessmentAnnotationPropertyId' in value
+      ? value.assessmentAnnotationPropertyId
+      : undefined
   return {
     ...flags,
+    ...(flags.assessFieldSessions && typeof annotationId === 'string' && annotationId
+      ? { assessmentAnnotationPropertyId: annotationId }
+      : {}),
     ...(flags.assessFieldSessions && typeof propertyId === 'string' && propertyId
       ? { assessmentPropertyId: propertyId }
       : {}),
@@ -135,6 +142,25 @@ export function isAssessmentProperty(field: {
     field.scope === 'project' &&
     field.dataType === 'boolean' &&
     field.component === 'ToggleField' &&
+    field.isTranslatable === false &&
+    !field.values?.length
+  )
+}
+
+/** Identify a plain project text field suitable for an assessment annotation.
+ * @param field Project catalogue definition. @returns Whether the field stores untranslatable free text.
+ */
+export function isAssessmentAnnotationProperty(field: {
+  scope?: string | null
+  type?: string | null
+  dataType?: string | null
+  isTranslatable?: boolean | null
+  values?: readonly unknown[] | null
+}): boolean {
+  return (
+    field.scope === 'project' &&
+    field.type !== 'classifier' &&
+    field.dataType === 'text' &&
     field.isTranslatable === false &&
     !field.values?.length
   )

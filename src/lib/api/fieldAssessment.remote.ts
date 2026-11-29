@@ -5,6 +5,7 @@ import { guardedCommand, guardedQuery } from './server/guarded.js'
 // SERVICES
 import {
   assessRecord,
+  annotateRecord,
   listAssessmentProjects,
   listAssessmentRecords,
   listAssessmentSessions,
@@ -44,4 +45,17 @@ export const setAssessmentDecision = guardedCommand(
     decision: z.boolean().nullable(),
   }),
   (input, ctx) => assessRecord(ctx, input),
+)
+
+/** @param input Displayed revision and nullable annotation. @returns Accepted revision identity. */
+export const setAssessmentAnnotation = guardedCommand(
+  z.strictObject({
+    sessionId: id,
+    id,
+    bindingVersion: id,
+    revisionId: id,
+    version: z.number().int().nonnegative(),
+    annotation: z.string().max(10000).nullable(),
+  }),
+  (input, ctx) => annotateRecord(ctx, input),
 )

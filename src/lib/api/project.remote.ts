@@ -65,6 +65,7 @@ import {
 } from '#lib/api/services/project.js'
 import {
   isAssessmentProperty,
+  isAssessmentAnnotationProperty,
   normalizeProjectCapabilities,
   normalizeProjectRoleCapabilities,
 } from '#lib/capabilities.js'
@@ -755,11 +756,12 @@ export const projectForm = guardedForm('unchecked', async (input, ctx) => {
       submittedInheritedProperties,
     } = await resolveSubmittedProjectRelations(createData.organisationId as Id)
 
-    if (submittedProjectCapabilities.assessmentPropertyId)
+    if (
+      submittedProjectCapabilities.assessmentPropertyId ||
+      submittedProjectCapabilities.assessmentAnnotationPropertyId
+    )
       invalid(
-        issue(
-          'Save the project and its boolean field before binding an assessment property.',
-        ),
+        issue('Save the project and its fields before binding assessment properties.'),
       )
     await validateUniqueNonReservedCode({
       code: createData.code.trim(),
@@ -964,6 +966,19 @@ export const projectForm = guardedForm('unchecked', async (input, ctx) => {
     )
   ) {
     invalid(issue('Choose a boolean field owned by this project.'))
+  }
+
+  if (
+    data.capabilities?.assessmentAnnotationPropertyId &&
+    data.capabilities.assessmentAnnotationPropertyId !==
+      current.capabilities?.assessmentAnnotationPropertyId &&
+    !currentEntity.properties.some(
+      field =>
+        field.id === data.capabilities?.assessmentAnnotationPropertyId &&
+        isAssessmentAnnotationProperty(field),
+    )
+  ) {
+    invalid(issue('Choose a plain text field owned by this project for annotations.'))
   }
 
   const licenseTouched = data.license !== undefined && meta?.licenseTouched === true

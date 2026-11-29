@@ -49,6 +49,7 @@ export const ProjectCapabilitiesSchema: z.ZodType<ProjectCapabilities> = z.objec
   manageDropOffs: FormBoolean.default(false),
   assessFieldSessions: FormBoolean.default(false),
   assessmentPropertyId: z.string().min(1).max(100).optional(),
+  assessmentAnnotationPropertyId: z.string().min(1).max(100).optional(),
   viewAnalytics: FormBoolean.default(false),
 })
 

@@ -38,12 +38,17 @@ export function buildOrganisationCapabilityCascade(
     sql`, `,
   )})`
   // Preserve the project-owned field binding only while assessment stays available.
-  const projectCapabilities = allowed.has('assessFieldSessions')
-    ? sql`CASE WHEN json_type(${project.capabilities}, '$.assessFieldSessions')='true'
-        AND json_type(${project.capabilities}, '$.assessmentPropertyId')='text'
-        THEN json_set(${flags}, '$.assessmentPropertyId', json_extract(${project.capabilities}, '$.assessmentPropertyId'))
-        ELSE ${flags} END`
-    : flags
+  let projectCapabilities = flags
+  if (allowed.has('assessFieldSessions')) {
+    for (const key of ['assessmentPropertyId', 'assessmentAnnotationPropertyId']) {
+      const previous = projectCapabilities
+      const path = `$.${key}`
+      projectCapabilities = sql`CASE WHEN json_type(${project.capabilities}, '$.assessFieldSessions')='true'
+        AND json_type(${project.capabilities}, ${path})='text'
+        THEN json_set(${previous}, ${path}, json_extract(${project.capabilities}, ${path}))
+        ELSE ${previous} END`
+    }
+  }
   const projects = db
     .update(project)
     .set({ capabilities: projectCapabilities })

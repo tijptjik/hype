@@ -212,10 +212,11 @@ export type ProjectCapabilities = Record<
   viewAnalytics?: boolean
   assessFieldSessions?: boolean
   assessmentPropertyId?: string
+  assessmentAnnotationPropertyId?: string
 }
 
 export type ProjectRoleCapabilities = Partial<
-  Omit<ProjectCapabilities, 'assessmentPropertyId'>
+  Omit<ProjectCapabilities, 'assessmentPropertyId' | 'assessmentAnnotationPropertyId'>
 >
 
 export type ProjectDBRaw = ProjectAdminDBRaw

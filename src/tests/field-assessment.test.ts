@@ -5,6 +5,7 @@ import {
   listAssessmentSessions,
   listAssessmentRecords,
   assessRecord,
+  annotateRecord,
 } from '#lib/db/services/fieldAssessment.js'
 import { requireResearchSessionAccess } from '#lib/fieldResearch/access.js'
 import { lifecycleFixture } from './fixtures/featureLifecycle'
@@ -14,7 +15,7 @@ it('restricts assessment to the configured project field and records all three d
   const { sqlite, db } = f
   try {
     sqlite.exec(`ALTER TABLE organisation ADD COLUMN capabilities TEXT DEFAULT '{"assessFieldSessions":{}}';
-      ALTER TABLE project ADD COLUMN capabilities TEXT DEFAULT '{"assessFieldSessions":true,"assessmentPropertyId":"shortlist"}';
+      ALTER TABLE project ADD COLUMN capabilities TEXT DEFAULT '{"assessFieldSessions":true,"assessmentPropertyId":"shortlist","assessmentAnnotationPropertyId":"annotation"}';
       ALTER TABLE project ADD COLUMN imageId TEXT;
       CREATE TABLE resourceLogoImageHead(imageId TEXT PRIMARY KEY,imageRevisionId TEXT);
       ALTER TABLE project ADD COLUMN modifiedAt TEXT DEFAULT 'setup';
@@ -24,12 +25,14 @@ it('restricts assessment to the configured project field and records all three d
       CREATE TABLE layerProperty(layerId TEXT,propertyId TEXT);
       CREATE TABLE fieldResearchSession(id TEXT,name TEXT,projectId TEXT,organisationId TEXT,isArchived INTEGER);
       CREATE TABLE fieldResearchRecord(id TEXT,sessionId TEXT,featureId TEXT,archivedAt TEXT,pin TEXT);
-      INSERT INTO layerProperty VALUES('layer','shortlist');
+      INSERT INTO layerProperty VALUES('layer','shortlist'),('layer','annotation');
       INSERT INTO fieldResearchSession VALUES('session','Test session','project','org',0),
         ('other','Outside session','other-project','org',0);
       INSERT INTO fieldResearchRecord VALUES('record','session','f',NULL,NULL);
       INSERT INTO property(id,scope,key,projectId,type,dataType,component,audience,isTranslatable,isUserContributable,isDefaultEnabled,createdAt,modifiedAt,dateResolution,timeMaxHour,cardinality,presentation)
       VALUES('shortlist','project','shortlisted','project','classifier','boolean','ToggleField','internal',0,0,1,'now','now','day',24,'one','text');
+      INSERT INTO property(id,scope,key,projectId,type,dataType,component,audience,isTranslatable,isUserContributable,isDefaultEnabled,createdAt,modifiedAt,dateResolution,timeMaxHour,cardinality,presentation)
+      VALUES('annotation','project','annotation','project','attribute','text','InputField','internal',0,0,1,'now','now','day',24,'one','text');
       INSERT INTO projectRole VALUES('project','assessor','member','{}');
       INSERT INTO project(id,organisationId,isArchived) VALUES('other-project','org',0);`)
     const { content: baseline } = await f.initialize(false)
@@ -105,6 +108,27 @@ it('restricts assessment to the configured project field and records all three d
       delete content.properties.shortlist
       expect(content).toEqual(baseline)
     }
+    const current = (await page()).records[0]
+    expect(current.canAnnotate).toBe(true)
+    const annotationInput = {
+      ...input,
+      revisionId: current.revisionId,
+      version: current.version,
+      annotation: 'Needs a closer look',
+    }
+    await annotateRecord(ctx, annotationInput)
+    expect((await page()).records[0].annotation).toBe('Needs a closer look')
+    await expect(annotateRecord(ctx, annotationInput)).rejects.toMatchObject({
+      status: 409,
+    })
+    const annotated = (await page()).records[0]
+    await annotateRecord(ctx, {
+      ...annotationInput,
+      revisionId: annotated.revisionId,
+      version: annotated.version,
+      annotation: null,
+    })
+    expect((await page()).records[0].annotation).toBeNull()
     await expect(assessRecord(ctx, input)).rejects.toMatchObject({ status: 409 })
     expect(
       sqlite.prepare("SELECT isPublished FROM feature WHERE id='f'").get(),

@@ -39,6 +39,11 @@ const configuredField = sql`property field ON field.id=json_extract(p.capabiliti
       AND field.component='ToggleField' AND field.isTranslatable=0
       AND NOT EXISTS(SELECT 1 FROM propertyValue opt WHERE opt.propertyId=field.id)`
 
+const configuredAnnotation = sql`property annotation ON annotation.id=json_extract(p.capabilities,'$.assessmentAnnotationPropertyId')
+      AND annotation.scope='project' AND annotation.projectId=p.id AND annotation.dataType='text'
+      AND annotation.type!='classifier' AND annotation.isTranslatable=0
+      AND NOT EXISTS(SELECT 1 FROM propertyValue opt WHERE opt.propertyId=annotation.id)`
+
 /** Restrict decisions to live captures whose Feature still belongs to the session's project and supports the field.
  * @param ctx Authenticated request. @returns Record and current Feature joins for reads and writes.
  */
@@ -134,6 +139,8 @@ export async function listAssessmentRecords(
     photo: string | null
     eligible: number
     stored: string | null
+    annotation: string | null
+    canAnnotate: number
     version: number
     revisionId: string
   }>(sql`SELECT r.id,r.rowid cursor,f.revisionVersion version,f.currentRevisionId revisionId,
@@ -143,13 +150,16 @@ export async function listAssessmentRecords(
       (SELECT displayAddress FROM featureI18n WHERE featureId=f.id AND trim(displayAddress)!='' ORDER BY locale='en' DESC,locale LIMIT 1)) address,
     (SELECT g.imageRevisionId FROM featureRevisionImage g JOIN image i ON i.id=g.imageId AND i.isArchived=0
       WHERE g.featureRevisionId=f.currentRevisionId ORDER BY (g.intent='canonical') DESC,g.position LIMIT 1) photo,
-    field.id IS NOT NULL eligible,fp.value stored ${recordScope(ctx)}
+    field.id IS NOT NULL eligible,fp.value stored, annotation.id IS NOT NULL canAnnotate, ap.value annotation ${recordScope(ctx)}
+    LEFT JOIN ${configuredAnnotation} AND EXISTS(SELECT 1 FROM layerProperty lp WHERE lp.layerId=l.id AND lp.propertyId=annotation.id)
+    LEFT JOIN featureProperty ap ON ap.featureId=f.id AND ap.propertyId=annotation.id
     LEFT JOIN featureProperty fp ON fp.featureId=f.id AND fp.propertyId=field.id
     WHERE s.id=${sessionId} AND p.modifiedAt=${session.bindingVersion} ${before ? sql`AND r.rowid<${before}` : sql``}
     ORDER BY r.rowid DESC LIMIT 51`)
   const records = rows.slice(0, 50).map(({ stored, eligible, ...record }) => ({
     ...record,
     canAssess: Boolean(eligible),
+    canAnnotate: Boolean(record.canAnnotate),
     decision: stored === 'true' ? true : stored === 'false' ? false : null,
   }))
   return {
@@ -217,5 +227,71 @@ export async function assessRecord(
     },
   })
   if (!revision) error(409, 'Record changed. Refresh the session before assessing it.')
+  return revision
+}
+
+/** Save a plain-text annotation as a revision of the captured Feature.
+ * @param ctx Authenticated request.
+ * @param input Inspected record, project binding, revision and annotation (null clears it).
+ * @returns Accepted revision identity.
+ * @remarks The configured field and access are rechecked atomically with the revision.
+ */
+export async function annotateRecord(
+  ctx: Context,
+  input: {
+    sessionId: string
+    id: string
+    bindingVersion: string
+    revisionId: string
+    version: number
+    annotation: string | null
+  },
+): Promise<string> {
+  const scope = sql`${recordScope(ctx)} JOIN ${configuredAnnotation}
+    AND EXISTS(SELECT 1 FROM layerProperty lp WHERE lp.layerId=l.id AND lp.propertyId=annotation.id)
+    WHERE s.id=${input.sessionId} AND r.id=${input.id} AND p.modifiedAt=${input.bindingVersion}`
+  const target = await ctx.db.get<{
+    featureId: string
+    fieldId: string
+    fieldModified: string
+  }>(
+    sql`SELECT f.id featureId,annotation.id fieldId,annotation.modifiedAt fieldModified ${scope}`,
+  )
+  if (!target) error(404, 'Annotation unavailable. Refresh the session.')
+  const [definition, translations] = await Promise.all([
+    ctx.db.select().from(property).where(eq(property.id, target.fieldId)).get(),
+    ctx.db
+      .select()
+      .from(propertyI18n)
+      .where(eq(propertyI18n.propertyId, target.fieldId)),
+  ])
+  if (!definition) error(409, 'Annotation property changed.')
+  const field = toPropertyResponseFromRaw({
+    ...definition,
+    i18n: translations,
+    values: [],
+  })
+  // Recheck access, the configured property and its definition in the revision batch.
+  const guard = sql`EXISTS(SELECT 1 ${scope} AND f.id=${target.featureId} AND annotation.id=${target.fieldId} AND annotation.modifiedAt=${target.fieldModified})`
+  const revision = await saveFeatureEdit(ctx.db, {
+    featureId: target.featureId,
+    actorId: ctx.user.id,
+    expectedRevisionId: input.revisionId,
+    expectedVersion: input.version,
+    reason: 'Field session annotation',
+    guard,
+    validate: () => [],
+    derive: content => {
+      const encoded = recorderFieldContent(
+        field,
+        input.annotation,
+        content.properties[field.id],
+      )
+      if (encoded) content.properties[field.id] = encoded
+      else delete content.properties[field.id]
+      return content
+    },
+  })
+  if (!revision) error(409, 'Record changed. Refresh the session before annotating it.')
   return revision
 }
