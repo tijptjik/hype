@@ -158,13 +158,17 @@ option is unavailable while it hosts the network.
 
 ## Authentication and remote functions
 
-Build Fi’s Android client with `bun run android:fi` from `apps/recorder`. Connect the
-phone to the tailnet. This build uses `https://fi.tailb49776.ts.net:9443` for both
-native requests and browser approval. On Fi, run `bun run dev:offline` from the
-repository root with the Recorder migration applied locally. Tailscale Serve proxies
-tailnet HTTPS port 9443 to `http://localhost:5175`.
+Build **Hypercorder Dev** with `bun run android:fi` from `apps/recorder`. Its Android
+package remains `hk.hype.recorder`. Connect the phone to the tailnet. This build uses
+`https://fi.tailb49776.ts.net:9443` for both native requests and browser approval. On
+Fi, run `bun run dev:offline` from the repository root with the Recorder migration
+applied locally. Tailscale Serve proxies tailnet HTTPS port 9443 to
+`http://localhost:5175`.
 
-The production app targets `https://hype.hk`. Release the web changes and apply
+Build **Hypercorder** from `apps/recorder` with
+`bun run tauri android build --apk --target aarch64`. Its Android package is
+`hk.hype.hypercorder` and it targets `https://hype.hk`. It can be installed alongside
+Hypercorder Dev once signed with the release key. Release the web changes and apply
 `migrations/0260_recorder_device_code.sql` to the same HYPE database before pairing a
 device using the legacy pairing flow. For current Android builds, **Sign in with HYPE**
 opens the existing HYPE account in a Custom Tab. Tap **Continue as** to return to
