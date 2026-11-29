@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { planCalibrationSchema } from '#lib/indoor/planCalibrationSchema.js'
 import {
+  combinePlanFootprints,
   planRegistration,
   planToStreet,
   streetToPlan,
@@ -58,6 +59,74 @@ describe('reviewed plan calibration', () => {
         rotation: 90,
         registration: null,
         heightMetres: -1,
+      }).success,
+    ).toBe(false)
+  })
+})
+
+describe('combined calibration footprints', () => {
+  const square = (x: number) => ({
+    type: 'Polygon' as const,
+    coordinates: [
+      [
+        [x, 0],
+        [x + 2, 0],
+        [x + 2, 2],
+        [x, 2],
+        [x, 0],
+      ],
+    ],
+  })
+  it('unions touching and overlapping references without filling gaps between buildings', () => {
+    expect(combinePlanFootprints([])).toBeNull()
+    expect(combinePlanFootprints([square(0), square(2)])?.coordinates).toHaveLength(1)
+    expect(combinePlanFootprints([square(0), square(1)])?.coordinates).toHaveLength(1)
+    expect(combinePlanFootprints([square(0), square(4)])?.coordinates).toHaveLength(2)
+  })
+  it('retains courtyard holes and all source identities through schema serialization', () => {
+    const courtyard = {
+      type: 'Polygon' as const,
+      coordinates: [
+        [
+          [0, 0],
+          [10, 0],
+          [10, 10],
+          [0, 10],
+          [0, 0],
+        ],
+        [
+          [2, 2],
+          [2, 4],
+          [4, 4],
+          [4, 2],
+          [2, 2],
+        ],
+      ],
+    }
+    const footprint = combinePlanFootprints([courtyard, square(12)])!
+    expect(footprint.coordinates[0]).toHaveLength(2)
+    const input = {
+      rotation: 90,
+      heightMetres: null,
+      registration: {
+        origin: [114, 22],
+        sourceCentre: [0, 0],
+        offset: [0, 0],
+        rotation: 90,
+        metresPerPixel: 0.1,
+        footprintId: 'a',
+        footprintIds: ['a', 'b'],
+        footprint,
+      },
+    }
+    expect(
+      planCalibrationSchema.parse(JSON.parse(JSON.stringify(input))).registration
+        ?.footprintIds,
+    ).toEqual(['a', 'b'])
+    expect(
+      planCalibrationSchema.safeParse({
+        ...input,
+        registration: { ...input.registration, footprintIds: ['a', 'a'] },
       }).success,
     ).toBe(false)
   })

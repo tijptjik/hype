@@ -14,6 +14,12 @@ export const planCalibrationSchema = z.object({
       offset: point,
       rotation: z.number().finite().min(0).max(360),
       footprintId: z.string().min(1).max(200),
+      footprintIds: z
+        .array(z.string().min(1).max(200))
+        .min(1)
+        .max(100)
+        .refine(ids => new Set(ids).size === ids.length, 'Choose each footprint once')
+        .optional(),
       footprint: z.discriminatedUnion('type', [
         z.object({ type: z.literal('Polygon'), coordinates: polygon }),
         z.object({

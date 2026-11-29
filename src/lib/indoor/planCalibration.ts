@@ -1,3 +1,7 @@
+// GEOMETRY
+import polygonClipping, {
+  type MultiPolygon as ClippingMultiPolygon,
+} from 'polygon-clipping'
 // DATA
 import registrations from './planRegistrations.json'
 // TYPES
@@ -10,6 +14,8 @@ export type PlanRegistration = {
   metresPerPixel: number
   offset: number[]
   footprint?: Polygon | MultiPolygon
+  // Older single-footprint calibrations omit this list.
+  footprintIds?: string[]
   footprintId: string
 }
 export type PlanCalibration = {
@@ -65,4 +71,23 @@ export function planToStreet(
     r.origin[0] + east / (111320 * Math.cos((r.origin[1] * Math.PI) / 180)),
     r.origin[1] + north / 111320,
   ]
+}
+
+/** Combine all selected reference footprints, retaining disconnected parts and courtyard holes.
+ * @param geometries Selected government polygons. @returns Their union, or null for an empty selection.
+ */
+export function combinePlanFootprints(
+  geometries: (Polygon | MultiPolygon)[],
+): MultiPolygon | null {
+  if (!geometries.length) return null
+  const polygons = geometries.map(
+    geometry =>
+      (geometry.type === 'Polygon'
+        ? [geometry.coordinates]
+        : geometry.coordinates) as ClippingMultiPolygon,
+  )
+  return {
+    type: 'MultiPolygon',
+    coordinates: polygonClipping.union(polygons[0], ...polygons.slice(1)),
+  }
 }

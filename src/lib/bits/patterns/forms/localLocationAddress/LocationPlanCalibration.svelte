@@ -12,6 +12,7 @@ import {
 // DOMAIN
 import { bounds, type IndoorData } from '#lib/indoor/model.js'
 import {
+  combinePlanFootprints,
   planRegistration,
   planToStreet,
   type PlanRegistration,
@@ -41,7 +42,7 @@ let east = $state(0)
 let north = $state(0)
 let origin = $state<[number, number]>([114.19, 22.33])
 let sourceCentre = $state<[number, number]>([0, 0])
-let selected = $state('')
+let selected = $state<string[]>([])
 let retainedFootprint = $state<Polygon | MultiPolygon | null>(null)
 let verified = $state(false)
 let headingReviewed = $state(false)
@@ -58,17 +59,24 @@ let modelWidth = $state(0)
 let camera = $state({ theta: 0, phi: Math.PI / 3, span: 50 })
 const floors = $derived(data?.level_polygon.features ?? [])
 const floor = $derived(floors[floorIndex])
-const footprint = $derived(
-  nearby?.footprints.features.find(f => f.properties.csuid === selected)?.geometry ??
-    retainedFootprint,
-)
+const footprint = $derived.by(() => {
+  if (retainedFootprint) return retainedFootprint
+  const features = selected.map(id =>
+    nearby?.footprints.features.find(f => f.properties.csuid === id),
+  )
+  if (features.some(feature => !feature)) return null
+  return combinePlanFootprints(
+    features.flatMap(feature => (feature ? [feature.geometry] : [])),
+  )
+})
 const registration = $derived<PlanRegistration>({
   origin,
   sourceCentre,
   rotation,
   metresPerPixel: scale,
   offset: [east, north],
-  footprintId: selected,
+  footprintId: selected[0] ?? '',
+  footprintIds: selected,
   ...(footprint ? { footprint } : {}),
 })
 const floorRings = $derived(
@@ -109,9 +117,11 @@ const viewBox = $derived.by(() => {
 function path(rings: number[][][]): string {
   return rings.map(ring => `M${ring.map(p => p.join(',')).join('L')}Z`).join(' ')
 }
-/** Select a reference without treating a visual proposal as verified. @param id Government footprint identity. @returns Nothing. */
+/** Toggle a reference without treating a visual proposal as verified. @param id Government footprint identity. @returns Nothing. */
 function select(id: string): void {
-  selected = id
+  selected = selected.includes(id)
+    ? selected.filter(value => value !== id)
+    : [...selected, id]
   retainedFootprint = null
   verified = false
 }
@@ -153,7 +163,10 @@ async function load(): Promise<void> {
     const saved = await calibrationQuery
     revision = saved?.revision ?? 0
     const legacy = planRegistration(hash)
-    const initial = saved?.calibration.registration ?? legacy
+    const initial = saved ? saved.calibration.registration : legacy
+    selected = []
+    retainedFootprint = null
+    nearby = null
     rotation =
       saved?.calibration.rotation ??
       legacy?.rotation ??
@@ -167,7 +180,7 @@ async function load(): Promise<void> {
       sourceCentre = [initial.sourceCentre[0], initial.sourceCentre[1]]
       scale = initial.metresPerPixel
       ;[east, north] = initial.offset
-      selected = initial.footprintId
+      selected = initial.footprintIds ?? [initial.footprintId]
       retainedFootprint = initial.footprint ?? null
     } else if (plan.level_polygon.features[0]) {
       const b = bounds(plan.level_polygon.features[0])
@@ -371,25 +384,51 @@ const stack = $derived.by(() => {
             <ExteriorFootprintPicker
               coordinates={nearby.coordinates}
               footprints={nearby.footprints}
-              selectedFootprint={selected}
+              selectedFootprint=""
+              selectedFootprints={selected}
               onselect={select}
             />
           </div>
           <label class="grid gap-1 text-sm"
-            >Building footprint<select
+            >Add building footprint<select
               class="rounded border p-2"
-              value={selected}
-              onchange={event => select(event.currentTarget.value)}
+              value=""
+              onchange={event => {
+                if (event.currentTarget.value) select(event.currentTarget.value)
+                event.currentTarget.value = ''
+              }}
             >
               <option value="">Choose a reference footprint</option>
-              {#each nearby.footprints.features as f}
+              {#each nearby.footprints.features.filter(
+                f => !selected.includes(f.properties.csuid),
+              ) as f}
                 <option value={f.properties.csuid}>
                   {f.properties.name || f.properties.nameZh || f.properties.csuid}
                 </option>
               {/each}
             </select></label
           >
+          <p class="text-muted-foreground text-xs">
+            Click footprints on the map to add or remove them.
+          </p>
         {/if}
+        <fieldset
+          class="flex flex-wrap gap-2"
+          aria-label="Selected building footprints"
+        >
+          {#each selected as id}
+            <button
+              type="button"
+              class="rounded border px-2 py-1 text-sm"
+              onclick={() => select(id)}
+              aria-label={`Remove footprint ${id}`}
+            >
+              {nearby?.footprints.features.find(f => f.properties.csuid === id)
+                ?.properties.name || id}
+              ×
+            </button>
+          {/each}
+        </fieldset>
         <svg
           role="img"
           aria-label="North-up floor plan and footprint overlay"
@@ -544,8 +583,8 @@ const stack = $derived.by(() => {
           ><input
             type="checkbox"
             bind:checked={verified}
-            disabled={!footprint || !selected}
-          >Position and scale verified against this footprint</label
+            disabled={!footprint || !selected.length}
+          >Position and scale verified against the selected footprints</label
         >
         <button
           type="button"

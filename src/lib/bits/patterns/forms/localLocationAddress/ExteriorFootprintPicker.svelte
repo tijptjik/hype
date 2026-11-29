@@ -28,6 +28,7 @@ let {
   coordinates,
   footprints,
   selectedFootprint,
+  selectedFootprints,
   highlightedFootprint = '',
   onhover,
   includedFootprints = [],
@@ -40,12 +41,16 @@ let {
   includedFootprints?: string[]
   showAddress?: boolean
   selectedFootprint: string
+  selectedFootprints?: string[]
   highlightedFootprint?: string
   onhover?: (id: string) => void
   class?: string
   onselect: (id: string) => void
 } = $props()
 let map = $state.raw<MapLibreMap>()
+const selectedIds = $derived(
+  selectedFootprints ?? (selectedFootprint ? [selectedFootprint] : []),
+)
 const theme = getThemeModel()
 const style = $derived(
   applyRuntimeBasemapSource(
@@ -121,14 +126,14 @@ $effect(() => {
         id: 'exterior-footprints-selected-fill',
         type: 'fill',
         source: 'exterior-footprints',
-        filter: ['==', ['get', 'csuid'], selectedFootprint],
+        filter: ['in', ['get', 'csuid'], ['literal', selectedIds]],
         paint: { 'fill-color': '#e14b26', 'fill-opacity': 0.4 },
       })
       instance.addLayer({
         id: 'exterior-footprints-selected',
         type: 'line',
         source: 'exterior-footprints',
-        filter: ['==', ['get', 'csuid'], selectedFootprint],
+        filter: ['in', ['get', 'csuid'], ['literal', selectedIds]],
         paint: { 'line-color': '#e14b26', 'line-width': 4 },
       })
       if (onhover)
@@ -180,14 +185,14 @@ $effect(() => {
 })
 $effect(() => {
   // Read the selection even before layers exist, so subsequent clicks stay reactive.
-  const selected = selectedFootprint
+  const selected = selectedIds
   const instance = map
   for (const layer of [
     'exterior-footprints-selected',
     'exterior-footprints-selected-fill',
   ]) {
     if (instance?.getLayer(layer))
-      instance.setFilter(layer, ['==', ['get', 'csuid'], selected])
+      instance.setFilter(layer, ['in', ['get', 'csuid'], ['literal', selected]])
   }
 })
 $effect(() => {

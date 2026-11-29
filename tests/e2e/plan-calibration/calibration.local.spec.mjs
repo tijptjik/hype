@@ -31,7 +31,10 @@ test('reviews plan calibration, saves heading only and reloads its revision', as
     expect(input.expectedRevision).toBe(saved?.revision ?? 0)
     if (!saved) expect(input.calibration.registration).toBeNull()
     else {
-      expect(input.calibration.registration.footprintId).toBeTruthy()
+      expect(input.calibration.registration.footprintIds).toHaveLength(2)
+      expect(input.calibration.registration.footprintId).toBe(
+        input.calibration.registration.footprintIds[0],
+      )
       expect(input.calibration.registration.metresPerPixel).toBeGreaterThan(0)
       expect(input.calibration.heightMetres).toBe(24)
     }
@@ -63,7 +66,7 @@ test('reviews plan calibration, saves heading only and reloads its revision', as
   ).not.toHaveAttribute('d', before)
   await editor.getByLabel('I have reviewed the north orientation').check()
   await editor
-    .getByLabel('Position and scale verified against this footprint')
+    .getByLabel('Position and scale verified against the selected footprints')
     .uncheck()
   await editor.getByRole('button', { name: 'Save calibration', exact: true }).click()
   await expect(
@@ -73,17 +76,35 @@ test('reviews plan calibration, saves heading only and reloads its revision', as
   await expect(rotation).toHaveValue('90', { timeout: 60000 })
   await expect(editor).toContainText('Saved revision 1')
   await rotation.fill(initialRotation)
-  await editor.getByLabel('Position and scale verified against this footprint').check()
+  const picker = editor.getByLabel('Add building footprint', { exact: true })
+  const ids = await picker.locator('option').evaluateAll(options =>
+    options
+      .map(o => o.value)
+      .filter(Boolean)
+      .slice(0, 2),
+  )
+  expect(ids).toHaveLength(2)
+  for (const id of ids) await picker.selectOption(id)
+  const selected = editor.getByLabel('Selected building footprints', { exact: true })
+  await expect(selected.getByRole('button')).toHaveCount(2)
+  await selected.getByRole('button', { name: `Remove footprint ${ids[0]}` }).click()
+  await expect(selected.getByRole('button')).toHaveCount(1)
+  await picker.selectOption(ids[0])
+  await editor.getByRole('button', { name: 'Suggest scale and centre' }).click()
+  await editor
+    .getByLabel('Position and scale verified against the selected footprints')
+    .check()
   await editor.getByRole('spinbutton', { name: 'Stack height' }).fill('24')
   await editor.getByRole('button', { name: 'Save calibration', exact: true }).click()
   await expect(editor).toContainText('Saved revision 2')
   await editor.getByRole('button', { name: 'Reload calibration' }).click()
   await expect(rotation).toHaveValue(initialRotation, { timeout: 60000 })
+  await expect(selected.getByRole('button')).toHaveCount(2)
   await expect(editor.getByRole('spinbutton', { name: 'Stack height' })).toHaveValue(
     '24',
   )
   await expect(
-    editor.getByLabel('Position and scale verified against this footprint'),
+    editor.getByLabel('Position and scale verified against the selected footprints'),
   ).toBeChecked()
   await editor
     .getByRole('slider', { name: 'Building and floor stack blend' })
