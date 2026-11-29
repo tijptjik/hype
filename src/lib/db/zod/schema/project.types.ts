@@ -208,13 +208,20 @@ export type PersistedProjectLocalPropertyCandidate = {
 export type ProjectCapabilities = Record<
   'manageBakeries' | 'manageVolunteers' | 'manageDropOffs',
   boolean
-> & { viewAnalytics?: boolean }
+> & {
+  viewAnalytics?: boolean
+  assessFieldSessions?: boolean
+  assessmentPropertyId?: string
+  assessmentAnnotationPropertyId?: string
+}
 
-export type ProjectRoleCapabilities = Partial<ProjectCapabilities>
+export type ProjectRoleCapabilities = Partial<
+  Omit<ProjectCapabilities, 'assessmentPropertyId' | 'assessmentAnnotationPropertyId'>
+>
 
 export type ProjectDBRaw = ProjectAdminDBRaw
 
-export type ProjectCapabilityKey = keyof ProjectCapabilities
+export type ProjectCapabilityKey = keyof ProjectRoleCapabilities
 
 export type ProjectChangedRelationResolution<TEffective> =
   ChangedRelationResolution<TEffective>

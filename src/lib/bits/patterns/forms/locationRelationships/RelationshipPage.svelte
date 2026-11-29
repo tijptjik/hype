@@ -3,6 +3,8 @@
 import { draggable, droppable, dndState, type DragDropState } from '@thisux/sveltednd'
 // SERVICES
 import { getDropIndex } from '#lib/client/services/dragDrop.js'
+// ADDRESS
+import { compareStreetNumbers } from '#lib/addresses/streetNumber.js'
 // COMPONENTS
 import { ResourceCard } from '#lib/bits/patterns/cards/resourceCard/index.js'
 // I18N
@@ -14,6 +16,11 @@ import {
   getRelationshipPage,
   reorderAddresses,
 } from '#lib/api/locationRelationships.remote.js'
+import {
+  setBuildingOutlineRole,
+  getBuildingCompositionRole,
+} from '#lib/api/buildingEvidence.remote.js'
+import { outlineRoles, type OutlineRole } from '#lib/locations/physicalBuilding.js'
 // ICONS
 import HistoryIcon from 'virtual:icons/lucide/history'
 // TYPES
@@ -26,11 +33,13 @@ let {
   canEdit,
   saving,
   onSave,
+  onAddressChanged,
   actions,
   showOperatingHosts = false,
   editor,
 }: {
   showOperatingHosts?: boolean
+  onAddressChanged?: () => Promise<void>
   actions?: Snippet
   editor?: Snippet
   locationId: string
@@ -77,7 +86,10 @@ const canOrder = $derived(
 )
 // Current addresses are rendered once, as draggable resource rows while ordering is available.
 const displayRows = $derived(
-  canOrder ? rows.filter(row => !currentAddresses.includes(row)) : rows,
+  (canOrder ? rows.filter(row => !currentAddresses.includes(row)) : rows).filter(
+    row =>
+      history || table !== 'locationMembership' || row.assertionState !== 'suppressed',
+  ),
 )
 const ordered = $derived(
   order.length
@@ -90,6 +102,32 @@ const ordered = $derived(
         )
         .map(r => String(r.id)),
 )
+/** Save a reviewed outline role and reload the effective membership and picker.
+ * @param revisionId Exact membership shown. @param value Selected architectural role or empty.
+ */
+async function changeOutlineRole(revisionId: string, value: string): Promise<void> {
+  if (!organisationId) return
+  busy = true
+  failure = ''
+  try {
+    await setBuildingOutlineRole({
+      locationId,
+      organisationId,
+      revisionId,
+      role: value ? (value as OutlineRole) : null,
+    })
+    afterId = undefined
+    pages = []
+    await Promise.all([
+      request.refresh(),
+      getBuildingCompositionRole({ locationId, organisationId }).refresh(),
+    ])
+  } catch (e) {
+    failure = e instanceof Error ? e.message : 'Could not save the outline role.'
+  } finally {
+    busy = false
+  }
+}
 /** Reset traversal when switching between resolved assertions and immutable versions. */
 function toggleHistory(): void {
   history = !history
@@ -126,6 +164,17 @@ function handleDrop(state: DragDropState, targetId: string): void {
   next.splice(destination, 0, item)
   order = next
 }
+/** Sort the draft list, keeping the editor's current order for equal street numbers.
+ * @returns Nothing. Save address order persists the draft.
+ */
+function sortByStreetNumber(): void {
+  const numbers = new Map(
+    currentAddresses.map(row => [String(row.id), String(row.streetNumber ?? '')]),
+  )
+  order = [...ordered].sort((a, b) =>
+    compareStreetNumbers(numbers.get(a) ?? '', numbers.get(b) ?? ''),
+  )
+}
 /** Save exact immutable heads and reject stale or incomplete address lists. */
 async function saveOrder(clear = false): Promise<void> {
   busy = true
@@ -144,6 +193,7 @@ async function saveOrder(clear = false): Promise<void> {
       afterId = undefined
       order = []
       await request.refresh()
+      await onAddressChanged?.()
     }
   } catch (error) {
     failure = error instanceof Error ? error.message : m.relationship_conflict()
@@ -208,11 +258,15 @@ async function saveOrder(clear = false): Promise<void> {
     >
       {#if table !== 'locationAddress'}
         <span class="text-muted-foreground text-xs"
-          >{table === 'locationMembership' ? 'Part of' : 'Operates in'}</span
+          >{table === 'locationMembership'
+            ? row.parentLocationId === locationId
+              ? 'Contains'
+              : 'Part of'
+            : 'Operates in'}</span
         >
       {/if}
       {#each table === 'locationMembership'
-        ? ['childLocationId', 'parentLocationId']
+        ? [row.parentLocationId === locationId ? 'childLocationId' : 'parentLocationId']
         : table === 'locationOccupancy'
           ? ['establishmentLocationId', 'containerLocationId']
           : ['locationId'] as endpoint, endpointIndex}
@@ -234,6 +288,36 @@ async function saveOrder(clear = false): Promise<void> {
             : (row.occupancyState ?? row.membershipState ?? row.addressState),
         )}</span
       >
+      {#if canEdit &&
+        !history &&
+        row.canReviewOutline &&
+        row.parentLocationId === locationId &&
+        row.membershipState === 'current' &&
+        row.assertionState === 'asserted'}
+        <label class="flex items-center gap-2 text-xs">
+          Outline role
+          <select
+            class="border-border bg-background rounded-md border p-1"
+            value={row.outlineRole ?? ''}
+            disabled={busy || saving}
+            onchange={event => {
+              const select = event.currentTarget
+              const next = select.value
+              select.value = String(row.outlineRole ?? '')
+              void changeOutlineRole(String(row.id), next)
+            }}
+          >
+            <option value="">Unclassified</option>
+            {#each outlineRoles as role (role)}
+              <option value={role}>
+                {role[0].toUpperCase() + role.slice(1)} footprint
+              </option>
+            {/each}
+          </select>
+        </label>
+      {:else if row.outlineRole}
+        <span class="text-xs capitalize">{String(row.outlineRole)} footprint</span>
+      {/if}
       {#if row.effectiveFrom || row.effectiveTo}
         <span
           >{String(row.effectiveFrom ?? 'Unknown')}
@@ -261,13 +345,22 @@ async function saveOrder(clear = false): Promise<void> {
           />
         {/if}
         <Button
-          text={organisationId
-            ? 'Hide for this organisation'
-            : 'Withdraw shared relationship'}
+          text={table === 'locationMembership'
+            ? row.parentLocationId === locationId
+              ? 'Remove constituent'
+              : 'Remove from building'
+            : organisationId
+              ? 'Hide for this organisation'
+              : 'Withdraw shared relationship'}
           attrs={{
-            'data-tooltip': organisationId
-              ? 'Exclude this relationship from this organisation’s view. Other organisations and version history are unchanged.'
-              : 'Withdraw this shared assertion from current views. Its recorded history remains available.',
+            'data-tooltip':
+              table === 'locationMembership'
+                ? organisationId
+                  ? 'Remove this incorrect membership for this organisation. Both Locations and the recorded history are retained.'
+                  : 'Withdraw this incorrect shared membership. Both Locations and the recorded history are retained.'
+                : organisationId
+                  ? 'Exclude this relationship from this organisation’s view. Other organisations and version history are unchanged.'
+                  : 'Withdraw this shared assertion from current views. Its recorded history remains available.',
           }}
           size="sm"
           style="ghost"
@@ -277,7 +370,7 @@ async function saveOrder(clear = false): Promise<void> {
       {/if}
     </div>
   {:else}
-    {#if request.ready && !rows.length}
+    {#if request.ready && !displayRows.length && !currentAddresses.length}
       <p class="text-muted-foreground bg-muted/20 rounded-lg px-4 py-6 text-sm">
         {#if hostRequest}
           This establishment has operating locations, not physical membership. Physical
@@ -311,8 +404,8 @@ async function saveOrder(clear = false): Promise<void> {
   {/if}
   {#if canOrder}
     <p class="text-muted-foreground text-xs">
-      Drag addresses into preferred order, then save. The first address has the highest
-      priority.
+      Sort by street number (ranges first) or drag addresses into order, then save. The
+      first address has the highest priority.
     </p>
     <!-- Match Project layer rows: the grip starts dragging and each row owns its insertion gap. -->
     <div
@@ -357,6 +450,12 @@ async function saveOrder(clear = false): Promise<void> {
       {/each}
     </div>
     <div class="flex flex-wrap gap-2">
+      <Button
+        type="button"
+        text={m.relationship_sort_by_number()}
+        disabled={busy || saving || ordered.length < 2}
+        onClick={sortByStreetNumber}
+      />
       <Button
         type="button"
         text={m.relationship_order()}

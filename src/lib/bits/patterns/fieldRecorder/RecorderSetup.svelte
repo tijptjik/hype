@@ -11,6 +11,10 @@ import FieldResearchIcon from '#lib/bits/custom/icon/FieldResearchIcon.svelte'
 import FilterIcon from 'virtual:icons/proicons/filter'
 import FilterOffIcon from 'virtual:icons/lucide/funnel-x'
 import ProjectIcon from 'virtual:icons/lucide/layout-grid'
+import ExteriorIcon from 'virtual:icons/lucide/box'
+import InteriorIcon from 'virtual:icons/lucide/layers-3'
+import RecordsIcon from 'virtual:icons/lucide/list'
+import ModelMapIcon from 'virtual:icons/lucide/map'
 // API
 import {
   createResearchSession,
@@ -18,26 +22,44 @@ import {
   getResearchProjects,
   getResearchLayers,
   getResearchSession,
+  getResearchSessionFilters,
 } from '#lib/api/fieldResearch.remote.js'
 import { refreshRemoteQuery } from '#lib/remote/index.js'
 // COMPONENTS
+import ResearchRecordIndex from '#lib/bits/patterns/fieldResearch/ResearchRecordIndex.svelte'
 import ResearchSessionIndex from '#lib/bits/patterns/fieldResearch/ResearchSessionIndex.svelte'
 import ResearchSessionFilterBar from '#lib/bits/patterns/fieldResearch/ResearchSessionFilterBar.svelte'
 import FormSurface from '#lib/bits/patterns/forms/formSurface/FormSurface.svelte'
 import ResearchConfiguration from '#lib/bits/patterns/fieldResearch/ResearchConfiguration.svelte'
 import ResearchLocations from '#lib/bits/patterns/fieldResearch/ResearchLocations.svelte'
+import ResearchModelGallery from '#lib/bits/patterns/fieldResearch/ResearchModelGallery.svelte'
+import ResearchSessionSkeleton from '#lib/bits/patterns/fieldResearch/ResearchSessionSkeleton.svelte'
 import { researchConfigurationVersion } from '#lib/fieldResearch/configuration.js'
 // TYPES
 import type { ResearchSession } from '#lib/fieldResearch/model.js'
 let projects = $state<Awaited<ReturnType<typeof getResearchProjects>>>([])
 let archived = $state<boolean | null>(false)
 let filtersVisible = $state(false)
+let creatorId = $state('')
+let hasRecords = $state<boolean | null>(null)
+let creators = $state<{ value: string; label: string }[]>([])
 let sorting = $state<{ sortBy: 'createdAt' | 'name'; sortOrder: 'asc' | 'desc' }>({
   sortBy: 'createdAt',
   sortOrder: 'desc',
 })
 const adminCtx = getAdminCtx()
 const isSuperAdmin = $derived(Boolean(adminCtx.view.user?.superAdmin))
+const prisms = $derived({
+  organisation: [...adminCtx.view.scope.prisms.organisation],
+  project: [...adminCtx.view.scope.prisms.project],
+})
+const archive = $derived(
+  !isSuperAdmin || archived === false
+    ? 'active'
+    : archived === true
+      ? 'archived'
+      : 'all',
+)
 let sessionCount = $state(0)
 let layers = $state<Awaited<ReturnType<typeof getResearchLayers>>>([])
 let current = $state<ResearchSession | null>(null)
@@ -70,6 +92,19 @@ const facets = new Map([
 const sessionId = $derived(page.url.searchParams.get('session'))
 const creating = $derived(!sessionId && page.url.searchParams.has('new'))
 const tabUrl = $derived(page.shallow?.url ?? page.url)
+const sessionViews = [
+  { id: 'records', label: 'Records', icon: RecordsIcon },
+  { id: 'exterior', label: 'Exterior gallery', icon: ExteriorIcon },
+  { id: 'interior', label: 'Interior gallery', icon: InteriorIcon },
+  { id: 'map', label: '3D model map', icon: ModelMapIcon },
+] as const
+const sessionView = $derived(
+  sessionViews.find(view =>
+    view.id === 'records'
+      ? tabUrl.searchParams.get('view') === 'records'
+      : view.id === tabUrl.searchParams.get('models'),
+  ),
+)
 const facet = $derived(
   tabUrl.hash === '#fields'
     ? 'fields'
@@ -90,11 +125,31 @@ function startNew(): Promise<void> {
 function selectFacet(ref: string): void {
   if (!facets.has(ref)) return
   const url = new URL(tabUrl.href)
-  if (url.hash === '#' + ref) return
+  if (facet === ref && !sessionView) return
   url.hash = ref
+  url.searchParams.delete('models')
+  url.searchParams.delete('view')
   void goto(url, { shallow: true, state: page.state })
 }
 
+/** Toggle a read-only session view, retaining browser history and the active session.
+ * @param id Requested view, or null to return to the previous tab. @returns Nothing.
+ */
+function selectSessionView(id: string | null): void {
+  const url = new URL(tabUrl.href)
+  url.searchParams.delete('view')
+  url.searchParams.delete('models')
+  if (id && sessionView?.id !== id)
+    url.searchParams.set(id === 'records' ? 'view' : 'models', id)
+  void goto(url, { shallow: true, state: page.state })
+}
+
+const showModelMap = $derived(Boolean(sessionId) && sessionView?.id === 'map')
+const showRecords = $derived(Boolean(sessionId) && sessionView?.id === 'records')
+const showLocations = $derived(
+  facet === 'locations' &&
+    current?.configurationVersion === researchConfigurationVersion,
+)
 $effect(() => {
   adminCtx.setResourceRef(sessionId || false)
 })
@@ -102,7 +157,7 @@ $effect(() => {
 $effect(() => {
   const detail = Boolean(sessionId)
   const isNew = creating
-  const active = facet
+  const active = sessionView?.id ?? facet
   const title = current?.name
   untrack(() => {
     if (detail || isNew) {
@@ -113,7 +168,9 @@ $effect(() => {
         {
           showFacets: detail,
           showViewActions: false,
-          showFormActions: detail && active !== 'locations',
+          showControlBarToggle: false,
+          showLayoutToggle: false,
+          showFormActions: detail && (active === 'core' || active === 'fields'),
         },
       )
       if (detail) header.setFacets(facets, { active, onFacetChange: selectFacet })
@@ -130,6 +187,39 @@ $effect(() => {
       })
       header.setCreateAction(startNew)
     }
+  })
+  header.setViewActions(
+    !sessionId && !creating
+      ? [
+          {
+            text: filtersVisible ? 'Hide filters' : 'Show filters',
+            icon: filtersVisible ? FilterOffIcon : FilterIcon,
+            color: 'neutral',
+            style: 'ghost',
+            class: 'px-4',
+            alwaysHideLabel: true,
+            hideLabelInstantly: true,
+            onClick: () => {
+              filtersVisible = !filtersVisible
+            },
+          },
+        ]
+      : [],
+  )
+})
+$effect(() => {
+  header.setFormActions({
+    relatedActions: sessionId
+      ? sessionViews.map(view => ({
+          id: view.id,
+          text: view.label,
+          icon: view.icon,
+          style: sessionView?.id === view.id ? 'soft' : 'outline',
+          disabled: header.state.isEditing || busy,
+          attrs: { 'aria-pressed': sessionView?.id === view.id, title: view.label },
+          onClick: () => selectSessionView(view.id),
+        }))
+      : [],
   })
 })
 onDestroy(() => header.setCreateAction(null))
@@ -157,26 +247,6 @@ $effect(() => {
     toggleDelete: toggleArchive,
   })
 })
-$effect(() => {
-  header.setViewActions(
-    !sessionId && !creating
-      ? [
-          {
-            text: filtersVisible ? 'Hide filters' : 'Show filters',
-            icon: filtersVisible ? FilterOffIcon : FilterIcon,
-            color: 'neutral',
-            style: 'ghost',
-            class: 'px-4',
-            alwaysHideLabel: true,
-            hideLabelInstantly: true,
-            onClick: () => {
-              filtersVisible = !filtersVisible
-            },
-          },
-        ]
-      : [],
-  )
-})
 /** Apply the selected session ordering. @param value Sort selection. @returns Nothing. */
 function changeSorting(value: { sortBy: string; sortOrder: 'asc' | 'desc' }): void {
   if (value.sortBy !== 'createdAt' && value.sortBy !== 'name') return
@@ -197,15 +267,46 @@ $effect(() => {
         showArchive: isSuperAdmin,
         sorting,
         onSortingChange: changeSorting,
+        creatorId,
+        creators,
+        hasRecords,
+        onCreatorChange: (value: string) => (creatorId = value),
+        onRecordsChange: (value: boolean | null) => (hasRecords = value),
+        onReset: () => {
+          archived = false
+          creatorId = ''
+          hasRecords = null
+        },
       },
       { isVisible: filtersVisible },
     )
   } else header.clearControlBar()
 })
+// Refresh creator choices within the current authorized prism and record scope.
+$effect(() => {
+  if (sessionId || creating || !filtersVisible) return
+  let active = true
+  refreshRemoteQuery(
+    getResearchSessionFilters({ archive, prisms, hasRecords: hasRecords ?? undefined }),
+  )
+    .then(result => {
+      if (active) creators = result.creators
+    })
+    .catch(error => {
+      if (active) failure = error instanceof Error ? error.message : String(error)
+    })
+  return () => {
+    active = false
+  }
+})
 onDestroy(() => {
   header.clearControlBar()
   header.setViewActions([])
-  header.setFormActions({ showDeleteAction: false, toggleDelete: () => {} })
+  header.setFormActions({
+    relatedActions: [],
+    showDeleteAction: false,
+    toggleDelete: () => {},
+  })
 })
 // Only the creation form needs the full set of authorized project choices.
 $effect(() => {
@@ -283,7 +384,7 @@ async function create(): Promise<void> {
 <div
   class={creating
     ? 'mx-auto w-full max-w-5xl min-w-0 px-4 py-6 sm:px-6'
-    : sessionId
+    : sessionId && !showModelMap && !showRecords
       ? 'w-full min-w-0'
       : 'flex min-h-0 min-w-0 flex-1 flex-col'}
 >
@@ -293,15 +394,24 @@ async function create(): Promise<void> {
   {#if !sessionId && !creating}
     <ResearchSessionIndex
       {indexPath}
-      archive={!isSuperAdmin || archived === false
-        ? 'active'
-        : archived === true
-          ? 'archived'
-          : 'all'}
+      {archive}
       {sorting}
+      {prisms}
+      {creatorId}
+      {hasRecords}
       bind:count={sessionCount}
     />
-  {:else if !failure && ((creating && !ready) || (sessionId && !current))}
+  {:else if !failure && sessionId && !current}
+    <FormSurface>
+      <ResearchSessionSkeleton
+        section={facet === 'fields'
+          ? 'fields'
+          : facet === 'locations'
+            ? 'locations'
+            : 'core'}
+      />
+    </FormSurface>
+  {:else if !failure && creating && !ready}
     <div
       class="bg-base-200 mt-6 h-64 animate-pulse rounded-xl"
       aria-busy="true"
@@ -310,11 +420,10 @@ async function create(): Promise<void> {
     ></div>
   {:else if current}
     {#key current.id}
-      <FormSurface>
-        <div
-          hidden={facet === 'locations' &&
-            current.configurationVersion === researchConfigurationVersion}
-        >
+      <FormSurface
+        class={showModelMap || showRecords ? 'mb-0 flex min-h-0 flex-1 flex-col' : ''}
+      >
+        <div hidden={Boolean(sessionView) || showLocations}>
           <ResearchConfiguration
             {header}
             section={facet === 'fields' ? 'fields' : 'core'}
@@ -328,9 +437,24 @@ async function create(): Promise<void> {
             onSaved={refresh}
           />
         </div>
-        {#if facet === 'locations' &&
-          current.configurationVersion === researchConfigurationVersion}
+        {#if sessionView?.id === 'records'}
+          <ResearchRecordIndex
+            sessionId={current.id}
+            {isSuperAdmin}
+            readOnly={Boolean(current.isArchived)}
+          />
+        {:else if sessionView}
+          <ResearchModelGallery
+            view={sessionView.id}
+            title={sessionView.label}
+            icon={sessionView.icon}
+            organisationId={current.organisationId}
+            sessionId={current.id}
+            revision={current.revision}
+          />
+        {:else if showLocations}
           <ResearchLocations
+            organisationId={current.organisationId}
             projectId={current.projectId}
             sessionId={current.id}
             revision={current.revision}

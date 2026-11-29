@@ -79,6 +79,7 @@ export function footprintFloorplan(
       {
         id: 'footprint-floor',
         label: label.trim(),
+        northDegrees: 0,
         page: 1,
         width,
         height,

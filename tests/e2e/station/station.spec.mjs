@@ -260,7 +260,8 @@ test('modifier scroll and two-finger gestures manipulate the indoor camera', asy
   })
   await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   await expect(scene).not.toHaveAttribute('viewBox', before)
-  await expect(scene).not.toHaveAttribute('data-bearing', bearing)
+  // A flat floor plan pans and zooms with two fingers but does not rotate on twist.
+  await expect(scene).toHaveAttribute('data-bearing', bearing)
   await expect(page.locator('[data-through-floor]').first()).toHaveAttribute(
     'opacity',
     '0.5',

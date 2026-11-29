@@ -24,6 +24,10 @@ let authMode = $state<'sign-in' | 'sign-up'>(
 let isAccountCreated = $state(false)
 const hubName = $derived((page.data.site_name as string | undefined)?.trim() || 'HYPE')
 const brandName = $derived(hubName.replace(/^hype\.hk$/i, 'HYPE'))
+// Recorder can only connect a signed-in account.
+const returningToRecorder = $derived(
+  page.url.searchParams.get('returnTo')?.split('?')[0] === '/recorder/connect/app',
+)
 const modeToggleHref = $derived(
   `${authMode === 'sign-in' ? '/signup' : '/signin'}?returnTo=${encodeURIComponent(returnTo)}`,
 )
@@ -90,9 +94,9 @@ async function continueAsGuest(): Promise<void> {
     <AuthPanel
       title={m.login__title()}
       {brandName}
-      description={m.login__description()}
+      description={returningToRecorder ? '' : m.login__description()}
       {returnTo}
-      showGuest
+      showGuest={!returningToRecorder}
       showAuthModeTitle
       {authMode}
       {modeToggleHref}

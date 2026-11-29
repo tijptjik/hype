@@ -1,9 +1,17 @@
+import {
+  currentAddressLinks,
+  linkedAddressLabels,
+  sharedBuildingSourceId,
+} from './buildingAddressLinks'
+import { canonicalLocationSQL } from './locationRedirect'
+import { isPhysicalBuildingParent } from './physicalBuilding'
+import { relationshipScopeSql } from './locationRelationships'
 import { locationBuildingPartContext } from './locationBuildingPart'
 import { locationReadFields } from './locationReadProjection'
 import { sharedLocationFacts } from './locationShared'
 // SNAPSHOT CONTRACT
 // DRIZZLE
-import { and, eq, gt, lt, asc, desc, or, sql, type SQL } from 'drizzle-orm'
+import { ne, and, eq, gt, lt, asc, desc, or, sql, type SQL } from 'drizzle-orm'
 // SCHEMA
 import { location as locationTable, locationRevision } from '../schema/location'
 import {
@@ -45,6 +53,7 @@ export async function listLocationResources(
     /** Trusted bounded identity cohort, passed with one JSON binding. */
     ids?: string[]
     publication?: 'all' | 'published' | 'draft'
+    physicalParents?: { excludeLocationId?: string }
     parentOfParts?: boolean
     sortBy?: LocationSortKey
     sortOrder?: 'asc' | 'desc'
@@ -63,6 +72,8 @@ export async function listLocationResources(
     q?: string
     /** Include retained address labels when discovering reconciliation candidates. */
     searchAddress?: boolean
+    /** Include explicitly reviewed building addresses in discovery and presentation. */
+    linkedBuildingAddresses?: boolean
     after?: string
     id?: string
     lifecycleStatus?: LifecycleStatus
@@ -130,6 +141,14 @@ export async function listLocationResources(
       : input.linkedFeatures
         ? linked
         : sql`NOT (${linked})`,
+    input.physicalParents?.excludeLocationId
+      ? ne(locationTable.id, input.physicalParents.excludeLocationId)
+      : undefined,
+    input.physicalParents
+      ? sql`${locationTable.state}='unresolved'
+        AND ${locationTable.ssId} IS NULL AND ${locationTable.ownerOrganisationId}=${input.organisationId ?? null}
+        AND ${locationTable.kind}='building' AND ${isPhysicalBuildingParent(locationTable.id)}`
+      : undefined,
     // Offer actual accessible parents with current, effective building-part membership.
     input.parentOfParts
       ? sql`EXISTS(SELECT 1 FROM locationMembershipHead m JOIN location c ON c.id=m.childLocationId
@@ -174,6 +193,12 @@ export async function listLocationResources(
     input.q
       ? or(
           eq(locationTable.id, input.q),
+          input.linkedBuildingAddresses
+            ? sql`${locationTable.id} IN (SELECT ${canonicalLocationSQL(sql`r.locationId`)}
+              ${currentAddressLinks(input.organisationId ?? null)} AND EXISTS (
+                SELECT 1 FROM json_each(ar.components,'$.i18n') i WHERE
+                instr(lower(json_extract(i.value,'$.formattedAddress')),lower(${input.q}))>0))`
+            : undefined,
           eq(locationTable.ssId, input.q),
           input.searchAddress
             ? sql`(EXISTS (SELECT 1 FROM json_tree(${locationRevision.facts}) a WHERE a.type='text' AND (a.fullkey LIKE '%address%' OR a.fullkey LIKE '%Address%') AND instr(replace(lower(a.value),' ',''),replace(lower(${input.q}),' ',''))>0) OR EXISTS (SELECT 1 FROM json_each(${fields.names}) n WHERE n.type='text' AND instr(replace(replace(lower(n.value),'-',''),' ',''),replace(replace(lower(${input.q}),'-',''),' ',''))>0))`
@@ -204,8 +229,12 @@ export async function listLocationResources(
           sql`pr.id`,
         )
       : null
+  const parentLabel = parentFields
+    ? sql`coalesce(json_extract(${parentFields.location},${'$.address.displayOverrides.' + JSON.stringify(locale)}),json_extract(${parentFields.location},${'$.address.authored.i18n.' + JSON.stringify(locale) + '.formattedAddress'}),json_extract(${parentFields.location},${'$.address.fallbackDisplay.' + JSON.stringify(locale)}),json_extract(${parentFields.names},${'$.' + JSON.stringify(locale)}),json_extract(${parentFields.names},'$.en'))`
+    : sql`NULL`
+  const physical = sql`p.matchingType='building'`
   const parentAddress = parentFields
-    ? sql`(SELECT CASE WHEN count(DISTINCT p.id)=1 THEN max(coalesce(json_extract(${parentFields.location},${'$.address.fallbackDisplay.' + JSON.stringify(locale)}),json_extract(${parentFields.names},${'$.' + JSON.stringify(locale)}),json_extract(${parentFields.names},'$.en'))) END FROM locationMembershipHead m JOIN location p ON p.id=m.parentLocationId JOIN locationRevisionContent pr ON pr.locationId=p.id AND pr.version=(SELECT max(version) FROM locationRevision WHERE locationId=p.id) WHERE m.childLocationId=${locationTable.id} AND m.assertionState='asserted' AND m.membershipState='current' AND (m.effectiveFrom IS NULL OR m.effectiveFrom<=date('now')) AND (m.effectiveTo IS NULL OR m.effectiveTo>date('now')) AND (m.scopeOrganisationId IS NULL OR m.scopeOrganisationId=${input.organisationId ?? null}) AND p.state!='redirect' AND (p.ownerOrganisationId IS NULL OR p.ownerOrganisationId=${input.organisationId ?? null}))`
+    ? sql`(SELECT CASE WHEN count(DISTINCT p.id)=1 THEN max(${parentLabel}) WHEN count(DISTINCT CASE WHEN ${physical} THEN p.id END)=1 THEN max(CASE WHEN ${physical} THEN ${parentLabel} END) END FROM locationMembershipHead r JOIN location p ON p.id=r.parentLocationId JOIN locationRevisionContent pr ON pr.locationId=p.id AND pr.version=(SELECT max(version) FROM locationRevision WHERE locationId=p.id) WHERE r.childLocationId=${locationTable.id} AND r.assertionState='asserted' AND r.membershipState='current' AND (r.effectiveFrom IS NULL OR r.effectiveFrom<=date('now')) AND (r.effectiveTo IS NULL OR r.effectiveTo>date('now')) AND ${relationshipScopeSql('locationMembership', input.organisationId ?? null)} AND p.state!='redirect' AND (p.ownerOrganisationId IS NULL OR p.ownerOrganisationId=${input.organisationId ?? null}))`
     : sql`NULL`
   const address = sql`coalesce(json_extract(${fields.location},${'$.address.displayOverrides.' + JSON.stringify(locale)}),json_extract(${fields.location},${'$.address.authored.i18n.' + JSON.stringify(locale) + '.formattedAddress'}),json_extract(${fields.location},${'$.address.fallbackDisplay.' + JSON.stringify(locale)}),json_extract(${fields.location},'$.address.fallbackDisplay.en'),CASE WHEN ${locationTable.kind}='building_part' THEN ${name}||', '||${parentAddress} END,'')`
   const expressions: Record<LocationSortKey, SQL> = {
@@ -256,6 +285,12 @@ export async function listLocationResources(
     .select({
       sortValue: directory.sortValue,
       id: locationTable.id,
+      addressChoices: input.linkedBuildingAddresses
+        ? linkedAddressLabels(locationTable.id, input.organisationId ?? null)
+        : sql<string | null>`NULL`,
+      catalogueBuildingId: input.linkedBuildingAddresses
+        ? sharedBuildingSourceId(locationTable.id, locationTable.state)
+        : sql<null>`NULL`,
       operatorId: operator.id,
       operatorReferenceCode: locationOperator.referenceCode,
       premisesMapId: locationPremisesMap.mapId,
@@ -329,6 +364,8 @@ export async function listLocationResources(
           apiVersion,
           releaseId,
           snapshotId,
+          addressChoices,
+          catalogueBuildingId,
           ...row
         }) => {
           let facts =
@@ -358,6 +395,7 @@ export async function listLocationResources(
                   (pair): pair is [string, string] => pair[1] !== null,
                 ),
               ),
+              confirmedUnnamed: effective.confirmedUnnamed,
               branch: effective.branch ?? undefined,
               format: effective.format ?? undefined,
               branchId: effective.branchId ?? undefined,
@@ -390,6 +428,12 @@ export async function listLocationResources(
           return {
             ...row,
             ...partContext,
+            ...(addressChoices
+              ? {
+                  linkedAddresses: JSON.parse(addressChoices) as string[],
+                  catalogueBuildingId,
+                }
+              : {}),
             premisesMap: availablePremisesMap(row.premisesMapId, mapRegistry),
             operator: operatorId
               ? {

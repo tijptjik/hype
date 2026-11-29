@@ -51,6 +51,7 @@ describe('shared project form contract', () => {
         manageVolunteers: false,
         manageDropOffs: false,
         viewAnalytics: false,
+        assessFieldSessions: false,
       },
       flags: {},
       layers: [{ id: 'layer', rank: 2, isDefaultVisible: false }],

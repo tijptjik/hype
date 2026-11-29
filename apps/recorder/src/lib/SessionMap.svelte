@@ -1,12 +1,18 @@
 <script lang="ts">
+// SVELTE
+import { untrack } from 'svelte'
 // I18N
-import { t } from './i18n'
+import { partLabel, t } from './i18n'
 // COMPONENTS
 import Selector from './Selector.svelte'
 import BuildingModel from './BuildingModel.svelte'
+import BuildingIllustration from './BuildingIllustration.svelte'
 import IndoorDrawing from './IndoorDrawing.svelte'
 import ExteriorDrawing from './ExteriorDrawing.svelte'
 import RealmSelector from './RealmSelector.svelte'
+import { recorderEditor, saveRecorder } from './api/recorderEditor.remote'
+import { errorMessage } from './i18n'
+import type { RecorderEditor } from '../../../../src/lib/fieldResearch/recorderEditor'
 // DOMAIN
 import {
   recorderMaps,
@@ -16,146 +22,428 @@ import {
   type RecorderRecord,
   type SpatialRealm,
 } from '../../../../src/lib/fieldResearch/recorder'
+
 let {
   places,
   selectedId,
   realm,
   pin,
-  onrealm,
+  saving,
+  canCapture,
   onuse,
+  oncancel,
   record,
+  chooseAddress = false,
+  onupdated,
 }: {
   places: RecorderLocation[]
   selectedId: string
-  realm: SpatialRealm
+  realm: SpatialRealm | null
   pin: RecorderPin | null
-  onrealm: (value: SpatialRealm) => void
-  onuse: (id: string, pin: RecorderPin | null) => void
+  saving: boolean
+  canCapture: boolean
+  onuse: (id: string, realm: SpatialRealm | null, pin: RecorderPin | null) => void
+  oncancel: () => void
+  chooseAddress?: boolean
+  onupdated?: () => Promise<void>
   record?: RecorderRecord
 } = $props()
-let draftId = $state('')
-let draftPin = $state<RecorderPin | null>(null)
-let chosenMap = $state('')
-let locations = $derived([
-  ...new Map(
-    places
-      .flatMap(row => [row, row.building, row.premises])
-      .filter(row => row !== null)
-      .map(row => [row.id, row]),
-  ).values(),
-])
-let activeId = $derived(
-  record ? (record.locationId ?? '') : draftId || selectedId || places[0]?.id || '',
+const initialId = untrack(() => record?.locationId ?? selectedId)
+const initialPin = untrack(() => (record ? record.pin : pin))
+let editing = $state(false)
+let updating = $state(false)
+let editState = $state<RecorderEditor>()
+let failure = $state('')
+const locked = $derived(Boolean(record && !editing))
+
+/** Load the observed revision before enabling location changes.
+ * @returns Once the record's edit permission and revision are available.
+ */
+async function editLocation(): Promise<void> {
+  if (!record || updating) return
+  updating = true
+  failure = ''
+  try {
+    const query = recorderEditor(record.id)
+    await query.refresh()
+    const current = await query
+    if (!current.editable) throw new Error(t('this_record_is_read_only_in_recorder'))
+    editState = current
+    editing = true
+  } catch (cause) {
+    failure = errorMessage(cause, 'could_not_confirm_location')
+  } finally {
+    updating = false
+  }
+}
+
+/** Save the revised locator against the revision opened by Edit.
+ * @returns After refreshing the caller, or retaining the draft on failure.
+ */
+async function saveLocation(): Promise<void> {
+  if (!editState || updating) return
+  updating = true
+  failure = ''
+  try {
+    await saveRecorder({
+      ...editState,
+      values: {},
+      placement: {
+        locationId: id,
+        spatialRealm: visibleRealm,
+        pin: visibleRealm ? marker : null,
+      },
+    })
+    editState = undefined
+    editing = false
+    await onupdated?.()
+  } catch (cause) {
+    failure = errorMessage(cause, 'could_not_confirm_location')
+  } finally {
+    updating = false
+  }
+}
+
+// Keep the building owner stable when a floor change clears a selected room.
+const initialPlace = untrack(() => places.find(row => row.id === initialId))
+let ownerId = $state(
+  (initialPlace?.building ?? initialPlace?.premises)?.id ?? initialId,
 )
-let assignment = $derived(places.find(row => row.id === activeId))
-let place = $derived(assignment ?? locations.find(row => row.id === activeId))
-let exteriorUrl = $derived(
-  place?.exteriorUrl ??
-    assignment?.building?.exteriorUrl ??
-    assignment?.premises?.exteriorUrl,
-)
-let maps = $derived(place ? recorderMaps(place) : [])
-let currentPin = $derived(record ? record.pin : draftId ? draftPin : pin)
-let indoorPin = $derived(currentPin?.realm === 'interior' ? currentPin : null)
-let map = $derived<RecorderMap | undefined>(
-  record && indoorPin
-    ? { id: indoorPin.mapId, hash: indoorPin.hash, name: indoorPin.mapId, unitId: null }
-    : (maps.find(row => row.id === chosenMap) ?? maps[0]),
-)
-let units = $derived(
-  places.flatMap(p =>
-    p.maps
-      .filter(row => row.id === map?.id && row.unitId)
-      .map(row => ({ id: p.id, unitId: row.unitId! })),
+let indoorId = $state(initialId)
+let indoor = $state(initialPin?.realm === 'interior' ? initialPin : null)
+let outdoor = $state(initialPin?.realm === 'exterior' ? initialPin : null)
+let modelCamera = $state<{
+  bearing: number
+  tilt: number
+  verticalSpan?: number
+} | null>(null)
+let floorCamera = $state<{
+  bearing: number
+  tilt: number
+  verticalSpan?: number
+} | null>(null)
+let previousRealm = $state<SpatialRealm | null>(null)
+let modelDimensions = $state<{ x: number; y: number; z: number } | null>(null)
+function preferredRealm(): SpatialRealm | null {
+  try {
+    const value = localStorage.getItem('recorder-last-realm')
+    return value === 'interior' || value === 'exterior' ? value : null
+  } catch {
+    return null
+  }
+}
+let draftRealm = $state(
+  untrack(() =>
+    record ? record.spatialRealm : (pin?.realm ?? preferredRealm() ?? realm),
   ),
 )
-function choose(id: string, point: RecorderPin | null): void {
-  draftId = id
-  draftPin = point
-  chosenMap = point?.realm === 'interior' ? point.mapId : ''
+let id = $derived(draftRealm === 'interior' ? indoorId : ownerId)
+let marker = $derived(draftRealm === 'interior' ? indoor : outdoor)
+let selectedMap = $state('')
+const collator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
+let buildings = $derived(
+  [
+    ...new Map(
+      places.map(row => {
+        const owner =
+          row.kind === 'building' ? row : (row.building ?? row.premises ?? row)
+        return [owner.id, owner] as const
+      }),
+    ).values(),
+  ].sort(
+    (a, b) =>
+      Number(!a.address) - Number(!b.address) ||
+      collator.compare(
+        a.addressSortKey || a.address || '',
+        b.addressSortKey || b.address || '',
+      ) ||
+      collator.compare(a.address || '', b.address || '') ||
+      collator.compare(a.name, b.name),
+  ),
+)
+let assigned = $derived(places.find(row => row.id === indoorId))
+let parent = $derived(
+  buildings.find(
+    row =>
+      row.id === ownerId || row.id === (assigned?.building ?? assigned?.premises)?.id,
+  ),
+)
+const hasBuilding = $derived(parent?.kind === 'building')
+const visibleRealm = $derived(record || hasBuilding ? draftRealm : null)
+let parts = $derived(
+  places.filter(
+    row =>
+      row.kind === 'building_part' && (row.building ?? row.premises)?.id === parent?.id,
+  ),
+)
+let mapOptions = $derived([
+  ...new Map(
+    [
+      ...parts.flatMap(recorderMaps),
+      ...(parent ? recorderMaps(parent) : []),
+      ...(assigned ? assigned.maps : []),
+    ].map(row => [row.id, row]),
+  ).values(),
+])
+let map = $derived<RecorderMap | undefined>(
+  locked && indoor
+    ? {
+        id: indoor.mapId,
+        hash: indoor.hash,
+        name: indoor.mapId,
+        unitId: null,
+        calibration: mapOptions.find(
+          row => row.id === indoor?.mapId && row.hash === indoor?.hash,
+        )?.calibration,
+      }
+    : (mapOptions.find(row => row.id === (selectedMap || indoor?.mapId)) ??
+        mapOptions[0]),
+)
+let units = $derived(
+  parts.flatMap(row =>
+    row.maps
+      .filter(link => link.id === map?.id && link.unitId)
+      .map(link => ({ id: row.id, unitId: link.unitId!, name: row.name })),
+  ),
+)
+let activeTitle = $derived(
+  (indoor?.unitLocationId &&
+    places.find(place => place.id === indoor?.unitLocationId)?.name) ||
+    (indoor?.unitLabel && partLabel(indoor.unitLabel)) ||
+    (assigned?.kind === 'building_part' ? assigned.name : '') ||
+    (record ? parent?.name : ''),
+)
+const titleAlreadyShown = $derived(
+  record
+    ? activeTitle === record.title
+    : activeTitle === parent?.name || activeTitle === parent?.address,
+)
+
+let facade = $derived(outdoor && 'surface' in outdoor ? outdoor : null)
+function chooseOwner(next: string): void {
+  if (next === parent?.id) return
+  ownerId = next
+  indoorId = next
+  selectedMap = ''
+  draftRealm = preferredRealm() ?? draftRealm
+  modelCamera = null
+  modelDimensions = null
+  floorCamera = null
+  previousRealm = null
+  indoor = null
+  outdoor = null
+}
+function changeRealm(next: SpatialRealm): void {
+  if (parent?.kind !== 'building' || draftRealm === next) return
+  previousRealm = visibleRealm
+  ownerId = parent.id
+  draftRealm = next
+  try {
+    localStorage.setItem('recorder-last-realm', next)
+  } catch {
+    /* Keep the in-memory selection. */
+  }
 }
 </script>
-{#if !record}
-  <RealmSelector
-    value={realm}
-    onchange={r => {
-      if (realm !== r) {
-        choose(activeId, null)
-        onrealm(r)
-      }
-    }}
-  />
-  <Selector
-    label={t('location')}
-    options={locations}
-    wheel
-    value={activeId}
-    onchange={id => choose(id, null)}
-  />
-{/if}
-{#if (record?.spatialRealm ?? realm) === 'interior'}
-  {#if map}
-    {#if !record && new Set(maps.map(row => row.id)).size > 1}
-      <label class="text-muted grid min-w-0 gap-1 text-sm"
-        >{t('drawing')}
-        <select
-          data-recorder-select
-          class="bg-panel min-h-12 w-full min-w-0 rounded-xl pr-11"
-          value={map.id}
-          onchange={event => {
-            choose(activeId, null)
-            chosenMap = event.currentTarget.value
-          }}
-        >
-          {#each [
-            ...new Map(maps.map(row => [row.id, row])).values(),
-          ] as item (item.id)}
-            <option value={item.id}>{item.name}</option>
-          {/each}
-        </select>
-      </label>
+
+{#snippet emptyMap(message: string)}
+  <div
+    class="grid min-h-48 flex-1 place-content-center justify-items-center gap-2 px-5 text-center"
+  >
+    <BuildingIllustration />
+    <p class="text-muted max-w-64 text-sm" role="status">{message}</p>
+  </div>
+{/snippet}
+
+<div
+  inert={saving || updating}
+  class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto"
+>
+  {#if !locked}
+    <div class="grid grid-cols-[minmax(0,1fr)_auto] items-stretch gap-2">
+      <Selector
+        label={t('building')}
+        autoOpen={chooseAddress && !id}
+        showLabel={false}
+        icon="building"
+        options={buildings}
+        value={parent?.id ?? ''}
+        onchange={chooseOwner}
+        searchable
+      />
+      <RealmSelector
+        value={visibleRealm}
+        disabled={!hasBuilding}
+        onchange={changeRealm}
+      />
+    </div>
+  {:else}
+    <h2 class="text-xl font-semibold">{record?.title || t('location_map')}</h2>
+  {/if}
+  {#if visibleRealm === 'interior' && map}
+    {#if mapOptions.length > 1 && !locked}
+      <Selector
+        label={t('drawing')}
+        icon="layer"
+        options={mapOptions}
+        value={map.id}
+        onchange={next => {
+          floorCamera = null
+          selectedMap = next
+          indoor = null
+          indoorId = parent?.id ?? ownerId
+        }}
+      />
     {/if}
-    <IndoorDrawing
-      {map}
-      pin={indoorPin?.mapId === map.id && indoorPin.hash === map.hash
-        ? indoorPin
-        : null}
-      {units}
-      locationId={activeId}
-      onpick={record ? undefined : (point, id) => choose(id, point)}
-    />
-  {:else}
-    <p role="status">{t('no_published_floor_plan_is_linked_to_this_location')}</p>
+    {#if activeTitle && !titleAlreadyShown}
+      <h3 aria-live="polite" class="font-semibold">{activeTitle}</h3>
+    {/if}
   {/if}
-{:else}
-  {#if exteriorUrl}
-    {#key exteriorUrl}
-      <BuildingModel url={exteriorUrl} />
-    {/key}
-  {:else}
-    <p role="status">{t('no_linked_building_model')}</p>
+  <!-- Keep the outgoing view available for crossfade without reserving space for its controls. -->
+  <div
+    class="relative grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(14rem,1fr)_auto] gap-3"
+    class:hidden={!visibleRealm}
+  >
+    {#if visibleRealm === 'interior' ||
+      previousRealm === 'interior' ||
+      (hasBuilding && map && parent?.exteriorUrl)}
+      <div
+        data-locator-panel="interior"
+        inert={visibleRealm !== 'interior'}
+        aria-hidden={visibleRealm !== 'interior'}
+        class={[
+          'grid min-h-0 gap-3 transition-opacity duration-500 motion-reduce:transition-none',
+          visibleRealm === 'interior'
+            ? 'col-start-1 row-span-2 row-start-1 grid-rows-subgrid'
+            : 'absolute inset-0 grid-rows-[minmax(0,1fr)_auto]',
+        ]}
+        class:opacity-0={visibleRealm !== 'interior'}
+        class:pointer-events-none={visibleRealm !== 'interior'}
+        class:z-10={visibleRealm === 'interior'}
+      >
+        {#if map}
+          {#key map.id + map.hash}
+            <IndoorDrawing
+              {map}
+              controls={!locked}
+              {modelCamera}
+              {modelDimensions}
+              active={visibleRealm === 'interior'}
+              oncamera={camera => {
+                floorCamera = camera
+              }}
+              street={parent?.streetName ?? ''}
+              pin={indoor}
+              {units}
+              locationId={indoorId}
+              buildingId={parent?.id || ownerId}
+              onpick={locked
+                ? undefined
+                : (point, next) => {
+                    indoor = point
+                    indoorId = next
+                  }}
+            />
+          {/key}
+        {:else}
+          {@render emptyMap(t('no_published_floor_plan_is_linked_to_this_location'))}
+          {#if !record && parts.length}
+            <Selector
+              label={t('building_part')}
+              icon="building_part"
+              options={parts}
+              value={indoorId}
+              onchange={next => {
+                indoorId = next
+                indoor = null
+              }}
+            />
+          {/if}
+        {/if}
+      </div>
+    {/if}
+    {#if visibleRealm === 'exterior' ||
+      previousRealm === 'exterior' ||
+      (hasBuilding && map && parent?.exteriorUrl)}
+      <div
+        data-locator-panel="exterior"
+        inert={visibleRealm !== 'exterior'}
+        aria-hidden={visibleRealm !== 'exterior'}
+        class={[
+          'grid min-h-0 gap-3 transition-opacity duration-500 motion-reduce:transition-none',
+          visibleRealm === 'exterior'
+            ? 'col-start-1 row-span-2 row-start-1 grid-rows-subgrid'
+            : 'absolute inset-0 grid-rows-[minmax(0,1fr)_auto]',
+        ]}
+        class:opacity-0={visibleRealm !== 'exterior'}
+        class:pointer-events-none={visibleRealm !== 'exterior'}
+        class:z-10={visibleRealm === 'exterior'}
+      >
+        {#if record && outdoor && 'point' in outdoor}
+          <ExteriorDrawing
+            places={[]}
+            locationId={id}
+            point={outdoor.point}
+            onpick={locked
+              ? undefined
+              : point => {
+                  outdoor = { realm: 'exterior', point }
+                }}
+          />
+        {:else if parent?.exteriorUrl}
+          <BuildingModel
+            url={parent.exteriorUrl}
+            point={parent.point}
+            active={visibleRealm === 'exterior'}
+            {floorCamera}
+            ondimensions={dimensions => {
+              modelDimensions = dimensions
+            }}
+            oncamera={camera => {
+              modelCamera = camera
+            }}
+            pin={facade}
+            readonly={locked}
+            onpick={point => {
+              outdoor = point
+            }}
+          />
+        {:else}
+          {@render emptyMap(t('no_linked_building_model'))}
+        {/if}
+      </div>
+    {/if}
+  </div>
+  {#if !visibleRealm && !locked}
+    {@render emptyMap(
+      hasBuilding ? t('choose_building_view') : t('choose_building_for_map'),
+    )}
   {/if}
-  <ExteriorDrawing
-    places={record ? [] : locations}
-    locationId={activeId}
-    point={currentPin?.realm === 'exterior' ? currentPin.point : null}
-    onpick={record
-      ? undefined
-      : (point, id) => choose(id, { realm: 'exterior', point })}
-  />
-{/if}
-{#if !record}
-  {#if (map && realm === 'interior') || realm === 'exterior'}
-    <p class="text-muted text-sm">
-      {currentPin ? t('pin_placed') : t('tap_the_map_to_place_a_pin')}
-    </p>
+</div>
+<footer
+  class="bg-canvas mt-auto flex shrink-0 gap-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+>
+  {#if failure}
+    <p role="alert" class="text-danger">{failure}</p>
   {/if}
   <button
     type="button"
-    disabled={!activeId}
-    class="bg-accent text-on-accent min-h-14 rounded-xl font-semibold"
-    onclick={() => onuse(activeId, currentPin)}
+    class="border-line min-h-12 flex-1 rounded-xl border"
+    disabled={saving || updating}
+    onclick={locked ? editLocation : oncancel}
   >
-    {t('use_location')}
+    {locked ? t('edit') : t('cancel')}
   </button>
-{/if}
+  {#if !locked}
+    <button
+      type="button"
+      disabled={!id || saving || updating || !canCapture}
+      aria-busy={saving || updating}
+      class="bg-accent text-on-accent min-h-12 flex-1 rounded-xl font-semibold disabled:opacity-40"
+      onclick={() =>
+        record ? saveLocation() : onuse(id, visibleRealm, visibleRealm ? marker : null)}
+    >
+      {t('accept')}
+    </button>
+  {/if}
+</footer>

@@ -21,6 +21,7 @@ let {
   prefetchKey = null,
   initialResults = [],
   noResultsText = m.omni__no_results(),
+  searchAction,
   onInput,
   userQueryParams,
   excludeIds = [],
@@ -304,6 +305,9 @@ $effect(() => {
                 />
               {/if}
             {/each}
+            {#if !isLoading}
+              {@render searchAction?.(query)}
+            {/if}
           </div>
         </div>
       </div>
@@ -321,6 +325,7 @@ $effect(() => {
             >
               {noResultsText}
             </div>
+            {@render searchAction?.(query)}
           </div>
         </div>
       </div>

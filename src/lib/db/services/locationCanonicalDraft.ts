@@ -10,6 +10,7 @@ import {
 } from '../schema/location'
 import { locationCanonicalDraft } from '../schema/locationCanonicalDraft'
 // DOMAIN
+import { completeBuildingPartNames } from '#lib/indoor/buildingPartVocabulary.js'
 import { LocationFactsSchema } from '#lib/locations/validation.js'
 import { serializeLocationFacts } from '#lib/locations/factsSnapshot.js'
 import { deriveLocationId } from '#lib/locations/id.server.js'
@@ -62,6 +63,8 @@ export async function createCanonicalLocationDraft(
     return { locationId: prior.locationId, existing: true }
   }
   const facts = LocationFactsSchema.parse(input.facts)
+  if (input.kind === 'building_part')
+    facts.names = completeBuildingPartNames(facts.names)
   if (facts.entity && facts.entity.kind !== input.kind)
     throw new Error('Draft facts classification differs from identity')
   const id = deriveLocationId('canonical-draft', input.sourceKey)
@@ -190,6 +193,7 @@ export async function updateCanonicalLocationDraft(
     sourceRevisionId: string
     expectedDraftVersion: string
     facts: LocationFacts
+    statements?: import('drizzle-orm/batch').BatchItem<'sqlite'>[]
   },
 ): Promise<string | null> {
   const current = await db.get<{ kind: string; rawSource: string }>(
@@ -216,6 +220,7 @@ export async function updateCanonicalLocationDraft(
       AND r.contentHash=${input.expectedDraftVersion}
       AND r.version=(SELECT max(version) FROM locationRevision WHERE locationId=l.id))`
   const result = await executeRevisionBatch(db, guard, [
+    ...(input.statements ?? []),
     db
       .update(locationRevisionInput)
       .set({ facts: sql`${serialized}`, contentHash })

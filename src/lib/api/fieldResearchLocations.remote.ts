@@ -15,6 +15,7 @@ import {
 import { requireResearchSessionAccess } from '#lib/fieldResearch/access.js'
 import { researchConfigurationVersion } from '#lib/fieldResearch/configuration.js'
 import { readResearchSession } from '#lib/db/services/fieldResearch.js'
+import { readMarkerDistricts } from '#lib/db/services/addressDivisions.js'
 import { locationReadFields } from '#lib/db/services/locationReadProjection.js'
 import {
   emptyFeatureAddress,
@@ -22,12 +23,27 @@ import {
 } from '#lib/addresses/featureAddress.js'
 import { LocationFootprintSchema } from '#lib/locations/footprint.js'
 import type { FeatureAddress } from '#lib/addresses/featureAddress.js'
+import {
+  isPhysicalBuildingParent,
+  physicalBuildingMembers,
+} from '#lib/db/services/physicalBuilding.js'
+import type { PhysicalBuildingMember } from '#lib/locations/physicalBuilding.js'
+import { addressComponentValue } from '#lib/addresses/presentation.js'
+import { researchStreetAddresses } from '#lib/fieldResearch/locationStreets.js'
+import type { LocalLocationAddress } from '#lib/addresses/localLocationAddress.js'
+import { canonicalLocationSQL } from '#lib/db/services/locationRedirect.js'
+import { currentAddressLinks } from '#lib/db/services/buildingAddressLinks.js'
 import { listLocationResources } from '#lib/db/services/locationDirectory.js'
 import { executeRevisionBatch } from '#lib/db/services/revisionBatch.js'
 import {
   researchLocationDescendants,
   researchLocationDescendantsSQL,
+  researchLocationInclusionSQL,
 } from '#lib/db/services/fieldResearchLocations.js'
+
+import { exteriorGalleryModel } from '#lib/locations/exterior/gallery.server.js'
+
+import { hasLocationRelationshipsSQL } from '#lib/db/services/locationRelationshipReview.js'
 
 const id = z.string().min(1).max(100)
 const kind = z.enum(['premises', 'building', 'building_part'])
@@ -58,7 +74,11 @@ export const searchResearchLocations = guardedQuery(
  * @param input Session identity and optional revision cache key. @returns The session's vetted Locations.
  */
 export const getResearchLocations = guardedQuery(
-  z.object({ sessionId: id, revision: z.number().int().nonnegative().optional() }),
+  z.object({
+    sessionId: id,
+    revision: z.number().int().nonnegative().optional(),
+    includeDistricts: z.boolean().optional(),
+  }),
   async (input, ctx) => {
     await requireResearchSessionAccess(ctx, input.sessionId)
     const session = await readResearchSession(ctx.db, input.sessionId)
@@ -67,53 +87,176 @@ export const getResearchLocations = guardedQuery(
       ctx.db,
       sql`l.id`,
       sql`r.facts`,
-      sql`${session.organisationId}`,
+      sql`scope.organisationId`,
       sql`r.id`,
     )
+    // Read retained selections on databases that predate the membership backfill.
+    // Once migrated, only effective membership assertions can expose a member.
+    const members = sql`CASE WHEN EXISTS(
+      SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='location_composition_member'
+    ) THEN ${physicalBuildingMembers(sql`l.id`, session.organisationId)}
+    WHEN l.ownerOrganisationId=scope.organisationId THEN (
+      SELECT json_group_array(json(member)) FROM (
+        SELECT v.rawSource->'$.member' member FROM locationRevision v
+        WHERE v.locationId=l.id AND json_extract(v.rawSource,'$.kind')='physical-building-member'
+        ORDER BY v.version
+      )
+    ) ELSE '[]' END`
     const rows = await ctx.db.all<{
       id: string
       kind: string
       names: string
+      confirmedUnnamed: number | null
       footprint: string | null
       location: string
+      linkedAddresses: string
+      members: string
+      editableParent: number
+      hasRelationships: number
+      inclusion: string
+      assetId: string | null
+      frontViewId: string | null
+      sourceModelId: string | null
+      interiorMaps: string
     }>(
-      sql`SELECT l.id,l.matchingType kind,coalesce(json_extract(r.facts,'$.common.footprint'),json_extract(r.facts,'$.footprint')) footprint,${fields.names} names,${fields.location} location FROM fieldResearchSessionLocation sl JOIN location l ON l.id=sl.locationId LEFT JOIN locationRevisionContent r ON r.locationId=l.id AND r.version=(SELECT max(version) FROM locationRevisionContent WHERE locationId=l.id AND (l.state!='linked' OR origin='saanseoi')) WHERE sl.sessionId=${input.sessionId} AND l.state!='redirect' AND (l.state!='manual' OR l.ownerOrganisationId=${session.organisationId}) ORDER BY l.id`,
+      sql`WITH scope(organisationId) AS (VALUES (${session.organisationId}))
+        SELECT l.id,l.matchingType kind,
+          CASE WHEN l.matchingType='building' THEN ${hasLocationRelationshipsSQL(sql`sl.locationId`, sql`scope.organisationId`)} ELSE 0 END hasRelationships,
+          CASE WHEN l.matchingType IN ('building','premises') THEN ${researchLocationInclusionSQL(sql`sl.locationId`, session.organisationId, sql`sl.sessionId`)} ELSE '{"total":0,"included":0}' END inclusion,
+          exterior.assetId,exterior.sourceModelId,
+          (SELECT a.alignment->>'$.frontViewId' FROM locationExteriorAlignment a
+           WHERE a.locationId=exterior.locationId AND a.assetId=exterior.assetId AND a.geometryId=exterior.assetId
+           ORDER BY a.revision DESC LIMIT 1) frontViewId,
+          (SELECT json_group_array(json_object('id',id,'name',name,'hash',publishedHash)) FROM (
+            SELECT m.id,m.name,m.publishedHash FROM locationPremisesMap link JOIN premisesMap m ON m.id=link.mapId
+            WHERE link.locationId=l.id AND m.publishedHash IS NOT NULL
+            UNION
+            SELECT m.id,m.name,m.publishedHash FROM premisesMapUnit unit JOIN premisesMap m ON m.id=unit.mapId
+            WHERE unit.locationId=l.id AND m.publishedHash IS NOT NULL ORDER BY name,id
+          )) interiorMaps,
+          (l.ownerOrganisationId=scope.organisationId AND l.state='unresolved' AND l.matchingType='building'
+           AND ${isPhysicalBuildingParent(sql`l.id`)}) editableParent,
+          CASE WHEN l.matchingType='building' THEN ${members} ELSE '[]' END members,
+          (SELECT json_group_array(json(i18n)) FROM (
+            SELECT coalesce(ar.components->'$.i18n','{}') i18n ${currentAddressLinks(session.organisationId)}
+            AND ${canonicalLocationSQL(sql`r.locationId`)}=l.id
+            ORDER BY r.priority IS NULL,r.priority,r.relationshipId)) linkedAddresses,
+          coalesce(json_extract(r.facts,'$.common.footprint'),json_extract(r.facts,'$.footprint')) footprint,
+          ${fields.names} names,${fields.confirmedUnnamed} confirmedUnnamed,${fields.location} location
+        FROM scope CROSS JOIN fieldResearchSessionLocation sl JOIN location l ON l.id=sl.locationId
+        LEFT JOIN locationExteriorModel exterior ON exterior.locationId=l.id
+        LEFT JOIN locationRevisionContent r ON r.locationId=l.id AND r.version=(
+          SELECT max(version) FROM locationRevisionContent WHERE locationId=l.id AND (l.state!='linked' OR origin='saanseoi'))
+        WHERE sl.sessionId=${input.sessionId} AND l.state!='redirect'
+          AND (l.state!='manual' OR l.ownerOrganisationId=${session.organisationId}) ORDER BY l.id`,
     )
-    return rows
-      .map(row => {
-        const names: Record<string, string> = JSON.parse(row.names ?? '{}')
-        const location: {
-          address?: FeatureAddress['source']
-          geometry?: { coordinates?: [number, number] }
-        } = JSON.parse(row.location ?? '{}')
-        const addressValue = emptyFeatureAddress()
-        if (location.address) addressValue.source = location.address
-        const address = getAddressDisplay(addressValue, 'en')
-        const name =
-          names.en?.trim() ||
-          Object.values(names).find(value => value.trim()) ||
-          address ||
-          (row.kind === 'building'
-            ? 'Unnamed building'
-            : row.kind === 'building_part'
-              ? 'Unnamed building part'
-              : 'Unnamed premises')
-        const footprint = LocationFootprintSchema.safeParse(
-          JSON.parse(row.footprint ?? 'null'),
+    const exteriors = await Promise.all(
+      rows.map(row => exteriorGalleryModel(ctx.db, ctx.event.locals.platform, row)),
+    )
+    const locations = rows.map((row, index) => {
+      const names: Record<string, string> = JSON.parse(row.names ?? '{}')
+      const location: {
+        address?: FeatureAddress['source']
+        geometry?: { coordinates?: [number, number] }
+      } = JSON.parse(row.location ?? '{}')
+      const addressValue = emptyFeatureAddress()
+      if (location.address) addressValue.source = location.address
+      const address = getAddressDisplay(addressValue, 'en', [], row.kind)
+      const footprint = LocationFootprintSchema.safeParse(
+        JSON.parse(row.footprint ?? 'null'),
+      )
+      const members = JSON.parse(row.members) as PhysicalBuildingMember[]
+      const interiorMaps = JSON.parse(row.interiorMaps) as {
+        id: string
+        name: string
+        hash: string
+      }[]
+      const choices = JSON.parse(row.linkedAddresses) as LocalLocationAddress['i18n'][]
+      const linked = choices.flatMap(locales => {
+        const value = locales.en ?? Object.values(locales)[0]
+        if (!value) return []
+        return researchStreetAddresses(
+          value.formattedAddress ?? '',
+          value.streetName ?? '',
+          value.buildingNumberExpression ||
+            [value.buildingNumberFrom, value.buildingNumberTo]
+              .filter(Boolean)
+              .join(value.buildingNumberConnector || '-'),
         )
-        return {
-          id: row.id,
-          kind: row.kind,
-          name,
-          address,
-          coordinates: location.geometry?.coordinates ?? null,
-          footprint:
-            footprint.success && footprint.data.mode === 'inline'
-              ? footprint.data.geometry
-              : null,
-        }
       })
-      .sort((a, b) => a.name.localeCompare(b.name))
+      // Prefer the existing English presentation and use a structured local street when only Chinese is available.
+      const streetLocale =
+        (['en', 'zhHant', 'zhHans'] as const).find(locale =>
+          addressComponentValue(addressValue, locale, 'streetName'),
+        ) ?? 'en'
+      const primary = researchStreetAddresses(
+        address || getAddressDisplay(addressValue, streetLocale, [], row.kind),
+        addressComponentValue(addressValue, streetLocale, 'streetName'),
+        addressComponentValue(addressValue, streetLocale, 'buildingNumberExpression'),
+      )
+      // The physical building's default display already summarizes its member addresses by street.
+      const memberAddresses = members.flatMap(member =>
+        member.addresses.flatMap(candidate => {
+          const locale = candidate.display.en ? 'en' : Object.keys(candidate.display)[0]
+          const street = candidate.streets?.[locale]
+          return researchStreetAddresses(
+            candidate.display[locale] ?? '',
+            street?.name,
+            street?.number,
+          ).filter(
+            entry =>
+              entry.street && !primary.some(line => line.street === entry.street),
+          )
+        }),
+      )
+      const streetAddresses = [
+        ...linked,
+        ...memberAddresses,
+        ...primary.filter(
+          line => line.street || (!linked.length && !memberAddresses.length),
+        ),
+      ]
+      return {
+        id: row.id,
+        kind: row.kind,
+        names,
+        confirmedUnnamed: row.confirmedUnnamed === 1,
+        address,
+        canEditPhysicalBuilding: Boolean(row.editableParent),
+        hasRelationships: Boolean(row.hasRelationships),
+        inclusion: JSON.parse(row.inclusion) as { total: number; included: number },
+        hasExteriorMap: Boolean(row.assetId),
+        ...exteriors[index],
+        hasInteriorMap: interiorMaps.length > 0,
+        interiorMaps,
+        members: members.map(member => ({
+          locationId: member.childLocationId,
+          source: member.source,
+          outlineRole: member.outlineRole,
+          coordinates: member.coordinates,
+          addresses: member.addresses.map(({ id, display, streets }) => ({
+            id,
+            display,
+            streets,
+          })),
+        })),
+        linkedAddresses: linked.map(entry => entry.label),
+        streetAddresses,
+        coordinates: location.geometry?.coordinates ?? null,
+        footprint:
+          footprint.success && footprint.data.mode === 'inline'
+            ? footprint.data.geometry
+            : null,
+      }
+    })
+    // Only District grouping needs the published boundary geometry.
+    const districts = input.includeDistricts
+      ? await readMarkerDistricts(ctx.db, locations)
+      : null
+    return locations.map(location => ({
+      ...location,
+      districts: districts?.get(location.id) ?? [],
+    }))
   },
 )
 

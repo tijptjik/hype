@@ -1,39 +1,133 @@
 <script lang="ts">
 // SVELTE
+import { page } from '$app/state'
 import { onDestroy, onMount } from 'svelte'
 // TAURI
 import { isTauri } from '@tauri-apps/api/core'
 // I18N
 import { t, errorMessage } from '#lib/i18n/index.js'
 // API
-import { connect, disconnect, connectionHint } from '#lib/hype.js'
+import { exchangeSignIn, disconnect, connectionHint } from '#lib/hype.js'
+import {
+  clearSignIn,
+  openSignIn,
+  savedSignIn,
+  signInDecision,
+  startSignIn,
+  type SignInAttempt,
+} from '#lib/signIn.js'
+import { setThumbnailAccount } from '#lib/thumbnailCache.js'
+import { openRecordCache, type RecordCache } from '#lib/recordCache.js'
+import { setAssetAccount } from '#lib/assetCache.js'
 import { recorderAccount } from '#lib/api/recorderAccount.remote.js'
+import { PhotoQueue } from '#lib/photoQueue.svelte.js'
 import SessionWorkspace from '#lib/SessionWorkspace.svelte'
+// COMPONENTS
+import CommunityIcon from '../../../../src/lib/bits/custom/icon/CommunityIcon.svelte'
+import RecorderSignInFrame from '../../../../src/lib/bits/patterns/recorder/RecorderSignInFrame.svelte'
+import RecorderWordmark from '../lib/RecorderWordmark.svelte'
+import {
+  actionShape,
+  primaryAction,
+} from '../../../../src/lib/bits/patterns/recorder/RecorderSignInFrame.styles'
 // STYLES
 import '../app.css'
 
-let code = $state('')
+let attempt = $state<SignInAttempt>()
 let busy = $state(false)
 let signedIn = $state(false)
+let checkingSession = $state(true)
+let retryAccount = $state(false)
 let account = $state<Awaited<ReturnType<typeof recorderAccount>>>(null)
+let uploads = $state.raw<PhotoQueue>()
+let recordCache = $state.raw<RecordCache>()
 let message = $state('')
-let pending = $state<AbortController>()
-onDestroy(() => pending?.abort())
+let redeeming = false
+// The native navigation dispatcher receives system gestures before WebView pointer events.
+$effect(() => {
+  window.RecorderPhotoViewer?.postMessage(
+    signedIn && page.state.photoViewer ? 'open' : 'closed',
+  )
+})
+let mounted = false
+onDestroy(() => {
+  mounted = false
+  if (typeof window !== 'undefined') window.RecorderPhotoViewer?.postMessage('closed')
+  uploads?.close()
+})
 onMount(() => {
-  if (isTauri()) void restoreSession()
+  mounted = true
+  if (isTauri()) void initialize()
+  else checkingSession = false
+  return () => {
+    if (window.RecorderSignIn) window.RecorderSignIn.onmessage = null
+  }
 })
 
-async function restoreSession(): Promise<void> {
+/** Restore the account first, then accept warm or cold Android callbacks. */
+async function initialize(): Promise<void> {
+  await restoreSession()
+  if (!mounted) return
+  if (signedIn) clearSignIn()
+  else attempt = savedSignIn()
+  const bridge = window.RecorderSignIn
+  if (bridge) {
+    bridge.onmessage = event => {
+      void completeSignIn(event.data)
+    }
+    bridge.postMessage('ready')
+  }
+}
+
+$effect(() => {
+  if (!attempt || busy) return
+  const timer = setTimeout(
+    () => {
+      cancelSignIn()
+      message = t('sign_in_expired_try_again')
+    },
+    Math.max(0, attempt.expires - Date.now()),
+  )
+  return () => clearTimeout(timer)
+})
+
+/** Select the same verified owner for records, originals, thumbnails and map assets.
+ * @param id Verified account, or null when signing out.
+ * @returns Once the device caches are ready.
+ */
+async function setCacheAccount(id: string | null): Promise<void> {
+  const [records] = await Promise.all([
+    openRecordCache(id),
+    setAssetAccount(id),
+    setThumbnailAccount(id),
+  ])
+  recordCache = records
+}
+
+/** Loads the device's saved session, including one just issued by browser approval.
+ * @param justConnected Whether a successful exchange should have saved a session.
+ * @returns After updating the account or presenting a retry.
+ */
+async function restoreSession(justConnected = false): Promise<void> {
   busy = true
+  message = ''
   try {
     const identity = recorderAccount()
     await identity.refresh()
     account = await identity
+    await setCacheAccount(account?.id ?? null)
+    uploads?.close()
+    uploads = account ? new PhotoQueue(account.id) : undefined
+    await uploads?.restore()
     signedIn = Boolean(account)
+    retryAccount = false
+    if (justConnected && !account) message = t('could_not_verify_the_connected_account')
   } catch {
+    retryAccount = true
     message = connectionHint
   } finally {
     busy = false
+    checkingSession = false
   }
 }
 
@@ -42,33 +136,56 @@ async function signIn(): Promise<void> {
     message = t('open_hype_recorder_on_your_device_to_sign_in')
     return
   }
-  const attempt = new AbortController()
-  pending = attempt
+  if (!window.RecorderSignIn) {
+    message = t('update_webview_for_sign_in')
+    return
+  }
   busy = true
   message = ''
   try {
-    await connect(value => {
-      code = value
-    }, attempt.signal)
-    const identity = recorderAccount()
-    await identity.refresh()
-    account = await identity
-    if (!account)
-      throw new Error(
-        t('could_not_verify_the_connected_account_sign_out_and_try_again'),
-      )
-    signedIn = true
+    attempt ??= startSignIn()
+    await openSignIn(attempt)
+  } catch {
+    message = t('could_not_open_approval')
+  } finally {
+    busy = false
+  }
+}
+function cancelSignIn(): void {
+  attempt = undefined
+  clearSignIn()
+  message = ''
+}
+async function completeSignIn(value: string): Promise<void> {
+  if (!attempt || signedIn || redeeming) return
+  const decision = signInDecision(value, attempt)
+  if (!decision) return
+  if (decision === 'cancel') {
+    cancelSignIn()
+    return
+  }
+  redeeming = true
+  busy = true
+  try {
+    await exchangeSignIn(decision.code, attempt.verifier, attempt.state)
+    cancelSignIn()
+    await restoreSession(true)
   } catch (cause) {
-    if (!attempt.signal.aborted)
+    cancelSignIn()
+    // A lost exchange response can still have installed the native session cookie.
+    await restoreSession()
+    if (!signedIn && !retryAccount)
       message = errorMessage(cause, 'could_not_connect_to_hype')
   } finally {
-    pending = undefined
+    redeeming = false
     busy = false
-    code = ''
   }
 }
 async function signOut(): Promise<void> {
   await disconnect()
+  uploads?.close()
+  uploads = undefined
+  await setCacheAccount(null)
   account = null
   signedIn = false
   message = ''
@@ -76,62 +193,66 @@ async function signOut(): Promise<void> {
 </script>
 
 <svelte:head><title>{t('hype_recorder')}</title></svelte:head>
-{#if signedIn}
+<svelte:window ononline={() => uploads?.retry()} />
+{#if checkingSession}
   <main
-    class="mx-auto flex min-h-svh max-w-lg flex-col gap-3 px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[calc(5rem+env(safe-area-inset-bottom))]"
+    class="mx-auto grid min-h-svh max-w-lg content-start gap-4 p-4 pt-[max(1rem,env(safe-area-inset-top))]"
+    aria-busy="true"
+    aria-label={t('connecting')}
   >
-    <SessionWorkspace {message} {account} onSignOut={signOut} />
+    <div class="bg-raised h-12 w-2/3 animate-pulse rounded-xl"></div>
+    {#each [0, 1, 2] as item (item)}
+      <div class="bg-raised h-24 animate-pulse rounded-xl"></div>
+    {/each}
+  </main>
+{:else if signedIn && uploads && recordCache}
+  <main
+    class={[
+      'mx-auto flex w-full flex-col gap-3 px-4',
+      !['globalMap', 'sessionMap'].includes(page.state.recorder?.view ?? '') &&
+        'max-w-lg',
+      !page.state.recorder && 'pt-[max(0.6rem,env(safe-area-inset-top))]',
+      ['map', 'recordMap', 'globalMap', 'sessionMap'].includes(
+        page.state.recorder?.view ?? '',
+      )
+        ? 'h-dvh overflow-hidden'
+        : 'min-h-svh',
+    ]}
+  >
+    <SessionWorkspace {recordCache} {uploads} {message} {account} onSignOut={signOut} />
   </main>
 {:else}
-  <main
-    class="mx-auto flex min-h-svh max-w-lg flex-col justify-between gap-10 px-7 pt-[max(3rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))]"
-  >
-    <header class="flex items-center gap-3 text-sm font-bold tracking-widest">
-      <img src="/icon.png" width="32" height="32" alt=""> {t('hype')}
-    </header>
-    <section class="grid gap-5">
-      <h1 class="text-6xl font-semibold tracking-tight">{t('recorder')}</h1>
-      <p class="text-muted text-lg">
-        {t('sign_in_with_your_hype_account_to_get_ready_for_field_recording')}
-      </p>
-      {#if pending}
-        {#if code}
-          <p>{t('match_this_code_in_your_browser_to_connect_your_account')}</p>
-          <strong class="text-2xl tracking-widest">{code}</strong>
+  <RecorderSignInFrame flyby title={t('recorder')} {message}>
+    {#snippet titleArtwork()}
+      <RecorderWordmark class="w-full" />
+    {/snippet}
+    {#if busy}
+      <div
+        class={[actionShape, 'h-14 animate-pulse bg-[#ff78af]/50']}
+        role="status"
+        aria-label={t('connecting')}
+        aria-busy="true"
+      ></div>
+    {:else}
+      <button
+        type="button"
+        class={primaryAction}
+        style:color="#211326"
+        onclick={() =>
+          attempt ? cancelSignIn() : retryAccount ? restoreSession() : signIn()}
+      >
+        {#if attempt || retryAccount}
+          {attempt ? t('cancel_sign_in') : t('try_again')}
         {:else}
-          <div
-            class="bg-raised h-8 w-40 animate-pulse rounded"
-            role="status"
-            aria-label={t('requesting_a_sign_in_code')}
-            aria-busy="true"
-          ></div>
+          <span class="text-start" style:color="inherit">{t('sign_in_with')}</span>
+          <span
+            style:color="inherit"
+            class="ml-auto flex items-center gap-2 border-l border-current/35 pl-4 text-xl leading-none font-black tracking-[0.035em]"
+          >
+            <CommunityIcon class="size-6 shrink-0" />HYPE
+          </span>
         {/if}
-        <button
-          type="button"
-          class="rounded-xl border p-3"
-          onclick={() => pending?.abort()}
-        >
-          {t('cancel_sign_in')}
-        </button>
-      {:else if busy}
-        <div
-          class="bg-raised h-12 animate-pulse rounded-xl"
-          role="status"
-          aria-label={t('connecting')}
-          aria-busy="true"
-        ></div>
-      {:else}
-        <button
-          type="button"
-          class="bg-accent text-on-accent rounded-xl p-3 font-semibold"
-          onclick={signIn}
-        >
-          {t('sign_in_with_hype')}
-        </button>
-      {/if}
-      {#if message}
-        <p role="status">{message}</p>
-      {/if}
-    </section>
-  </main>
+      </button>
+    {/if}
+  </RecorderSignInFrame>
 {/if}

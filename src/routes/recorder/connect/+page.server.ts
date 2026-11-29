@@ -15,5 +15,9 @@ export const load: PageServerLoad = ({ locals, url, setHeaders }) => {
   if (!locals.user || locals.user.isAnonymous) {
     redirect(303, '/signin?returnTo=' + encodeURIComponent(url.pathname + url.search))
   }
-  return { code, name: locals.user.name || locals.user.id }
+  return {
+    code,
+    name: locals.user.name || locals.user.id,
+    returnToRecorder: url.searchParams.get('return') === 'recorder',
+  }
 }

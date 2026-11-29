@@ -1,3 +1,5 @@
+import type { RecorderPlacement } from './recorder'
+
 /** Small wire contract keeps database and web-editor dependencies out of the device bundle. */
 export type RecorderField = {
   id: string
@@ -14,6 +16,7 @@ export type RecorderField = {
   values?: {
     id: string
     value: string
+    icon?: string | null
     i18n?: Record<string, { value?: string | null }>
   }[]
 }
@@ -28,10 +31,13 @@ export type RecorderStatus = {
 }
 export type RecorderEditor = {
   id: string
+  description: string
   title: string
   revisionId: string
   version: number
   modifiedAt: string
+  photoRevisions: string[]
+  manageable?: boolean
   editable: boolean
   status: RecorderStatus
   types: { id: string; label: string; kind?: string }[]
@@ -41,4 +47,17 @@ export type RecorderEditor = {
 export type RecorderEdit = Pick<
   RecorderEditor,
   'id' | 'revisionId' | 'version' | 'modifiedAt' | 'status' | 'values'
+> &
+  Partial<Pick<RecorderEditor, 'title' | 'description'>> & {
+    placement?: RecorderPlacement
+  }
+
+/** Saved values and shared field definitions used by the session index. */
+export type RecorderFilterRow = Pick<
+  RecorderEditor,
+  'id' | 'title' | 'description' | 'status' | 'values'
 >
+export type RecorderFilterCatalogue = {
+  layers: Record<string, Pick<RecorderEditor, 'fields' | 'types'>>
+  records: (Omit<RecorderEditor, 'fields' | 'types'> & { layerId: string })[]
+}

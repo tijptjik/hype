@@ -23,6 +23,8 @@ import { parseSessionSettings } from './auth/session-settings'
 import { requireAvailableAuthUser } from './auth/account-state.server'
 import { breadlineClaimIntegration } from './auth/breadline-claim.server'
 import { passwordSetup } from './auth/password-setup.server'
+import { recorderSignIn } from './auth/recorder-signin.server'
+import { claimInvitationsOnSignIn } from './invitations/claim.server'
 import { enrolOrganisationUserOnSignIn } from './organisation-users/enrol.server'
 import { devPersonaPlugin } from './auth/dev-persona.server'
 import { isDevPersona, isDevPersonaHost } from './auth/dev-personas'
@@ -278,6 +280,7 @@ function createAuthInstance(
               hub?.id ?? null,
               hub?.code === 'core',
             )
+            await claimInvitationsOnSignIn(db, session.userId)
           },
         },
       },
@@ -435,6 +438,7 @@ function createAuthInstance(
       ...(localPersona ? [devPersonaPlugin(localPersona)] : []),
       emailLink,
       passwordSetup(),
+      recorderSignIn(),
       passkey({
         rpID: new URL(baseURL).hostname,
         rpName: 'HYPE',

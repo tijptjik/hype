@@ -24,6 +24,8 @@ import FeatureFieldLinks from '#lib/bits/patterns/forms/formFeatureField/compone
 import FeatureFieldInterval from '#lib/bits/patterns/forms/formFeatureField/components/FeatureFieldInterval.svelte'
 import FormProjectLayersSection from '#lib/bits/patterns/forms/formProjectLayersSection/FormProjectLayersSection.svelte'
 import DisplayTemplateEditor from '#lib/bits/patterns/forms/displayTemplate/DisplayTemplateEditor.svelte'
+import ResearchSessionSkeleton from './ResearchSessionSkeleton.svelte'
+import ResearchMultiSelectDefault from './ResearchMultiSelectDefault.svelte'
 import * as PropertyCard from '#lib/bits/patterns/cards/layerPropertyCard/components/index.js'
 import { Card, Switch } from '#lib/bits/custom/index.js'
 import { ResourceCard } from '#lib/bits/patterns/cards/resourceCard/index.js'
@@ -33,6 +35,7 @@ import { getAdminCtx } from '#lib/context/admin.svelte.js'
 // DOMAIN
 import { validResearchPropertyDefault } from '#lib/fieldResearch/configurationMigration.js'
 import {
+  resolveResearchConfiguration,
   researchConfigurationVersion,
   researchConfigurationSchema,
   researchPropertyIncluded,
@@ -132,8 +135,41 @@ const templateProperties = $derived([
   ...(data?.properties ?? []).map(property => ({
     path: `properties.${property.id}`,
     label: property.i18n?.en?.label || property.key,
+    code: property.key,
+    options:
+      property.cardinality !== 'many' && property.values?.length
+        ? property.values.map(value => {
+            const label = value.i18n?.en?.value || value.value || value.id
+            return { value: label, label }
+          })
+        : undefined,
   })),
 ])
+
+// Use the same option labels and inherited defaults a new capture will receive.
+const previewValues = $derived.by(() => {
+  if (!settings) return {}
+  const effective = resolveResearchConfiguration(settings, selected?.overrides)
+  const values: Record<string, string | number | boolean | null> = {
+    'session.code': effective.code,
+    'session.sequence': 1,
+  }
+  for (const property of data?.properties ?? []) {
+    const field = effective.properties[property.id]
+    const value = field?.defaultValue
+    if (!field?.isRecordable || value == null) continue
+    const label = (id: string) => {
+      const option = property.values?.find(option => option.id === id)
+      return option?.i18n?.en?.value || option?.value || id
+    }
+    values['properties.' + property.id] = Array.isArray(value)
+      ? value.map(label).join(', ')
+      : property.values?.length
+        ? label(String(value))
+        : value
+  }
+  return values
+})
 
 /** Load the current configuration without creating one for legacy sessions.
  * @returns Once the authorized session settings are available.
@@ -476,12 +512,7 @@ onDestroy(() => {
   {:else if failure && (!settings || !data)}
     <p role="alert" class="text-error mt-4">{failure}</p>
   {:else if !settings || !data}
-    <div
-      class="bg-base-200 mt-4 h-40 animate-pulse rounded-lg"
-      role="status"
-      aria-busy="true"
-      aria-label="Loading session configuration"
-    ></div>
+    <ResearchSessionSkeleton {section} />
   {:else}
     <div class="min-w-0">
       {#if failure}
@@ -747,10 +778,14 @@ onDestroy(() => {
                     own?.defaultValue !== undefined ||
                     (property.values?.length && property.cardinality !== 'many') ||
                     property.dataType === 'boolean'}
-                    <label
-                      for={`${inputId}-property-default-${property.id}`}
+                    <div
                       class="grid min-w-0 grid-cols-[3rem_minmax(0,1fr)] items-center gap-3"
-                      ><span class="text-muted-foreground">Default</span>
+                    >
+                      <label
+                        for={`${inputId}-property-default-${property.id}`}
+                        class="text-muted-foreground"
+                        >Default</label
+                      >
                       {#if isRangeProperty(property)}
                         <FeatureFieldInterval
                           definition={property}
@@ -769,29 +804,19 @@ onDestroy(() => {
                         />
                       {:else if property.values?.length &&
                         property.cardinality === 'many'}
-                        <select
+                        <ResearchMultiSelectDefault
                           id={`${inputId}-property-default-${property.id}`}
-                          class={control}
-                          multiple
-                          {disabled}
+                          label={property.i18n?.en?.label || property.key}
+                          options={property.values.map(value => ({
+                            value: value.id,
+                            label: value.i18n?.en?.value || value.value || value.id,
+                          }))}
                           value={Array.isArray(own?.defaultValue)
                             ? own.defaultValue
                             : []}
-                          onchange={event =>
-                            setPropertyDefault(
-                              property.id,
-                              Array.from(
-                                event.currentTarget.selectedOptions,
-                                option => option.value,
-                              ),
-                            )}
-                        >
-                          {#each property.values as value}
-                            <option value={value.id}>
-                              {value.i18n?.en?.value || value.value}
-                            </option>
-                          {/each}
-                        </select>
+                          {disabled}
+                          onChange={value => setPropertyDefault(property.id, value)}
+                        />
                       {:else if property.values?.length}
                         <Select
                           variant="ghost"
@@ -890,7 +915,7 @@ onDestroy(() => {
                             )}
                         >
                       {/if}
-                    </label>
+                    </div>
                   {/if}
                 </div>
                 <div class="[&_label]:text-muted-foreground flex justify-end px-4 py-2">
@@ -948,7 +973,8 @@ onDestroy(() => {
                 }}
                 properties={templateProperties}
                 allowSequence={true}
-                previewValues={{ 'session.code': settings.code, 'session.sequence': 1 }}
+                {previewValues}
+                ignoreCase
                 isEditing={editing}
                 showLLMButton={false}
                 {disabled}

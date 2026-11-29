@@ -63,6 +63,12 @@ import {
   toProjectProfile,
   toRequestedListState,
 } from '#lib/api/services/project.js'
+import {
+  isAssessmentProperty,
+  isAssessmentAnnotationProperty,
+  normalizeProjectCapabilities,
+  normalizeProjectRoleCapabilities,
+} from '#lib/capabilities.js'
 // AUTHORIZATION
 import {
   authorizeProjectAssignCapabilitiesForSubmission,
@@ -750,6 +756,13 @@ export const projectForm = guardedForm('unchecked', async (input, ctx) => {
       submittedInheritedProperties,
     } = await resolveSubmittedProjectRelations(createData.organisationId as Id)
 
+    if (
+      submittedProjectCapabilities.assessmentPropertyId ||
+      submittedProjectCapabilities.assessmentAnnotationPropertyId
+    )
+      invalid(
+        issue('Save the project and its fields before binding assessment properties.'),
+      )
     await validateUniqueNonReservedCode({
       code: createData.code.trim(),
       isReservedCode,
@@ -844,7 +857,7 @@ export const projectForm = guardedForm('unchecked', async (input, ctx) => {
   if (
     data.capabilities !== undefined &&
     toProjectStableAuthzSignature(data.capabilities) !==
-      toProjectStableAuthzSignature(current.capabilities ?? {})
+      toProjectStableAuthzSignature(normalizeProjectCapabilities(current.capabilities))
   ) {
     submittedDataBeforeHydration.capabilities = data.capabilities
   }
@@ -942,6 +955,32 @@ export const projectForm = guardedForm('unchecked', async (input, ctx) => {
 
   currentEntity.properties = await listResolvedProjectProperties(db, current.id)
 
+  if (
+    data.capabilities?.assessmentPropertyId &&
+    data.capabilities.assessmentPropertyId !==
+      current.capabilities?.assessmentPropertyId &&
+    !currentEntity.properties.some(
+      field =>
+        field.id === data.capabilities?.assessmentPropertyId &&
+        isAssessmentProperty(field),
+    )
+  ) {
+    invalid(issue('Choose a boolean field owned by this project.'))
+  }
+
+  if (
+    data.capabilities?.assessmentAnnotationPropertyId &&
+    data.capabilities.assessmentAnnotationPropertyId !==
+      current.capabilities?.assessmentAnnotationPropertyId &&
+    !currentEntity.properties.some(
+      field =>
+        field.id === data.capabilities?.assessmentAnnotationPropertyId &&
+        isAssessmentAnnotationProperty(field),
+    )
+  ) {
+    invalid(issue('Choose a plain text field owned by this project for annotations.'))
+  }
+
   const licenseTouched = data.license !== undefined && meta?.licenseTouched === true
 
   /* ----------------- */
@@ -971,7 +1010,7 @@ export const projectForm = guardedForm('unchecked', async (input, ctx) => {
       toProjectUserRoleCapabilitiesSignature(
         existingRoleRows.map(role => ({
           userId: role.userId,
-          capabilities: role.capabilities ?? {},
+          capabilities: normalizeProjectRoleCapabilities(role.capabilities),
         })),
       )
     : false
@@ -998,7 +1037,7 @@ export const projectForm = guardedForm('unchecked', async (input, ctx) => {
   const projectCapabilitiesChanged =
     data.capabilities !== undefined &&
     toProjectStableAuthzSignature(submittedProjectCapabilities) !==
-      toProjectStableAuthzSignature(current.capabilities ?? {})
+      toProjectStableAuthzSignature(normalizeProjectCapabilities(current.capabilities))
   const authResource = {
     id: current.id,
     organisationId: current.organisationId,

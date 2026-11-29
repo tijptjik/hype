@@ -53,7 +53,7 @@ async function validateEvidence(
     const { resourceType, revisionId } = item.source
     let guard: SQL
     if (resourceType === 'locationRevision')
-      guard = sql`SELECT 1 FROM locationRevisionContent r JOIN location l ON l.id=r.locationId WHERE r.id=${revisionId} AND (l.state!='manual' OR l.ownerOrganisationId IS ${scope})`
+      guard = sql`SELECT 1 FROM locationRevisionContent r JOIN location l ON l.id=r.locationId WHERE r.id=${revisionId} AND (l.state!='redirect' OR l.redirectTargetId IS NOT NULL) AND (l.state!='manual' OR l.ownerOrganisationId IS ${scope})`
     else if (resourceType === 'addressRevision')
       guard = sql`SELECT 1 FROM addressRevision WHERE id=${revisionId}`
     else
@@ -102,6 +102,15 @@ export async function appendLocationRelationship(
     input.scopeOrganisationId,
     Object.keys(fields).concat(['effectiveFrom', 'effectiveTo']),
   )
+  // Keep a reviewed part classification when the same scoped membership changes lifecycle state.
+  const previous =
+    input.table === 'locationMembership' && input.previousRevisionId
+      ? await db.get<{
+          role: string | null
+        }>(sql`SELECT provenance->>'$.outlineRole' role FROM locationMembership
+        WHERE id=${input.previousRevisionId} AND scopeOrganisationId IS ${input.scopeOrganisationId}
+          AND relationshipId=${input.relationshipId} AND childLocationId=${input.childLocationId} AND parentLocationId=${input.parentLocationId}`)
+      : null
   const values = {
     ...fields,
     effectiveFrom: effectiveFrom?.value ?? null,
@@ -109,7 +118,10 @@ export async function appendLocationRelationship(
     effectiveTo: effectiveTo?.value ?? null,
     effectiveToPrecision: effectiveTo?.precision ?? null,
     actorId,
-    provenance: { process: 'relationship-editor' },
+    provenance: {
+      process: 'relationship-editor',
+      ...(previous?.role ? { outlineRole: previous.role } : {}),
+    },
   }
   const existing = await db.get<Record<string, unknown>>(
     sql`SELECT * FROM ${sql.identifier(table)} WHERE id=${input.id}`,
@@ -235,10 +247,13 @@ export async function appendLocationTransition(
  */
 export function relationshipScopeSql(
   table: RelationshipTable | 'locationTransition',
-  scope: string | null,
+  scope: string | SQL | null,
 ): SQL {
   const root = table === 'locationTransition' ? 'transitionId' : 'relationshipId'
-  return sql`(r.scopeOrganisationId IS ${scope} OR (r.scopeOrganisationId IS NULL AND NOT EXISTS(SELECT 1 FROM ${sql.identifier(table + 'Head')} o WHERE o.${sql.identifier(root)}=r.${sql.identifier(root)} AND o.scopeOrganisationId IS ${scope} AND ${scope} IS NOT NULL)))`
+  // The non-null root IDs include suppressions. Read the scoped set once for a bound organisation.
+  return sql`(r.scopeOrganisationId IS ${scope} OR (r.scopeOrganisationId IS NULL AND r.${sql.identifier(root)} NOT IN (
+    SELECT o.${sql.identifier(root)} FROM ${sql.identifier(table + 'Head')} o WHERE o.scopeOrganisationId=${scope}
+  )))`
 }
 
 /** Read bounded authorized groupings without exposing raw evidence or private endpoint counts.

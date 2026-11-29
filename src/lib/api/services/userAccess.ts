@@ -35,7 +35,7 @@ import {
 // TYPES
 import type { Database, SessionUser, UserRoleDisco } from '#lib/types.js'
 import type { UserAccessOverview, UserAccessResource } from '#lib/users/access.types.js'
-import type { CapabilityKey } from '#lib/capabilities.types.js'
+import { CAPABILITY_KEYS } from '#lib/capabilities.js'
 
 // ═══════════════════════
 // TABLE OF CONTENTS
@@ -203,12 +203,7 @@ export async function readUserAccessOverview(
     const target = { resourceId: row.id, resourceHubId: hubId, organisationId }
     if (!all && !authorizeProjectManageRoles(viewer, target).allowed) continue
     const capabilities: UserAccessResource['capabilities'] = []
-    for (const key of [
-      'manageBakeries',
-      'manageVolunteers',
-      'manageDropOffs',
-      'viewAnalytics',
-    ] satisfies CapabilityKey[]) {
+    for (const key of CAPABILITY_KEYS) {
       if (assigned?.[key] === true)
         capabilities.push({ key, available: available?.[key] === true })
     }

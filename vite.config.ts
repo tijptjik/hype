@@ -183,6 +183,8 @@ export default defineConfig(async ({ command }) => ({
     tailwindcss(),
   ],
   optimizeDeps: {
+    // Prepare both gallery renderers together so opening the map does not re-optimize Three mid-session.
+    include: ['@google/model-viewer', 'three', 'three/addons/loaders/GLTFLoader.js'],
     // Keep MapLibre and its worker query out of dependency optimization.
     exclude: ['maplibre-gl'],
   },
@@ -203,6 +205,8 @@ export default defineConfig(async ({ command }) => ({
       ignored: [
         '**/.wrangler/**',
         '**/apps/recorder/**',
+        // Database exports are not application sources and can change continuously.
+        '**/sql/backup/**',
         // Editing migration notes and browser checks must not invalidate a live form request.
         '**/migrations/pending/**',
         '**/scripts/visual-checks/**',

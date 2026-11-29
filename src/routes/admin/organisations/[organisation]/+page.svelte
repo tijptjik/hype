@@ -562,7 +562,7 @@ const updatePropertyValueI18n = (
 const updatePropertyValue = (
   propertyId: Id,
   valueId: Id,
-  key: 'value',
+  key: 'value' | 'icon',
   value: string,
 ): void => {
   updateProjectPropertyValue(
@@ -1722,6 +1722,11 @@ $effect(() => {
         {@const roleFieldNameByUserId = getRoleFieldNameByUserId(userRoleResolverForm)}
         <div class={formSectionDividerStyles}>
           <FormUserRolesSection
+            invitationTarget={isCurrentRefLoaded &&
+            !isNewOrganisationRef &&
+            organisation?.data?.id
+              ? { scope: 'organisation', id: organisation?.data.id }
+              : undefined}
             currentUserId={currentActor.userId}
             icon={OrganisationIcon}
             layout="list"

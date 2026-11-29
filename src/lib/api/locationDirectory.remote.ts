@@ -18,8 +18,11 @@ import {
   OperatingStatusSchema,
   BuildingStatusSchema,
 } from '#lib/locations/lifecycle.js'
-import { LocalLocationAddressSchema } from '#lib/addresses/localLocationAddress.js'
-import { LocationNamesEditSchema } from '#lib/locations/validation.js'
+import {
+  LocalAddressParseReviewSchema,
+  LocalLocationAddressSchema,
+} from '#lib/addresses/localLocationAddress.js'
+import { LocationNameFieldsSchema } from '#lib/locations/validation.js'
 import { LocationKindSchema } from '#lib/locations/kinds.js'
 import { locationDiscoveryTypes } from '#lib/locations/kinds.js'
 import { searchSaanSeoiPlaces } from '#lib/locations/sourceClient.js'
@@ -30,8 +33,17 @@ import { AddressDivisionOverridesSchema } from '#lib/addresses/divisions.js'
 import { updateLocalLocationAddress } from '#lib/db/services/locationLocal.js'
 import { LocalLocationFootprintSchema } from '#lib/locations/footprint.js'
 // DB
+import { BuildingStreetsEditSchema } from '#lib/locations/buildingStreetAddresses.js'
+import { canManageSharedLocationIdentity } from '#lib/api/services/authz/location.js'
+import {
+  physicalBuildingMembers,
+  readBuildingProfileRoles,
+} from '#lib/db/services/physicalBuilding.js'
+import { readBuildingStreets } from '#lib/db/services/buildingStreetAddresses.js'
 import { readLocationCurationLocks } from '#lib/db/services/locationCurationLocks.js'
 import { probeLocationIdentityScope } from '#lib/db/services/locationIdentityReview.js'
+import { archiveLocalLocation } from '#lib/db/services/locationDeletion.js'
+import { buildingPartInterior } from '#lib/db/services/locationBuildingPart.js'
 import { listLocationResources } from '#lib/db/services/locationDirectory.js'
 import { listLocationLinkedFeatures } from '#lib/db/services/locationFeatures.js'
 import { authorizeFeatureAdminReadForProbe } from '#lib/api/services/authz/feature.js'
@@ -136,10 +148,12 @@ export const getLocation = guardedQuery(
         : input.organisationId,
     )
     let editingOrganisationId = input.organisationId ?? null
-    if (!editingOrganisationId && identity.ssId === null && scope.ownerOrganisationId) {
+    let managesOwner = false
+    if (identity.ssId === null && scope.ownerOrganisationId) {
       try {
         await requireLocationOrganisationManager(ctx, scope.ownerOrganisationId)
-        editingOrganisationId = scope.ownerOrganisationId
+        managesOwner = true
+        editingOrganisationId ??= scope.ownerOrganisationId
       } catch {
         /* Shared reads do not grant the curator's authority. */
       }
@@ -170,8 +184,50 @@ export const getLocation = guardedQuery(
     return resource
       ? {
           ...resource,
+          buildingInterior:
+            resource.kind === 'building_part' && !resource.indoorSource?.href
+              ? await buildingPartInterior(
+                  ctx.db,
+                  resource.id,
+                  editingOrganisationId,
+                  Boolean(ctx.user.superAdmin),
+                )
+              : null,
+          ...(resource.kind === 'building'
+            ? {
+                buildingConstituents: JSON.parse(
+                  (
+                    await ctx.db.get<{ members: string }>(
+                      sql`SELECT ${physicalBuildingMembers(sql`${input.id}`, editingOrganisationId)} members`,
+                    )
+                  )?.members ?? '[]',
+                ) as import('#lib/locations/physicalBuilding.js').PhysicalBuildingMember[],
+                buildingRoles: await readBuildingProfileRoles(
+                  ctx.db,
+                  input.id,
+                  editingOrganisationId,
+                ),
+                canEditBuildingStreets: Boolean(
+                  editingOrganisationId ||
+                    canManageSharedLocationIdentity({
+                      ...ctx.user,
+                      userRoles: ctx.userRoles,
+                    }),
+                ),
+                buildingStreets: await readBuildingStreets(
+                  ctx.db,
+                  input.id,
+                  editingOrganisationId,
+                ),
+              }
+            : {}),
           editingOrganisationId,
           canEditShared,
+          canDelete: Boolean(
+            resource.revisionId &&
+              (identity.state === 'manual' || identity.state === 'unresolved') &&
+              (ctx.user.superAdmin || managesOwner),
+          ),
           canManageCommunityLocks: Boolean(
             ctx.user.superAdmin &&
               !isCanonicalLocationDraft(identity) &&
@@ -186,6 +242,36 @@ export const getLocation = guardedQuery(
             identity.state !== 'redirect',
         }
       : null
+  },
+)
+
+/** Delete a local Location using the ownership and identity currently in storage.
+ * @param input Identity and baseline revision reviewed in the confirmation dialog.
+ * @returns Deletion outcome for the editor.
+ * @remarks Organisation-owned records require management authority over the persisted owner. Ownerless drafts require SuperAdmin.
+ */
+export const deleteLocation = guardedCommand(
+  z.strictObject({
+    locationId: z.string().min(1).max(200),
+    revisionId: z.string().min(1).max(200),
+    draftVersion: z.string().min(1).max(200).nullable().optional(),
+  }),
+  async (input, ctx) => {
+    if (ctx.user.isAnonymous) error(403, 'ACCOUNT_REQUIRED')
+    const identity = await probeLocationIdentityScope(ctx.db, input.locationId)
+    if (!identity || identity.state === 'redirect') error(404, 'LOCATION_NOT_FOUND')
+    if (!ctx.user.superAdmin) {
+      if (!identity.ownerOrganisationId) error(403, 'SUPER_ADMIN_REQUIRED')
+      await requireLocationOrganisationManager(ctx, identity.ownerOrganisationId)
+    }
+    if (identity.state !== 'manual' && identity.state !== 'unresolved')
+      error(409, 'SOURCE_LINKED_LOCATION')
+    return archiveLocalLocation(ctx.db, {
+      ...input,
+      ownerOrganisationId: identity.ownerOrganisationId,
+      state: identity.state,
+      actorId: ctx.user.id,
+    })
   },
 )
 
@@ -234,7 +320,8 @@ export const saveLocalLocationAddress = guardedCommand(
     organisationId: z.string().min(1).optional(),
     expectedOrganisationRevision: z.string().min(1).nullable(),
     footprint: LocalLocationFootprintSchema.nullable().optional(),
-    names: LocationNamesEditSchema.optional(),
+    names: LocationNameFieldsSchema.optional(),
+    confirmedUnnamed: z.boolean().optional(),
     branch: LocalizedCurationTextSchema.optional(),
     format: LocalizedCurationTextSchema.optional(),
     branchId: z.string().max(200).optional(),
@@ -244,6 +331,7 @@ export const saveLocalLocationAddress = guardedCommand(
     kind: LocationKindSchema.optional(),
     expectedKind: LocationKindSchema.optional(),
     address: LocalLocationAddressSchema.optional(),
+    buildingStreets: BuildingStreetsEditSchema.optional(),
     coordinates: z
       .tuple([
         z.number().finite().min(-180).max(180),
@@ -252,6 +340,7 @@ export const saveLocalLocationAddress = guardedCommand(
       .optional(),
     divisionOverrides: AddressDivisionOverridesSchema.optional(),
     displayOverrides: z.record(z.string().max(32), z.string().max(4000)).optional(),
+    parseReview: LocalAddressParseReviewSchema.optional(),
     parseSource: z.record(z.string().max(32), z.string().max(4000)).optional(),
   }),
   async (input, ctx) => {

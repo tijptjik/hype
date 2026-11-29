@@ -1,6 +1,7 @@
 // DRIZZLE
 import { sql } from 'drizzle-orm'
-import { canonicalLocationSQL } from './locationRedirect.js'
+import { canonicalLocationSQL, locationAliasIds } from './locationRedirect.js'
+import { relationshipScopeSql } from './locationRelationships.js'
 // TYPES
 import type { Database } from '#lib/types.js'
 import type { SQL } from 'drizzle-orm'
@@ -10,19 +11,38 @@ import type { SQL } from 'drizzle-orm'
  * @returns Bounded query of current accessible descendants including the root.
  */
 export function researchLocationDescendantsSQL(
-  root: string,
-  organisationId: string,
+  root: string | SQL,
+  organisationId: string | SQL,
   includeParts: boolean,
 ): SQL {
+  // Unary + excludes the two low-selectivity states from index selection so SQLite seeks each parent's aliases.
   return sql`WITH RECURSIVE children(id,kind) AS (
     SELECT l.id,l.matchingType FROM location l WHERE l.id=${root}
     UNION
-    SELECT child.id,child.matchingType FROM children parent JOIN locationMembershipHead m ON ${canonicalLocationSQL(sql`m.parentLocationId`)}=parent.id JOIN location child ON child.id=${canonicalLocationSQL(sql`m.childLocationId`)}
-    WHERE m.assertionState='asserted' AND m.membershipState='current' AND (m.effectiveFrom IS NULL OR m.effectiveFrom<=date('now')) AND (m.effectiveTo IS NULL OR m.effectiveTo>date('now'))
-    AND (m.scopeOrganisationId=${organisationId} OR (m.scopeOrganisationId IS NULL AND NOT EXISTS(SELECT 1 FROM locationMembershipHead own WHERE own.relationshipId=m.relationshipId AND own.scopeOrganisationId=${organisationId})))
+    SELECT child.id,child.matchingType FROM children parent
+    JOIN locationMembershipHead r ON r.parentLocationId IN ${locationAliasIds(sql`parent.id`)}
+    JOIN location endpoint ON endpoint.id=r.childLocationId
+    JOIN location child ON child.id=CASE WHEN endpoint.redirectTargetId IS NULL THEN endpoint.id ELSE ${canonicalLocationSQL(sql`r.childLocationId`)} END
+    WHERE +r.assertionState='asserted' AND +r.membershipState='current' AND (r.effectiveFrom IS NULL OR r.effectiveFrom<=date('now')) AND (r.effectiveTo IS NULL OR r.effectiveTo>date('now'))
+    AND ${relationshipScopeSql('locationMembership', organisationId)}
     AND child.state!='redirect' AND (child.state!='manual' OR child.ownerOrganisationId=${organisationId})
     AND ((parent.kind='premises' AND child.matchingType='building') OR (${includeParts ? 1 : 0}=1 AND parent.kind IN ('building','building_part') AND child.matchingType='building_part'))
   ) SELECT id,kind FROM children LIMIT 5001`
+}
+
+/** Count the expansion targets already included in this session, excluding the root.
+ * @param root Outer Location ID. @param organisationId Session scope. @param sessionId Session identity.
+ * @returns JSON object with the eligible and already included counts.
+ */
+export function researchLocationInclusionSQL(
+  root: SQL,
+  organisationId: string | SQL,
+  sessionId: SQL,
+): SQL {
+  return sql`(SELECT json_object('total',count(*),'included',count(selected.locationId))
+    FROM (${researchLocationDescendantsSQL(root, organisationId, true)}) target
+    LEFT JOIN fieldResearchSessionLocation selected ON selected.sessionId=${sessionId} AND selected.locationId=target.id
+    WHERE target.id!=${root})`
 }
 
 /** Resolve the accessible, explicitly asserted containment tree for a field session.

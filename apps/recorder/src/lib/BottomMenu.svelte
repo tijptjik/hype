@@ -1,18 +1,21 @@
 <script lang="ts">
-// SVELTE
-import { onMount } from 'svelte'
 // I18N
 import { t } from './i18n'
 // COMPONENTS
+import OptionIcon from './OptionIcon.svelte'
+import { selectorIcons } from './selectorIcons'
 import Choice from './Choice.svelte'
 // PREFERENCES
-import { preferences, setPreferences, type RecorderTheme } from './preferences.svelte'
+import {
+  preferences,
+  setPreferences,
+  type RecorderLanguage,
+  type RecorderTheme,
+} from './preferences.svelte'
 let {
-  view,
   account = null,
   onSignOut,
 }: {
-  view: string
   account?: { name: string | null; image?: string | null; email?: string | null } | null
   onSignOut?: () => Promise<void>
 } = $props()
@@ -42,44 +45,9 @@ async function signOut(): Promise<void> {
     signingOut = false
   }
 }
-let hidden = $state(false)
-let previous = 0
-let distance = 0
-$effect(() => {
-  view
-  hidden = false
-  distance = 0
-})
-onMount(() => {
-  previous = window.scrollY
-  function scroll(): void {
-    const position = Math.max(
-      0,
-      Math.min(
-        window.scrollY,
-        document.documentElement.scrollHeight - window.innerHeight,
-      ),
-    )
-    const delta = position - previous
-    previous = position
-    if (Math.sign(delta) !== Math.sign(distance)) distance = 0
-    distance += delta
-    if (position < 16) hidden = false
-    else if (Math.abs(distance) > 12) hidden = distance > 0
-  }
-  window.addEventListener('scroll', scroll, { passive: true })
-  return () => window.removeEventListener('scroll', scroll)
-})
 </script>
 
-<nav
-  aria-label={t('main_menu')}
-  class={[
-    'border-line bg-canvas/95 fixed inset-x-0 bottom-0 z-20 mx-auto flex max-w-lg justify-end border-t px-5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] transition-transform duration-200 motion-reduce:transition-none',
-    hidden ? 'translate-y-full' : 'translate-y-0',
-  ]}
-  inert={hidden}
->
+<nav aria-label={t('main_menu')} class="shrink-0">
   <button
     type="button"
     aria-label={t('user')}
@@ -113,6 +81,7 @@ onMount(() => {
 
 <dialog
   bind:this={dialog}
+  closedby="any"
   onclose={() => (open = false)}
   class="border-line bg-panel text-ink m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-sm overflow-y-auto rounded-2xl border p-6 backdrop:bg-black/60"
   aria-labelledby="account-title"
@@ -122,46 +91,78 @@ onMount(() => {
     <button
       type="button"
       onclick={() => (open = false)}
-      class="min-h-12 px-3"
+      class="border-line bg-surface text-ink grid size-12 shrink-0 place-items-center rounded-xl border"
       aria-label={t('close_account')}
     >
-      ✕
+      <svg
+        aria-hidden="true"
+        class="size-5"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="round"
+      >
+        <path d="m6 6 12 12M18 6 6 18" />
+      </svg>
     </button>
   </div>
-  {#if account?.image && !avatarFailed}
-    <img
-      src={account.image}
-      alt=""
-      onerror={() => (avatarFailed = true)}
-      class="my-3 size-16 rounded-full object-cover"
-    >
-  {/if}
-  <p class="text-lg break-words">
-    {account?.name || account?.email || t('hype_contributor')}
-  </p>
-  {#if account?.email && account.email !== account.name}
-    <p class="text-muted break-words">{account.email}</p>
-  {/if}
+  <div class="my-3 flex items-center gap-4">
+    {#if account?.image && !avatarFailed}
+      <img
+        src={account.image}
+        alt=""
+        onerror={() => (avatarFailed = true)}
+        class="size-16 shrink-0 rounded-full object-cover"
+      >
+    {/if}
+    <div class="min-w-0">
+      <p class="text-lg break-words">
+        {account?.name || account?.email || t('hype_contributor')}
+      </p>
+      {#if account?.email && account.email !== account.name}
+        <p class="text-muted break-words">{account.email}</p>
+      {/if}
+    </div>
+  </div>
   <div class="border-line mt-6 grid gap-5 border-t pt-5">
-    <Choice
-      label={t('appearance')}
-      value={preferences.theme}
-      options={[
-        { value: 'breadline-light', label: t('light_milque') },
-        { value: 'hype-dark', label: t('dark_nebula') },
-      ]}
-      onchange={value => setPreferences(value as RecorderTheme)}
-    />
+    <div class="grid gap-2">
+      <span aria-hidden="true" class="text-muted flex items-center gap-2 text-sm"
+        ><OptionIcon path={selectorIcons.appearance} />{t('appearance')}</span
+      >
+      <Choice
+        iconsOnly
+        label={t('appearance')}
+        value={preferences.theme}
+        options={[
+          {
+            value: 'breadline-light',
+            label: t('light_milque'),
+            path: selectorIcons.sun,
+          },
+          { value: 'hype-dark', label: t('dark_nebula'), path: selectorIcons.moon },
+        ]}
+        onchange={value => setPreferences(value as RecorderTheme)}
+      />
+    </div>
     <label class="text-muted grid gap-2 text-sm"
-      >{t('language')}
+      ><span class="flex items-center gap-2"
+        ><OptionIcon path={selectorIcons.translate} />{t('language')}</span
+      >
       <select
         data-recorder-select
         aria-label={t('language')}
         value={preferences.language}
-        onchange={() => setPreferences(preferences.theme, 'en')}
+        onchange={event =>
+          setPreferences(
+            preferences.theme,
+            event.currentTarget.value as RecorderLanguage,
+          )}
         class="border-line bg-surface text-ink min-h-12 rounded-xl border px-3 pr-11"
       >
         <option value="en">{t('english')}</option>
+        <option value="zh-Hant" lang="zh-Hant">繁體中文</option>
+        <option value="zh-Hans" lang="zh-Hans">简体中文</option>
       </select>
     </label>
   </div>

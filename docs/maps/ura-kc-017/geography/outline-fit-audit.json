@@ -1,0 +1,373 @@
+{
+  "date": "2026-11-26",
+  "method": "Uniform scale, rotation and translation; ground-floor exterior ring IoU against official containing LandsD polygons. Competing rotations retained. No live release changes.",
+  "geographicStationPlans": 98,
+  "buildings": [
+    {
+      "id": "building-building-b9d25941b52020c0e9a8ecd4771ff342d1e1cd0dfa5d66c6a68596bfae23b-5b0dfe9b",
+      "name": "South Mansion",
+      "hash": "dfec0472a190d141af0077d63cbafaeb6212181a36bbdef5c282e4aa3ebc77ee",
+      "origin": [114.19188298107467, 22.32893405],
+      "sourceCentre": [500.2117120052221, 135.38386702334054],
+      "floorId": "ground",
+      "solutions": [
+        {
+          "iou": 0.9943779191368267,
+          "angle": 358.1746955854623,
+          "v": [
+            -0.03185757188487029, -4.047400358230135, 3.1108153501659004,
+            -0.3952785120112198
+          ],
+          "csuid": "3782321099P20050712"
+        },
+        {
+          "iou": 0.7804182233108881,
+          "angle": 178.2690224376751,
+          "v": [
+            3.111381395849078, -4.053664885965603, 2.7545988689100485,
+            -0.789867069757304
+          ],
+          "csuid": "3782321099P20050712"
+        },
+        {
+          "iou": 0.7383172085966937,
+          "angle": 0.23612768238416493,
+          "v": [
+            6.287306512692293, -4.140465403578359, 2.2589192799432434,
+            -0.32807154928578386
+          ],
+          "csuid": "3781621099T20050430"
+        },
+        {
+          "iou": 0.737473768485395,
+          "angle": 179.0020461726911,
+          "v": [
+            3.124175073520374, -4.13366276952444, -1.2223512666208296,
+            -0.7715287005032945
+          ],
+          "csuid": "3781621099T20050430"
+        }
+      ],
+      "status": "registered",
+      "reason": "Distinct outline match."
+    },
+    {
+      "id": "building-building-aae68b97ccfcac0a2ecf3c0cbbbcaa58f6ef5169659b13adb2987811d2108-646eaba1",
+      "name": "30 Tak Ku Ling Road",
+      "hash": "5deb80a4c726f3da7f48ef04e2746765c2b9cb8c83d294633ee1d3abcc42e10a",
+      "origin": [114.19167041940254, 22.3292267],
+      "sourceCentre": [75.04878216960516, 341.2978592493582],
+      "floorId": "ground",
+      "solutions": [
+        {
+          "iou": 0.6175325558071538,
+          "angle": 92.063485698894,
+          "v": [
+            1.606810946308413, -3.7109955937160395, -2.133399970651961,
+            -0.7006264845809318
+          ],
+          "csuid": "3779221131T20050430"
+        },
+        {
+          "iou": 0.6175301416860812,
+          "angle": 272.0635403067145,
+          "v": [
+            4.748404552984471, -3.711000455367778, 1.2378322482577078,
+            -0.5031319098134263
+          ],
+          "csuid": "3779221131T20050430"
+        }
+      ],
+      "status": "needs-control-points",
+      "reason": "Outline is ambiguous or differs materially from the current footprint."
+    },
+    {
+      "id": "building-building-4e231fde35f89c933f80a1b2d633816983af72027b0b512a6cf419ad8c998-2de61e50",
+      "name": "17 Kai Tak Road",
+      "hash": "3e1604d38c15bb18dfd91a84596d606e56975798481229fab4d19d522b21e8b1",
+      "origin": [114.19193396995678, 22.32896995],
+      "sourceCentre": [99.5, 496.5],
+      "floorId": "ground",
+      "solutions": [
+        {
+          "iou": 0.9384779331187199,
+          "angle": 87.88657779270143,
+          "v": [
+            1.5339101507927704, -3.909908417224118, 0.6635916229466385,
+            -0.17835959133199172
+          ],
+          "csuid": "3781921103T20050430",
+          "entranceDistanceMetres": 10.662334293688152
+        },
+        {
+          "iou": 0.9384779162930391,
+          "angle": 267.886584177002,
+          "v": [
+            4.675502915809629, -3.9099201493214566, 0.663917943921735,
+            -0.17834831870327875
+          ],
+          "csuid": "3781921103T20050430",
+          "entranceDistanceMetres": 24.08936711709113
+        }
+      ],
+      "status": "registered",
+      "reason": "Ground-floor Front entrance stair source evidence explicitly identifies the street entrance; the selected orientation places it nearer mapped Kai Tak Road by more than 5 metres."
+    },
+    {
+      "id": "building-building-47caf70cb2f33863436d5d5c0082c1988457fa63385bc17d29a561b797da3-f29ec656",
+      "name": "Luen Fat Building",
+      "hash": "a7bc029b37b3b973d85a239f35cb983fd6813d3c734cb23d3006b87cb851aeff",
+      "origin": [114.19169130233774, 22.32916105],
+      "sourceCentre": [147.56791697513094, 338.1082915192893],
+      "floorId": "ground",
+      "solutions": [
+        {
+          "iou": 0.5791313059233819,
+          "angle": 95.01942614471433,
+          "v": [
+            1.658401839580847, -3.7772802884672743, 1.217743357696568,
+            1.9338213545419438
+          ],
+          "csuid": "3779421127T20050430"
+        },
+        {
+          "iou": 0.5791225937788835,
+          "angle": 275.01961020824143,
+          "v": [
+            4.799997705685221, -3.777288695763319, 1.2114434857629757,
+            1.9554278113637222
+          ],
+          "csuid": "3779421127T20050430"
+        }
+      ],
+      "status": "needs-control-points",
+      "reason": "Outline is ambiguous or differs materially from the current footprint."
+    },
+    {
+      "id": "building-building-5ae946e9fd041cbe0d7bccb43b668180039afa8fbd8f0e62f03d2832fc611-bf64f2d0",
+      "name": "Nga Tsin Wai Building",
+      "hash": "4e35d95270d8afd66895367d966cfcf698f69eeabc763091cbbeb0f13910bf19",
+      "origin": [114.1917042003759, 22.3290106],
+      "sourceCentre": [760.5333333333333, 556.9066666666666],
+      "floorId": "ground",
+      "solutions": [
+        {
+          "iou": 0.9728805880226385,
+          "angle": 356.68134712387996,
+          "v": [
+            -0.05792141941907375, -4.055732950677546, -0.6205678246183067,
+            -1.0755437841653182
+          ],
+          "csuid": "3779021108T20050430"
+        },
+        {
+          "iou": 0.9728636364911262,
+          "angle": 176.89023266345407,
+          "v": [
+            3.0873169745960922, -4.058953933785209, -0.6176213625456002,
+            -1.0062058324387593
+          ],
+          "csuid": "3779021108T20050430"
+        }
+      ],
+      "status": "needs-control-points",
+      "reason": "Outline is ambiguous or differs materially from the current footprint."
+    },
+    {
+      "id": "building-building-33416288e9a3ec8d6459b9d3c85f64e80cb847a37c4f9fb75fe25264a5954-6f62bbf0",
+      "name": "Wing Shing House",
+      "hash": "7e00dcb51a481f5dc8f7f3e89f5227dc3d5260c53ba1741849cf3466fd148ee6",
+      "origin": [114.19194619671424, 22.3290403],
+      "sourceCentre": [213.76873228027543, 487.9862292426083],
+      "floorId": "ground",
+      "solutions": [
+        {
+          "iou": 0.9084420621766941,
+          "angle": 267.24552378180704,
+          "v": [
+            4.664314301209341, -3.7881390601183087, -0.8506868503931329,
+            -1.2567871435820552
+          ],
+          "csuid": "3781921108T20050430"
+        },
+        {
+          "iou": 0.9041538470780458,
+          "angle": 86.94835988720929,
+          "v": [
+            1.5175351592407675, -3.7785785936136316, -0.5347626682093058,
+            -1.3112062938427904
+          ],
+          "csuid": "3781921108T20050430"
+        }
+      ],
+      "status": "needs-control-points",
+      "reason": "Outline is ambiguous or differs materially from the current footprint."
+    },
+    {
+      "id": "building-building-64b6bf79777a8eca00646a058d7286120ce2714e1e21805306468a59f97a1-2d051a82",
+      "name": "Tat Tak Building",
+      "hash": "e773707bda557cd945eeb3d0914edb9c27c2432105005d9350c8b2feefdc9b24",
+      "origin": [114.19170926680786, 22.32928595],
+      "sourceCentre": [143.2143694036254, 336.44660626349685],
+      "floorId": "ground",
+      "solutions": [
+        {
+          "iou": 0.7249618201203043,
+          "angle": 272.53171692080747,
+          "v": [
+            4.756575776381233, -3.9079305194859426, -2.4347599059863927,
+            1.886231391752063
+          ],
+          "csuid": "3779621139T20050430"
+        },
+        {
+          "iou": 0.7249617811033864,
+          "angle": 92.53148447709542,
+          "v": [
+            1.6149790658833385, -3.9079569298623786, -2.67658007862115,
+            1.9051338953814048
+          ],
+          "csuid": "3779621139T20050430"
+        }
+      ],
+      "status": "needs-control-points",
+      "reason": "Outline is ambiguous or differs materially from the current footprint."
+    },
+    {
+      "id": "building-t6qibrppuk0w-420336b8",
+      "name": "36\u201338 Tak Ku Ling Road",
+      "hash": "751611223fdb595d01e0eb5e4bbbb128f90fe299dfab1f619ee620874f973555",
+      "origin": [114.19171398729654, 22.32939355],
+      "sourceCentre": [152.1086317375344, 347.1325418183483],
+      "floorId": "ground",
+      "solutions": [
+        {
+          "iou": 0.661505145274887,
+          "angle": 94.17690299650552,
+          "v": [
+            1.643697036620335, -3.854710671254268, -1.7182505735341655,
+            -0.469314141691797
+          ],
+          "csuid": "3779421150T20050430"
+        },
+        {
+          "iou": 0.6614603042684721,
+          "angle": 274.1783321739634,
+          "v": [
+            4.785314634062363, -3.8547086083681075, -1.7634488086159403,
+            -0.4916713965627604
+          ],
+          "csuid": "3779421150T20050430"
+        }
+      ],
+      "status": "needs-control-points",
+      "reason": "Outline is ambiguous or differs materially from the current footprint."
+    },
+    {
+      "id": "building-0wzvoltsnvg8-fe6294fc",
+      "name": "31-41 Kai Tak Road",
+      "hash": "70c8c574414d1c4678251c4133774f9c493c3bedf3207d9272b678d81e6d87f0",
+      "origin": [114.1919694463158, 22.3294456],
+      "sourceCentre": [777.2545454545452, 605.3272727272727],
+      "floorId": "ground",
+      "solutions": [
+        {
+          "iou": 0.47908890189893094,
+          "angle": 150.547346896084,
+          "v": [
+            2.6275468834787317, -4.834239293017351, -0.8582893084268169,
+            2.405627554747583
+          ],
+          "csuid": "3782221158T20050430"
+        },
+        {
+          "iou": 0.4790889018974651,
+          "angle": 330.5473537942198,
+          "v": [
+            5.769139657463707, -4.83423674401816, -0.8582630333004007, 2.405610648617399
+          ],
+          "csuid": "3782221158T20050430"
+        }
+      ],
+      "status": "needs-control-points",
+      "reason": "Outline is ambiguous or differs materially from the current footprint."
+    },
+    {
+      "id": "building-ea6qom6lemvr-9d5dd3d8",
+      "name": "25\u201331A Kai Tak Road",
+      "hash": "94432899689e1e8909df505d7f1ca9c15f2629ada21aa58f32339a3691a0660d",
+      "origin": [114.19196058131945, 22.3292018],
+      "sourceCentre": [449.3082335412792, 567.1239340280475],
+      "floorId": "ground",
+      "solutions": [
+        {
+          "iou": 0.883727062657561,
+          "angle": 269.5202952911394,
+          "v": [
+            4.704016553777752, -4.029844831379242, 0.07506161528312957,
+            -3.1710789926224137
+          ],
+          "csuid": "3782121129T20050430"
+        },
+        {
+          "iou": 0.8836482640199838,
+          "angle": 88.00287241014074,
+          "v": [
+            1.5359398747694335, -4.02570477834144, 0.16310747271306694,
+            -2.989590342387272
+          ],
+          "csuid": "3782121129T20050430"
+        }
+      ],
+      "status": "needs-control-points",
+      "reason": "Outline is ambiguous or differs materially from the current footprint."
+    },
+    {
+      "id": "building-building-cbab3d4d32f73b706b05fb7836f120f3d695277bdd5ecba28894dc7c0aedc-4d5fcbef",
+      "name": "Kai King Mansion",
+      "hash": "5ae52efc4a6b82fcf74b797120df5e718e77c932d6725b55ccc6c1c097806a85",
+      "origin": [114.19027786367297, 22.32991225],
+      "sourceCentre": [349.46861404237956, 479.26624779913567],
+      "floorId": "ground",
+      "solutions": [
+        {
+          "iou": 0.9999999541114745,
+          "angle": 0.0,
+          "v": [0.0, -4.201549440826417, -0.840924969801717, 0.7239333661282473],
+          "csuid": "3764621208T20050430"
+        },
+        {
+          "iou": 0.7544583400832473,
+          "angle": 89.25667498409926,
+          "v": [
+            1.5578228578549895, -3.984585705360896, -2.078901931684325,
+            -0.055332783495056215
+          ],
+          "csuid": "3764021213P20050713"
+        },
+        {
+          "iou": 0.7541850557001857,
+          "angle": 269.1119588389833,
+          "v": [
+            4.696889738231715, -3.9827540225140736, -1.8985309858644233,
+            1.4497077719911498
+          ],
+          "csuid": "3764021213P20050713"
+        },
+        {
+          "iou": 0.7374385581787313,
+          "angle": 115.12997037415526,
+          "v": [
+            2.009397050752537, -4.202364585322199, -0.552717607062095,
+            0.5195615671138145
+          ],
+          "csuid": "3764621208T20050430"
+        }
+      ],
+      "status": "registered",
+      "reason": "Distinct outline match."
+    }
+  ],
+  "footprintSource": "https://portal.csdi.gov.hk/server/rest/services/common/landsd_rcd_1637211194312_35158/FeatureServer/0",
+  "acceptance": "Ground-floor outline IoU at least 0.90, plus either a >0.15 margin over competing fits or documented entrance-frontage evidence resolving competing rotations by >5m. Image overlay reviewed. Other floors retain existing extraction alignment."
+}

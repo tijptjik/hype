@@ -209,6 +209,7 @@ $effect(() => {
     class:grid-cols-1={isNarrow}
     class:gap-y-2={expanded || isNarrow}
     style:max-height="calc(100dvh - 88px)"
+    class:scroll-pb-20={isNarrow && expanded}
     class:overflow-y-auto={expanded && !retracting}
     class:overflow-hidden={retracting}
   >

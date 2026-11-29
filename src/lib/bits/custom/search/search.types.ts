@@ -24,6 +24,7 @@ export interface SearchProps<T> {
   mountTransitionDuration?: number
   prefetchOnMount?: boolean
   prefetchKey?: string | number | null
+  searchAction?: Snippet<[string]>
   initialResults?: T[]
   noResultsText?: string
   onInput?: (query: string) => Promise<T[]>

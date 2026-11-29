@@ -4,11 +4,19 @@ import type { LocationFacts } from './model'
 
 /** Standalone Location projection; source payloads and Feature associations stay private. */
 export type LocationResource = {
+  buildingConstituents?: import('./physicalBuilding').PhysicalBuildingMember[]
+  buildingRoles?: { physical: boolean; constituent: boolean }
+  canEditBuildingStreets?: boolean
+  buildingStreets?: import('./buildingStreetAddresses').BuildingStreet[]
+  linkedAddresses?: string[]
+  catalogueBuildingId?: string | null
   /** Explicit, accessible current parent; absent when containment is ambiguous. */
   parentLocation?: {
     id: string
     names: Record<string, string>
     displayAddress: Record<string, string>
+    subdivisionNames?: Record<string, string>
+    addressContent?: LocationFacts['location']['address']['authored']
   } | null
   /** Retained upstream polygon identity, independent of the local Location ID. */
   indoorSource?: {
@@ -20,6 +28,8 @@ export type LocationResource = {
     mapId: string
     href: string | null
   } | null
+  /** The accessible interior of the unique containing building on a part profile. */
+  buildingInterior?: { buildingId: string; mapId: string; hash: string } | null
   premisesMapId?: string | null
   premisesMap?: { id: string; href: string } | null
   /** Explicit operating body; independent of brand identity and access ownership. */
@@ -41,6 +51,8 @@ export type LocationResource = {
   canEditShared?: boolean
   sharedFacts?: LocationFacts
   sharedRevision?: string | null
+  /** Permission to delete this local identity, subject to a fresh dependency check. */
+  canDelete?: boolean
   canEditAddress?: boolean
   editingOrganisationId?: string | null
   organisationRevision?: string | null

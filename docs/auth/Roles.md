@@ -5,6 +5,20 @@
 Roles are used to define the permissions that a user has to a specific resource. A role
 can be assigned to a user, and a user can have multiple roles.
 
+## Invitations
+
+In the Users directory, an administrator can invite a new address to Hype. On a saved
+Hub, Organisation or Project, a manager can invite someone from the member search and
+select the role and available capabilities before sending. Searching for that address
+again shows the pending invitation and its withdrawal action.
+
+The invitation email names the sender and resource. The verified sending address is
+Hype’s account address. Replies go to the inviter when their account email is verified.
+Invitations expire after seven days. Signing in with the verified invited address
+accepts its pending grants. A recipient who uses another account opens the private link
+and confirms that account to accept the grants for that invitation. Each link can be
+claimed once. The normal resource role controls manage access after acceptance.
+
 ## Staff save semantics
 
 An authorised staff edit takes effect on Save and records its history in the same
@@ -326,3 +340,16 @@ Shared physical map drafts, connection edits, publication and rollback currently
 `superAdmin`. All commands enforce this server-side; Feature or Organisation editing
 rights do not implicitly grant authority over a shared physical map. Public readers see
 only releases with a publication receipt and public, unscoped occupancy presentation.
+
+## Field session assessment
+
+A project member can be a **Field session assessor** through the **Assess field
+sessions** capability. The project enables the capability and binds it to a
+project-owned boolean Toggle field in the Capabilities tab. The member receives access
+through their individual capability assignment. Project managers can also use the
+assessment view for their configured projects.
+
+The assessment view lists active sessions and their assessable records. Keep writes
+true, Reject writes false, and Clear restores the unassessed value. The decision belongs
+to the recorded Feature and saves an attributed revision. Assessment grants no session
+configuration, capture, archive or publication rights.

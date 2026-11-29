@@ -4,8 +4,9 @@ import { error } from '@sveltejs/kit'
 // VALIDATION
 import { z } from 'zod'
 // API
-import { mapIdSchema, releaseHashSchema } from '#lib/indoor/releases.js'
-import { premisesMapBucket } from '#lib/indoor/server/storage.js'
+import { recorderPlacementSchema } from '#lib/fieldResearch/recorderPlacementSchema.js'
+import { premisesMapStorage } from '#lib/indoor/server/storage.js'
+import { textureComparisonBucket } from '#lib/locations/exterior/textureComparison.server.js'
 import { setupRequestHandler } from '#lib/api/index.js'
 // SERVICES
 import { createRecorderRecord } from '#lib/db/services/fieldResearchFeature.js'
@@ -42,40 +43,24 @@ export const recorderRecords = query(sessionId, async id =>
   listRecorderRecords(await recorderContext(), id),
 )
 
-const placement = z.object({
-  spatialRealm: z.enum(['interior', 'exterior']),
-  locationId: sessionId.nullable(),
-  pin: z
-    .discriminatedUnion('realm', [
-      z.object({
-        realm: z.literal('exterior'),
-        point: z.tuple([z.number().min(-180).max(180), z.number().min(-90).max(90)]),
-      }),
-      z.object({
-        realm: z.literal('interior'),
-        mapId: mapIdSchema,
-        hash: releaseHashSchema,
-        floorId: z.string().min(1).max(200),
-        point: z.tuple([z.number(), z.number()]),
-      }),
-    ])
-    .nullable(),
-})
-
 /** @param input Session and retry-stable capture identity. @returns Persisted record identity. */
 export const recordFeature = command(
   z.object({
     sessionId,
     id: z.uuid(),
     layerId: sessionId.optional(),
-    placement: placement.optional(),
+    placement: recorderPlacementSchema.optional(),
   }),
   async input => {
     const ctx = await recorderContext()
+    const pin = input.placement?.pin
+    const platform = getRequestEvent().locals.platform
     const bucket =
-      input.placement?.pin?.realm === 'interior'
-        ? premisesMapBucket(getRequestEvent().locals.platform)
-        : undefined
+      pin?.realm === 'interior'
+        ? premisesMapStorage(platform)
+        : pin && 'surface' in pin && pin.geometryId !== pin.assetId
+          ? textureComparisonBucket(platform)
+          : undefined
     return createRecorderRecord(
       ctx,
       input.sessionId,
@@ -85,4 +70,24 @@ export const recordFeature = command(
       bucket,
     )
   },
+)
+
+/** @param input Existing receipt and retry-stable destination in the same session. @returns New receipt ID. */
+export const duplicateRecorderRecord = command(
+  z.object({ sessionId, sourceId: sessionId, id: z.uuid() }),
+  async input =>
+    createRecorderRecord(
+      await recorderContext(),
+      input.sessionId,
+      input.id,
+      undefined,
+      undefined,
+      undefined,
+      input.sourceId,
+    ),
+)
+
+/** @param id Session identity. @returns Active and archived records for device filtering. */
+export const recorderIndex = query(sessionId, async id =>
+  listRecorderRecords(await recorderContext(), id, true),
 )

@@ -97,6 +97,7 @@ import {
   getCapabilityKeysFromDefinitions,
   getCapabilityLabel,
   normalizeProjectCapabilities,
+  isAssessmentProperty,
   normalizeProjectRoleCapabilities,
 } from '#lib/capabilities.js'
 import {
@@ -1048,7 +1049,7 @@ const updatePropertyValueI18n = (
 const updatePropertyValue = (
   propertyId: Id,
   valueId: Id,
-  key: 'value',
+  key: 'value' | 'icon',
   value: string,
 ): void => {
   updateProjectPropertyValue(
@@ -3063,6 +3064,11 @@ $effect(() => {
 
         <div class={formSectionDividerStyles}>
           <FormUserRolesSection
+            invitationTarget={isCurrentRefLoaded &&
+            !isNewProjectRef &&
+            activeProjectData?.id
+              ? { scope: 'project', id: activeProjectData.id }
+              : undefined}
             icon={MembersIcon}
             layout="list"
             currentUserId={authActor.userId}
@@ -3209,6 +3215,34 @@ $effect(() => {
       attrs={{ 'data-facet-id': 'capabilities' }}
     >
       <FormSurface class={`${resourceTabsStyles} flex min-h-0 flex-1 flex-col`}>
+        {#if isCapabilitiesFacet && formProjectCapabilities.assessFieldSessions}
+          <label class="grid gap-2 p-4">
+            Assessment property
+            <select
+              class="border-border bg-panel rounded-lg border px-3 py-2"
+              disabled={!isEditing}
+              value={formProjectCapabilities.assessmentPropertyId ?? ''}
+              onchange={event => {
+                const fieldId = event.currentTarget.value
+                updateFormData(projectEntityUpdaterForm, data => {
+                  data.capabilities = {
+                    ...normalizeProjectCapabilities(data.capabilities),
+                    assessmentPropertyId: fieldId || undefined,
+                  }
+                  return data
+                })
+                revalidateAfterProgrammaticChange()
+              }}
+            >
+              <option value="">Select a boolean property</option>
+              {#each (activeCommittedProjectData?.properties ?? []).filter(
+                isAssessmentProperty,
+              ) as field (field.id)}
+                <option value={field.id}>{field.i18n?.en?.label ?? field.key}</option>
+              {/each}
+            </select>
+          </label>
+        {/if}
         <ProjectCapabilities
           class={!isCurrentRefSettled ? 'bits-project-capabilities--transitioning' : ''}
           {capabilityIssues}
@@ -3640,6 +3674,14 @@ $effect(() => {
       {#each hiddenProjectLayerInputAttrs as inputAttrs, index (index)}
         <input {...inputAttrs}>
       {/each}
+      {#if formProjectCapabilities.assessmentPropertyId}
+        <input
+          {...formCtx.form.fields.data.capabilities.assessmentPropertyId.as(
+            'hidden',
+            formProjectCapabilities.assessmentPropertyId,
+          )}
+        >
+      {/if}
       {#each hiddenProjectCapabilityInputAttrs as inputAttrs, index (index)}
         <input {...inputAttrs}>
       {/each}

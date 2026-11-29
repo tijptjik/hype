@@ -1,12 +1,25 @@
 <script lang="ts">
+// SVELTE
+import { onMount } from 'svelte'
 // TYPES
 import type { PageProps } from './$types'
 
+// The return link carries no credentials. Recorder redeems its own device grant.
+const returnUrl = 'hk.hype.recorder://signin/return'
 let { data }: PageProps = $props()
 let busy = $state(false)
 let message = $state('')
 let finished = $state(false)
+let ready = $state(false)
 
+onMount(() => {
+  ready = true
+})
+
+/** Submit the signed-in contributor's decision for the displayed device grant.
+ * @param approve Whether the contributor accepts the connection.
+ * @returns After presenting the result and requesting the return to Recorder.
+ */
 async function decide(approve: boolean): Promise<void> {
   busy = true
   try {
@@ -36,6 +49,8 @@ async function decide(approve: boolean): Promise<void> {
   } finally {
     busy = false
   }
+  // A browser that requires a fresh tap can use the same link below.
+  if (finished && data.returnToRecorder) window.location.assign(returnUrl)
 }
 </script>
 
@@ -50,12 +65,19 @@ async function decide(approve: boolean): Promise<void> {
     <button
       type="button"
       class="rounded-lg bg-white p-3 text-black"
-      disabled={busy}
+      disabled={!ready || busy}
       onclick={() => decide(true)}
     >
       Connect device
     </button>
-    <button type="button" disabled={busy} onclick={() => decide(false)}>Decline</button>
+    <button type="button" disabled={!ready || busy} onclick={() => decide(false)}>
+      Decline
+    </button>
   {/if}
   <p role="status">{message}</p>
+  {#if finished && data.returnToRecorder}
+    <a href={returnUrl} class="rounded-lg bg-white p-3 text-center text-black"
+      >Return to Recorder</a
+    >
+  {/if}
 </main>

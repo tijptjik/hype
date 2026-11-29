@@ -1,4 +1,6 @@
 <script lang="ts">
+// COMPONENTS
+import BuildingConstituents from '#lib/bits/patterns/forms/locationRelationships/BuildingConstituents.svelte'
 let reviewForm: HTMLFormElement
 
 import IdentityCataloguePicker from '../identityCatalogue/IdentityCataloguePicker.svelte'
@@ -18,14 +20,23 @@ import { onDestroy, untrack } from 'svelte'
 // COMPONENTS
 import FormFeatureAddress from '../formFeatureAddress/FormFeatureAddress.svelte'
 import LocationRelationships from '../locationRelationships/LocationRelationships.svelte'
-import AddressDetails from '../formFeatureAddress/AddressDetails.svelte'
-import AddressDivisions from '../formFeatureAddress/AddressDivisions.svelte'
+import AddressEditorLayout from '../formFeatureAddress/AddressEditorLayout.svelte'
 import LocalAddressParseReview from './LocalAddressParseReview.svelte'
 import LocationRecordDetails from './LocationRecordDetails.svelte'
 import LocationLocaleField from './LocationLocaleField.svelte'
 import { TextInput } from '#lib/bits/custom/form/index.js'
+import BuildingStreetAddresses from './BuildingStreetAddresses.svelte'
+import {
+  BuildingStreetsEditSchema,
+  buildingStreetLabel,
+  primaryBuildingStreet,
+  streetFromContent,
+  type BuildingStreet,
+} from '#lib/locations/buildingStreetAddresses.js'
+import BuildingUnnamedField from './BuildingUnnamedField.svelte'
 import DraftLocationNameFields from '../featureLocation/DraftLocationNameFields.svelte'
 import LocaleToolbar from '#lib/bits/custom/localeControls/LocaleToolbar.svelte'
+import { contentStorageTag } from '#lib/i18n/contentRecords.js'
 import { normalizeContentLocales } from '#lib/content-locales/model.js'
 import { contentLocaleOptions } from '../contentLocaleDefaults/contentLocaleOptions.js'
 import type { ProfileLocaleState } from '../featureLocation/profileLocales.js'
@@ -52,13 +63,18 @@ import {
   searchDirectoryLocationPlaces,
 } from '#lib/api/locationDirectory.remote.js'
 import { discoverLocationKind } from '#lib/locations/combinedDiscovery.js'
-import { LocationNamesEditSchema } from '#lib/locations/validation.js'
-import { locationKindLabel } from '#lib/locations/kinds.i18n.js'
+import { locationNamesEditSchema } from '#lib/locations/validation.js'
+import { buildingNameLabel, locationKindLabel } from '#lib/locations/kinds.i18n.js'
 import { facilitySymbol } from '#lib/indoor/facilities.js'
 import { canonicalFacilityLabel } from '#lib/indoor/facilityLabels.js'
 import type { LocationKind } from '#lib/locations/kinds.js'
 import type { LocationDiscoveryType } from '#lib/locations/kinds.js'
 // DOMAIN
+import {
+  addressBuildingNames,
+  buildingProfileNames,
+} from '#lib/locations/addressIdentity.js'
+import { buildingPreviewTerms } from '#lib/locations/buildingPreview.js'
 import { buildingPartDisplay } from '#lib/locations/buildingPartDisplay.js'
 import {
   emptyFeatureAddress,
@@ -66,6 +82,7 @@ import {
 } from '#lib/addresses/featureAddress.js'
 import { geocodeAddressCandidates } from '#lib/api/external/geocoding.js'
 import {
+  applyLocalAddressParse,
   prepareLocalLocationAddress,
   localAddressDraft,
   localAddressContent,
@@ -76,6 +93,7 @@ import { getLocaleKey, m } from '#lib/i18n.js'
 // TYPES
 import type { CurationLockField } from '#lib/locations/curationLocks.js'
 import type { HeaderFormActionsState } from '#lib/context/headerState.types.js'
+import type { AddressParseResult } from '@saanseoi/address'
 import type { FeatureAddress } from '#lib/addresses/featureAddress.js'
 import type { LocationResource } from '#lib/locations/resource.js'
 
@@ -125,7 +143,33 @@ const editableFacts = $derived(
   communityRecord ? (place.sharedFacts ?? place.facts) : place.facts,
 )
 let draft = $state<FeatureAddress | null>(null)
-let names = $state<Record<string, string>>({})
+let editing = $state(false)
+let kind = $state<LocationKind>('unknown')
+const activeKind = $derived(editing ? kind : place.kind)
+let streetDraft = $state<BuildingStreet[]>([])
+let originalStreets = $state<BuildingStreet[]>([])
+const streetRows = $derived(editing ? streetDraft : (place.buildingStreets ?? []))
+const streetChange = $derived(
+  activeKind === 'building' &&
+    editing &&
+    JSON.stringify(streetDraft) !== JSON.stringify(originalStreets)
+    ? {
+        expectedHeads: originalStreets.flatMap(row => (row.head ? [row.head] : [])),
+        rows: streetDraft,
+      }
+    : undefined,
+)
+const invalidStreets = $derived(
+  streetChange && !BuildingStreetsEditSchema.safeParse(streetChange).success,
+)
+const primaryStreet = $derived(
+  activeKind === 'building' ? primaryBuildingStreet(streetRows) : undefined,
+)
+const primaryDisplay = $derived.by(() => {
+  const selected = primaryStreet
+  return selected ? (tag: string) => buildingStreetLabel(selected, tag) : undefined
+})
+let explicitNames = $state<Record<string, string>>({})
 let localeState = $state<ProfileLocaleState>({
   selectedLocales: normalizeContentLocales([
     getLocaleKey(),
@@ -139,7 +183,15 @@ let localeState = $state<ProfileLocaleState>({
 let lifecycle = $state<LocationLifecycleSummary>({})
 let successorLocationId = $state<string | null>(null)
 let initialLifecycleSignature = $state('')
-let kind = $state<LocationKind>('unknown')
+let unnamedChoice = $state(false)
+// Use the exact address language until the editor supplies a separate Location name.
+const names = $derived(
+  kind === 'building' && draft && !unnamedChoice && !communityClosed('names')
+    ? addressBuildingNames(draft, explicitNames)
+    : explicitNames,
+)
+const hasDraftName = $derived(Object.values(names).some(value => value.trim()))
+const confirmedUnnamed = $derived(kind === 'building' && !hasDraftName && unnamedChoice)
 let expectedKind = $state<LocationKind>('unknown')
 let numberMapController = $state.raw<
   import('#lib/map/controller.js').MapController | null
@@ -147,8 +199,7 @@ let numberMapController = $state.raw<
 let coordinates = $state<[number, number]>([0, 0])
 let expectedRevisionId = $state('')
 let expectedOrganisationRevision = $state<string | null>(null)
-let parseSource = $state<Record<string, string> | undefined>()
-let editing = $state(false)
+let parseReview = $state.raw<AddressParseResult | undefined>()
 let busy = $state(false)
 let failed = $state(false)
 let saved = $state(false)
@@ -178,9 +229,7 @@ const lifecycleInvalid = $derived.by(() => {
     return true
   }
 })
-const namesInvalid = $derived(
-  editing && !LocationNamesEditSchema.safeParse(names).success,
-)
+const editedNames = $derived(locationNamesEditSchema(kind).safeParse(names))
 onDestroy(() => {
   lookupVersion++
   onControlsChange({ content: null })
@@ -198,14 +247,30 @@ const retainedAddress = $derived<FeatureAddress>({
 // Older local records retain display text only; parse a view copy without changing saved evidence.
 const presentationAddress = $derived.by(() => {
   // Containment provides display text, not a street-address parsing candidate.
-  if (place.kind === 'building_part' && place.parentLocation)
+  if (place.kind === 'building_part' && place.parentLocation) {
+    const source = retainedAddress.source
+    const inherited =
+      !source.authored &&
+      !source.canonical &&
+      !source.rawSource.data &&
+      source.status === 'unresolved'
+        ? place.parentLocation.addressContent
+        : undefined
+    const display = buildingPartDisplay(place)
     return {
       ...retainedAddress,
       source: {
         ...retainedAddress.source,
-        fallbackDisplay: buildingPartDisplay(place),
+        ...(inherited
+          ? {
+              authored: inherited,
+              displayOverrides: { ...display, ...source.displayOverrides },
+            }
+          : {}),
+        fallbackDisplay: display,
       },
     }
+  }
   if (retainedAddress.source.authored || retainedAddress.source.rawSource.data)
     return retainedAddress
   const preview = localAddressDraft(prepareLocalLocationAddress(retainedAddress))
@@ -217,7 +282,14 @@ const address = $derived(editing && draft ? draft : presentationAddress)
 const point = $derived(
   editing ? coordinates : (place.facts?.location.geometry.coordinates ?? [0, 0]),
 )
-const activeKind = $derived(editing ? kind : place.kind)
+const buildingRoleLabels = $derived(
+  activeKind === 'building'
+    ? [
+        place.buildingRoles?.physical && m.location_role_physical_building(),
+        place.buildingRoles?.constituent && m.location_role_constituent_building(),
+      ].filter(Boolean)
+    : [],
+)
 const kindLabel = $derived(
   activeKind === 'building_part' && place.indoorSource?.category
     ? canonicalFacilityLabel(facilitySymbol(place.indoorSource.category).label)
@@ -235,6 +307,8 @@ function edit(): void {
     !place.revisionId
   )
     return
+  originalStreets = structuredClone(place.buildingStreets ?? [])
+  streetDraft = structuredClone(place.buildingStreets ?? [])
   branch = structuredClone(editableFacts?.branch ?? {})
   format = structuredClone(editableFacts?.format ?? {})
   branchId = editableFacts?.branchId ?? ''
@@ -264,31 +338,25 @@ function edit(): void {
   }
   successorLocationId = editableFacts.successorLocationId ?? null
   initialLifecycleSignature = JSON.stringify(lifecycle) ?? ''
-  names = Object.fromEntries(
+  explicitNames = Object.fromEntries(
     Object.entries(editableFacts.names).filter(([, name]) => name?.trim()),
   )
-  if (!Object.keys(names).length)
-    names = {
-      [getLocaleKey() === 'zhHant'
-        ? 'zh-hant'
-        : getLocaleKey() === 'zhHans'
-          ? 'zh-hans'
-          : 'en']: '',
-    }
-  parseSource = undefined
+  unnamedChoice = editableFacts.confirmedUnnamed === true
+  parseReview = undefined
   expectedRevisionId = place.revisionId
   expectedOrganisationRevision = place.organisationRevision ?? null
   editing = true
   initialSignature = JSON.stringify([
     draft,
     coordinates,
-    names,
+    explicitNames,
+    confirmedUnnamed,
     kind,
     lifecycle,
     successorLocationId,
   ])
   initialAddressSignature = JSON.stringify(draft)
-  initialNamesSignature = JSON.stringify(names)
+  initialNamesSignature = JSON.stringify(explicitNames)
   lookupCandidates = []
   lookupUnavailable = []
   lookupPartial = false
@@ -401,17 +469,17 @@ function selectLookup(candidate: LookupCandidate): void {
   )
   draft.divisionOverrides = selections
   if (candidate.kind === 'establishment' && candidate.names)
-    names = { ...names, ...candidate.names }
+    explicitNames = { ...explicitNames, ...candidate.names }
   else if (kind === 'establishment') establishmentAddressSelected = true
-  else if (kind === 'building' || kind === 'address') {
+  else if (kind === 'address') {
     const content = localAddressContent($state.snapshot(draft))
     const derived = Object.fromEntries(
       Object.entries(content.i18n).flatMap(([tag, fields]) => {
-        const name = kind === 'building' ? fields.buildingName : fields.formattedAddress
+        const name = fields.formattedAddress
         return name ? [[tag, name]] : []
       }),
     )
-    if (Object.keys(derived).length) names = { ...names, ...derived }
+    if (Object.keys(derived).length) explicitNames = { ...explicitNames, ...derived }
   }
   if (kind === 'building')
     draft = localAddressDraft({
@@ -431,20 +499,27 @@ async function save(): Promise<void> {
     busy ||
     lookingUp ||
     coordinateInvalid ||
-    namesInvalid ||
+    !editedNames.success ||
     lifecycleInvalid ||
+    invalidStreets ||
     !draft
   )
     return
   busy = true
   failed = false
   try {
+    const namingChange =
+      confirmedUnnamed !== Boolean(editableFacts?.confirmedUnnamed)
+        ? confirmedUnnamed
+        : undefined
     if (communityRecord) {
       if (!place.canEditShared || !editableFacts)
         throw new Error('Shared editing unavailable')
       const patch: SharedCorrectionPatch = {}
+      if (namingChange !== undefined)
+        patch.confirmedUnnamed = { mode: 'override', value: namingChange }
       if (JSON.stringify(names) !== initialNamesSignature)
-        patch.names = { mode: 'override', value: $state.snapshot(names) }
+        patch.names = { mode: 'override', value: editedNames.data }
       if (
         JSON.stringify(draft) !== initialAddressSignature ||
         JSON.stringify(coordinates) !==
@@ -501,23 +576,26 @@ async function save(): Promise<void> {
         patch.groupId = groupLink
           ? { mode: 'override', value: groupLink }
           : { mode: 'inherit' }
-      if (Object.keys(patch).length)
+      if (Object.keys(patch).length || streetChange)
         await saveSharedLocationDirectoryCorrection({
           locationId: place.id,
           organisationId: place.editingOrganisationId ?? undefined,
           sourceRevisionId: expectedRevisionId,
           expectedDraftVersion: place.draftVersion ?? undefined,
           expectedRevision: place.sharedRevision ?? null,
-          patch,
+          patch: Object.keys(patch).length ? patch : undefined,
+          buildingStreets: streetChange && $state.snapshot(streetChange),
         })
     } else
       await saveLocalLocationAddress({
         locationId: place.id,
         organisationId: place.editingOrganisationId ?? undefined,
         expectedOrganisationRevision,
+        buildingStreets: streetChange && $state.snapshot(streetChange),
         expectedRevisionId,
         kind: kind !== expectedKind ? kind : undefined,
         expectedKind,
+        confirmedUnnamed: namingChange,
         ...(JSON.stringify(lifecycle) !== initialLifecycleSignature
           ? $state.snapshot(lifecycle)
           : {}),
@@ -536,7 +614,7 @@ async function save(): Promise<void> {
         branchId: branchId !== (editableFacts?.branchId ?? '') ? branchId : undefined,
         names:
           JSON.stringify(names) !== initialNamesSignature
-            ? $state.snapshot(names)
+            ? editedNames.data
             : undefined,
         address:
           JSON.stringify(draft) !== initialAddressSignature
@@ -551,7 +629,7 @@ async function save(): Promise<void> {
             ? draft.divisionOverrides
             : undefined,
         coordinates,
-        parseSource,
+        parseReview,
       })
     await onSaved()
     editing = false
@@ -564,22 +642,28 @@ async function save(): Promise<void> {
   }
 }
 const title = $derived(
-  place.facts?.names[
-    getLocaleKey() === 'zhHant'
-      ? 'zh-hant'
-      : getLocaleKey() === 'zhHans'
-        ? 'zh-hans'
-        : 'en'
-  ] ||
-    place.facts?.names.en ||
-    Object.values(place.facts?.names ?? {}).find(Boolean) ||
-    place.id,
+  activeKind === 'building'
+    ? buildingNameLabel(
+        editing ? names : buildingProfileNames(place),
+        editing ? confirmedUnnamed : place.facts?.confirmedUnnamed,
+      )
+    : place.facts?.names[
+        getLocaleKey() === 'zhHant'
+          ? 'zh-hant'
+          : getLocaleKey() === 'zhHans'
+            ? 'zh-hans'
+            : 'en'
+      ] ||
+        place.facts?.names.en ||
+        Object.values(place.facts?.names ?? {}).find(Boolean) ||
+        place.id,
 )
 
 // Keep every stored language reachable from the shared names/address toolbar.
 const contentLocales = $derived(
   normalizeContentLocales([
     ...Object.keys(editing ? names : (place.facts?.names ?? {})),
+    ...streetRows.flatMap(row => Object.keys(row.names)),
     ...Object.keys(address.overrides),
     ...Object.keys(address.accessHints ?? {}),
     ...Object.keys(
@@ -610,7 +694,7 @@ const editorLocaleState = $derived({
 function cancel(): void {
   editing = false
   draft = null
-  names = {}
+  explicitNames = {}
   failed = false
   lookupVersion++
   lookingUp = false
@@ -629,7 +713,8 @@ $effect(() => {
   onControlsChange({
     dirty:
       editing &&
-      (Object.keys(profileValues).length > 0 ||
+      (Boolean(streetChange) ||
+        Object.keys(profileValues).length > 0 ||
         Boolean(sharedBrandEdit) ||
         Object.keys(changedLinks).length > 0 ||
         JSON.stringify(branch) !== JSON.stringify(editableFacts?.branch ?? {}) ||
@@ -639,12 +724,18 @@ $effect(() => {
           draft,
           coordinates,
           names,
+          confirmedUnnamed,
           kind,
           lifecycle,
           successorLocationId,
         ]) !== initialSignature),
     isSubmitting: busy || lookingUp,
-    hasIssues: coordinateInvalid || namesInvalid || lifecycleInvalid,
+    disableSave: Boolean(invalidStreets),
+    hasIssues:
+      coordinateInvalid ||
+      (editing && !editedNames.success) ||
+      lifecycleInvalid ||
+      Boolean(invalidStreets),
     canEdit: Boolean(canEditRecord && place.state !== 'redirect' && place.facts),
     content: place.canManageCommunityLocks ? lockControls : null,
     canPublish: false,
@@ -678,6 +769,81 @@ $effect(() => {
   />
 {/snippet}
 
+{#snippet buildingStreetList(locales: string[])}
+  <BuildingStreetAddresses
+    rows={streetRows}
+    invalid={Boolean(invalidStreets)}
+    {locales}
+    onChange={rows => (streetDraft = rows)}
+    seed={() => {
+      if (!draft) return null
+      const row = streetFromContent(localAddressContent($state.snapshot(draft)))
+      return row.number && Object.keys(row.names).length ? row : null
+    }}
+  />
+{/snippet}
+
+{#snippet recordAddress()}
+  <fieldset
+    disabled={busy || communityClosed('location.address')}
+    class="@container col-span-full min-w-0"
+  >
+    <AddressEditorLayout
+      coordinates={point}
+      readOnlyClass="grid-cols-[repeat(auto-fit,minmax(min(100%,24rem),1fr))] gap-x-8"
+      localeState={editorLocaleState}
+      translations={localeState.expanded}
+      showLocaleToolbar={false}
+      {primaryDisplay}
+      buildingStreets={activeKind === 'building' ? streetRows : undefined}
+      streetAddresses={activeKind === 'building' && place.canEditBuildingStreets
+        ? buildingStreetList
+        : undefined}
+      hideDisplayAddress={!editing}
+      onLocaleStateChange={next => (localeState = next)}
+      suggestionKey={JSON.stringify([place.id, point])}
+      onSuggestStreetNumber={async () =>
+        (await numberMapController?.getStreetNumberAt?.([point[0], point[1]])) ?? null}
+      locationKind={activeKind}
+      accessibilityLocationId={place.id}
+      accessibilityDraft={profileValues.accessibility ??
+        editableFacts?.accessibility ??
+        undefined}
+      onAccessibilityDraftChange={communityRecord &&
+      place.canEditShared &&
+      !communityClosed('accessibility')
+        ? value => {
+            if (value && !Object.keys(value).length) return
+            profileValues = {
+              ...profileValues,
+              accessibility: { ...UNKNOWN_ACCESSIBILITY, ...value },
+            }
+          }
+        : undefined}
+      {address}
+      isEditing={editing}
+      showAccessHints={false}
+      show3dAddressOptions={activeKind !== 'building'}
+      onChange={next => (draft = next)}
+    >
+      {#snippet displayAddressActions()}
+        {#if editing && draft && !primaryStreet}
+          <LocalAddressParseReview
+            {draft}
+            locationKind={activeKind}
+            disabled={busy}
+            onAccept={proposal => {
+              if (!draft) return
+              parseReview = proposal
+              draft = applyLocalAddressParse($state.snapshot(draft), proposal.content)
+            }}
+          />
+        {/if}
+      {/snippet}
+    </AddressEditorLayout>
+  </fieldset>
+{/snippet}
+
 {#snippet recordContent()}
   <Tabs
     value={recordView}
@@ -695,6 +861,13 @@ $effect(() => {
           <div
             class="@min-[900px]:border-border min-w-0 space-y-6 @min-[900px]:border-l @min-[900px]:pl-6"
           >
+            <BuildingConstituents
+              members={(place.buildingConstituents ?? []).map(member => ({
+                ...member,
+                locationId: member.childLocationId,
+              }))}
+              organisationId={place.editingOrganisationId ?? undefined}
+            />
             {#if !place.facts}
               <LocationAccessibility locationId={place.id} readOnly />
             {/if}
@@ -755,14 +928,24 @@ $effect(() => {
                   translations={localeState.expanded}
                   isEditing={!busy && !communityClosed('names')}
                   recordKey={place.id}
-                  onChange={next =>
-                    (names = Object.fromEntries(
-                      Object.entries(next).map(([tag, value]) => [
-                        tag.toLowerCase(),
-                        value,
-                      ]),
-                    ))}
+                  onChange={next => {
+                    if (Object.values(next).some(value => value.trim()))
+                      unnamedChoice = false
+                    // Editing one translation keeps the other address-derived names live.
+                    for (const [tag, value] of Object.entries(next)) {
+                      const key = contentStorageTag(tag)
+                      if (names[key] !== value) explicitNames[key] = value
+                    }
+                  }}
                 />
+                {#if activeKind === 'building'}
+                  <BuildingUnnamedField
+                    checked={confirmedUnnamed}
+                    hasName={hasDraftName}
+                    disabled={busy || communityClosed('names')}
+                    onChange={checked => (unnamedChoice = checked)}
+                  />
+                {/if}
                 {#if activeKind === 'establishment'}
                   <div
                     class="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,20rem),1fr))] items-start gap-8"
@@ -922,72 +1105,9 @@ $effect(() => {
                   </button>
                 {/each}
               {/if}
-              <fieldset
-                disabled={busy || communityClosed('location.address')}
-                class="@container grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,24rem),1fr))] items-start gap-8"
-              >
-                <AddressDetails
-                  localeState={editorLocaleState}
-                  translations={localeState.expanded}
-                  showLocaleToolbar={false}
-                  hideDisplayAddress={!editing}
-                  onLocaleStateChange={next => (localeState = next)}
-                  suggestionKey={JSON.stringify([place.id, point])}
-                  onSuggestStreetNumber={async () =>
-                    (await numberMapController?.getStreetNumberAt?.([
-                      point[0],
-                      point[1],
-                    ])) ?? null}
-                  locationKind={activeKind}
-                  accessibilityLocationId={place.id}
-                  accessibilityDraft={profileValues.accessibility ??
-                    editableFacts?.accessibility ??
-                    undefined}
-                  onAccessibilityDraftChange={communityRecord &&
-                  place.canEditShared &&
-                  !communityClosed('accessibility')
-                    ? value => {
-                        if (value && !Object.keys(value).length) return
-                        profileValues = {
-                          ...profileValues,
-                          accessibility: { ...UNKNOWN_ACCESSIBILITY, ...value },
-                        }
-                      }
-                    : undefined}
-                  {address}
-                  isEditing={editing}
-                  showAccessHints={false}
-                  show3dAddressOptions={activeKind !== 'building'}
-                  onChange={next => (draft = next)}
-                />
-                <AddressDivisions
-                  class="@min-[50rem]:border-t-0 @min-[50rem]:pt-0"
-                  {address}
-                  coordinates={point}
-                  isEditing={editing}
-                  onChange={next => (draft = next)}
-                />
-                {#if editing && draft}
-                  {@const content = localAddressContent($state.snapshot(draft))}
-                  <details class="border-border col-span-full border-t pt-4">
-                    <summary class="text-muted-foreground cursor-pointer text-sm">
-                      {m.location_address_parse()}
-                    </summary>
-                    <div class="pt-3">
-                      <LocalAddressParseReview
-                        value={content}
-                        disabled={busy}
-                        onParsed={source => (parseSource = source)}
-                        onValueChange={next => {
-                          const selections = draft?.divisionOverrides
-                          draft = localAddressDraft(next)
-                          draft.divisionOverrides = selections
-                        }}
-                      />
-                    </div>
-                  </details>
-                {/if}
-              </fieldset>
+              {#if !editing}
+                {@render recordAddress()}
+              {/if}
             {/if}
             {#if saved}
               <p role="status" class="text-muted-foreground text-sm">
@@ -1000,10 +1120,29 @@ $effect(() => {
               </p>
             {/if}
           </div>
+          {#if editing && place.facts}
+            {@render recordAddress()}
+          {/if}
         </div>
       {:else if view === 'relationships'}
         <div class="space-y-6 px-6 py-6">
           <LocationRelationships
+            previewTerms={place.kind === 'building'
+              ? buildingPreviewTerms(
+                  place.facts?.names ?? {},
+                  presentationAddress,
+                  place.buildingStreets ?? [],
+                )
+              : []}
+            onCompositionSaved={onSaved}
+            onAddressChanged={async () => {
+              await onSaved()
+              // A relationship reorder can refresh a clean street draft while another profile field is being edited.
+              if (!streetChange) {
+                originalStreets = structuredClone(place.buildingStreets ?? [])
+                streetDraft = structuredClone(place.buildingStreets ?? [])
+              }
+            }}
             locationId={place.id}
             kind={place.kind}
             organisationId={place.editingOrganisationId ?? null}
@@ -1035,7 +1174,9 @@ $effect(() => {
 >
   {#if place.facts}
     <FormFeatureAddress
+      localeState={editorLocaleState}
       displayAddressInToolbar={true}
+      {primaryDisplay}
       locationKind={activeKind}
       {address}
       coordinates={point}
@@ -1059,13 +1200,15 @@ $effect(() => {
       }}
     >
       {#snippet map()}
-        {@const indoorSource = place.indoorSource}
+        {@const indoorMap = place.indoorSource?.href
+          ? place.indoorSource
+          : place.buildingInterior}
         <div
           class="grid h-full min-h-0 min-w-0"
-          class:grid-cols-2={Boolean(place.indoorSource?.href)}
+          class:grid-cols-2={Boolean(indoorMap)}
           data-location-profile-maps
         >
-          {#if indoorSource?.href}
+          {#if indoorMap}
             <div
               class="border-border relative min-h-0 min-w-0 overflow-hidden border-r"
               data-location-indoor-map
@@ -1074,7 +1217,8 @@ $effect(() => {
                 {#snippet children(expanded)}
                   <LocationIndoorMap
                     {expanded}
-                    source={indoorSource}
+                    source={indoorMap}
+                    locationId={place.id}
                     contextMap={numberMapController}
                   />
                 {/snippet}
@@ -1091,10 +1235,8 @@ $effect(() => {
             >
               {#snippet children(expanded)}
                 <MapPrimitive
-                  premisesMapId={place.indoorSource?.href
-                    ? place.indoorSource.mapId
-                    : undefined}
-                  initialZoom={place.indoorSource?.href ? 18 : 20}
+                  premisesMapId={indoorMap?.mapId}
+                  initialZoom={indoorMap ? 18 : 20}
                   onMapReady={controller => (numberMapController = controller)}
                   coordinates={point}
                   addressMeta={{ address }}
@@ -1127,7 +1269,7 @@ $effect(() => {
         <div
           class="text-primary flex min-w-0 items-center gap-2"
           data-location-record
-          data-tooltip={kindLabel}
+          data-tooltip={buildingRoleLabels.join(' · ') || kindLabel}
         >
           <LocationAvatar
             kind={activeKind}
@@ -1137,10 +1279,16 @@ $effect(() => {
           <span class="min-w-0 text-sm font-semibold break-words whitespace-normal"
             >{title}</span
           >
-          <span
-            class="text-muted-foreground hidden shrink-0 text-xs @min-[900px]:inline"
-            >{kindLabel}</span
-          >
+          {#if buildingRoleLabels.length}
+            <span class="text-muted-foreground min-w-0 text-xs" data-building-role>
+              {buildingRoleLabels.join(' · ')}
+            </span>
+          {:else}
+            <span
+              class="text-muted-foreground hidden shrink-0 text-xs @min-[900px]:inline"
+              >{kindLabel}</span
+            >
+          {/if}
           {#if status !== 'unknown'}
             <span class="text-muted-foreground shrink-0 text-xs" data-location-status
               >{lifecycleLabel(status)}</span

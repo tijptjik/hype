@@ -1,3 +1,4 @@
+import { completeBuildingPartNames } from '#lib/indoor/buildingPartVocabulary.js'
 import { sharedLocationFacts } from './locationShared'
 // SNAPSHOT CONTRACT
 import { locationTaxonomy } from '#lib/locations/taxonomy.js'
@@ -12,6 +13,9 @@ import { serializeLocationFacts } from '#lib/locations/factsSnapshot.js'
 
 // DRIZZLE
 import { and, eq, sql } from 'drizzle-orm'
+import { prepareBuildingStreets } from './buildingStreetAddresses'
+import { prepareRevisionCheck } from './revisionBatch'
+import type { BuildingStreetsEdit } from '#lib/locations/buildingStreetAddresses.js'
 // IDENTITY
 import { nanoid } from 'nanoid'
 // SCHEMA
@@ -23,6 +27,7 @@ import {
 import { canOperateIn } from '#lib/features/locationPolicy.js'
 import { locationOccupancy, locationMembership } from '../schema/locationRelationships'
 // SHARED PARSER
+import type { AddressParseResult } from '@saanseoi/address'
 import { parseAddressContent } from '#lib/addresses/parseAddress.js'
 // VALIDATION
 import { LocalizedCurationTextSchema } from '#lib/locations/curationIdentity.js'
@@ -37,7 +42,7 @@ import {
   type OperatingStatus,
   type BuildingStatus,
 } from '#lib/locations/lifecycle.js'
-import { LocationNamesEditSchema } from '#lib/locations/validation.js'
+import { locationNamesEditSchema } from '#lib/locations/validation.js'
 import { LocalLocationInputSchema } from '#lib/locations/local.js'
 import { LocalLocationFootprintSchema } from '#lib/locations/footprint.js'
 import {
@@ -71,10 +76,15 @@ export async function createLocalLocation(
   organisationId: string,
   input: unknown,
   actorId: string,
-  verified?: {
-    locationId: string
-    buildingSource: import('#lib/locations/buildingSource.js').BuildingSource
-  },
+  verified?:
+    | {
+        locationId: string
+        physicalBuildingMember: import('#lib/locations/physicalBuilding.js').PhysicalBuildingMember
+      }
+    | {
+        locationId: string
+        buildingSource: import('#lib/locations/buildingSource.js').BuildingSource
+      },
   buildingEvidence?: { references: unknown[]; review: 'explicit-physical-building' },
 ): Promise<{ locationId: string; revisionId: string }> {
   const parsed = LocalLocationInputSchema.parse(input)
@@ -113,6 +123,7 @@ export async function createLocalLocation(
   const revisionId = nanoid(12)
   // The owning building is an explicit identity; address text never resolves membership.
   if (parsed.kind === 'building_part') {
+    parsed.facts.names = completeBuildingPartNames(parsed.facts.names)
     for (const [id, kind] of [
       [parsed.buildingId, 'building'],
       [parsed.parentPartId, 'building_part'],
@@ -134,21 +145,31 @@ export async function createLocalLocation(
     if (!host || !canOperateIn(parsed.kind, host.matchingType))
       throw new Error('Operating host unavailable or incompatible')
   }
+  const reviewedParse =
+    parsed.parseReview ??
+    (parsed.parseSource && parseAddressContent(parsed.parseSource))
   const rawSource = {
     kind: buildingEvidence
       ? 'reviewed-building-evidence'
-      : verified
-        ? 'building-export-baseline'
-        : 'local-baseline',
+      : verified && 'physicalBuildingMember' in verified
+        ? 'physical-building-member'
+        : verified
+          ? 'building-export-baseline'
+          : 'local-baseline',
     ...(buildingEvidence ? { buildingEvidence } : {}),
-    ...(verified ? { buildingSource: verified.buildingSource } : {}),
+    ...(verified && 'buildingSource' in verified
+      ? { buildingSource: verified.buildingSource }
+      : {}),
+    ...(verified && 'physicalBuildingMember' in verified
+      ? { member: verified.physicalBuildingMember }
+      : {}),
     actorId,
     organisationId,
     input: parsed,
-    ...(parsed.parseSource
+    ...(reviewedParse
       ? {
           localAddress: {
-            parse: parseAddressContent(parsed.parseSource),
+            parse: reviewedParse,
             review: 'authored',
           },
         }
@@ -246,16 +267,19 @@ export async function updateLocalLocationAddress(
     buildingStatus?: BuildingStatus | null
     successorLocationId?: string | null
     names?: Record<string, string>
+    confirmedUnnamed?: boolean
     branch?: Record<string, string>
     format?: Record<string, string>
     branchId?: string
     kind?: LocationKind
     expectedKind?: LocationKind
+    buildingStreets?: BuildingStreetsEdit
     address?: unknown
     coordinates?: [number, number]
     divisionOverrides?: AddressDivisionOverrides
     displayOverrides?: Record<string, string>
     parseSource?: Record<string, string>
+    parseReview?: AddressParseResult
     actorId: string
     allowSharedBaseline?: boolean
   },
@@ -264,8 +288,6 @@ export async function updateLocalLocationAddress(
   const footprint = LocalLocationFootprintSchema.nullable()
     .optional()
     .parse(input.footprint)
-  const names =
-    input.names === undefined ? undefined : LocationNamesEditSchema.parse(input.names)
   let address =
     input.address === undefined
       ? undefined
@@ -324,12 +346,22 @@ export async function updateLocalLocationAddress(
     ...(successorLocationId !== undefined ? { successorLocationId } : {}),
   }
   kind = classifyLocationFactsKind(kind, { ...status, brands: before.brands ?? [] })
+  const names =
+    input.names === undefined
+      ? undefined
+      : locationNamesEditSchema(kind).parse(input.names)
   if (
     kind !== baseline.location.kind &&
     (baseline.location.ssId !== null ||
       baseline.location.ownerOrganisationId !== input.organisationId)
   )
     return null
+  const hasName = Object.values(names ?? before.names).some(value => value?.trim())
+  if (input.confirmedUnnamed && (kind !== 'building' || hasName))
+    throw new Error('Only a building without a recorded name can be marked unnamed')
+  const confirmedUnnamed =
+    input.confirmedUnnamed ??
+    (before.confirmedUnnamed && (kind !== 'building' || hasName) ? false : undefined)
   // Creating or removing a physical part requires its dedicated membership flow.
   if (
     kind !== baseline.location.kind &&
@@ -344,6 +376,7 @@ export async function updateLocalLocationAddress(
     ...(footprint !== undefined ? { footprint } : {}),
     ...status,
     ...(names ? { names } : {}),
+    ...(confirmedUnnamed !== undefined ? { confirmedUnnamed } : {}),
     ...(input.branch !== undefined
       ? { branch: LocalizedCurationTextSchema.parse(input.branch) }
       : {}),
@@ -379,6 +412,8 @@ export async function updateLocalLocationAddress(
           },
     },
   }
+  const reviewedParse =
+    input.parseReview ?? (input.parseSource && parseAddressContent(input.parseSource))
   const correction = await prepareLocationCorrection(db, {
     organisationId: input.organisationId,
     locationId: input.locationId,
@@ -387,11 +422,11 @@ export async function updateLocalLocationAddress(
     after,
     allowSharedBaseline: input.allowSharedBaseline,
     currentOverrides: current?.overrides ?? {},
-    ...(input.parseSource
+    ...(reviewedParse
       ? {
           provenance: {
             localAddress: {
-              parse: parseAddressContent(input.parseSource),
+              parse: reviewedParse,
               review: 'authored',
             },
           },
@@ -426,6 +461,20 @@ export async function updateLocalLocationAddress(
           ),
         ),
     )
+  if (input.buildingStreets) {
+    if (baseline.location.state !== 'manual' || kind !== 'building') return null
+    // Check that the profile correction committed before writing its street designations.
+    correction.queries.push(
+      prepareRevisionCheck(db, correction.guard),
+      ...(await prepareBuildingStreets(
+        db,
+        input.locationId,
+        input.organisationId,
+        input.buildingStreets,
+        input.actorId,
+      )),
+    )
+  }
   if (correction.queries.length)
     await db.batch(
       correction.queries as [

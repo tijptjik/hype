@@ -19,18 +19,22 @@ import { cameraTravel, floorInViewport } from '#lib/indoor/cameraTransition.js'
 import { stationFloorCallout } from '#lib/indoor/levels.js'
 import { stationProjection } from '#lib/indoor/scene.js'
 import { connectionCandidates, stairTreads } from '#lib/indoor/spatial.js'
+import type { GalleryCamera } from '#lib/indoor/galleryCamera.svelte.js'
 import type { StationState } from '#lib/indoor/station.svelte.js'
 let {
   station,
   data,
   onSelect,
   allowSelection = true,
+  galleryCamera,
 }: {
   station: StationState
   data: IndoorData
   onSelect: () => void
   /** Embedded profiles retain their selected building part while allowing camera controls. */
   allowSelection?: boolean
+  /** Optional camera-only synchronization for an exploded-model gallery. */
+  galleryCamera?: GalleryCamera
 } = $props()
 // Share the camera control preference between the public viewer and embedded maps.
 const screenAlignedLogos = $derived(station.screenAlignedLogos)
@@ -114,12 +118,28 @@ const focused = $derived(station.selected ? [station.selected.feature] : targetL
 const box = $derived(targetProjection.box(focused))
 // Leave room at the map edge for labels beside their individual floors.
 const labelGutter = $derived(station.exploded ? Math.max(60, box[2] * 0.35) : 18)
-const fittedView = $derived([
-  box[0] - labelGutter,
-  box[1] - 24,
-  box[2] + labelGutter + 18,
-  box[3] + 48,
-])
+const fittedView = $derived.by(() => {
+  const bounds = [
+    box[0] - labelGutter,
+    box[1] - 24,
+    box[2] + labelGutter + 18,
+    box[3] + 48,
+  ]
+  if (!galleryCamera) return bounds
+  // Fill the gallery viewport while keeping the lowest floor above its footer.
+  const scale = Math.max(
+    bounds[2] / Math.max(1, width),
+    bounds[3] / Math.max(1, height),
+  )
+  const fittedWidth = Math.max(1, width) * scale
+  const fittedHeight = Math.max(1, height) * scale
+  return [
+    bounds[0] - (fittedWidth - bounds[2]) / 2,
+    bounds[1] + bounds[3] - fittedHeight,
+    fittedWidth,
+    fittedHeight,
+  ]
+})
 // Overlapping floor switches keep the source-coordinate frame, including manual pan and zoom.
 let retainedView = $state<number[] | null>(null)
 const baseView = $derived(retainedView ?? fittedView)
@@ -130,6 +150,16 @@ $effect(() => {
   station.preserveFloorCamera = id => {
     clearTimeout(travelTimer)
     travel = null
+    // A fitted scan should refit the next crop; keep a reader's deliberate pan or zoom.
+    if (
+      data.sourceDataset?.startsWith('gbp:') &&
+      id !== station.floor &&
+      !retainedView &&
+      zoom === 1 &&
+      panX === 0 &&
+      panY === 0
+    )
+      return
     const current = (displayedViewBox || viewBox).split(' ').map(Number)
     const scale = Math.max(current[2] / width, current[3] / height)
     const visible = [
@@ -191,12 +221,20 @@ $effect(() => {
 })
 // Allow a wider floor overview consistently across wheel, pinch, and keyboard input.
 const MIN_ZOOM = 0.25
+let lastWheelZoom = -Infinity
+let pinchCanExplode = false
 let zoom = $state(1),
   panX = $state(0),
   panY = $state(0)
 let svg: SVGSVGElement
 let width = $state(800),
   height = $state(600)
+// Preserve apparent zoom when an orbit freezes a frame with a different aspect ratio.
+const galleryZoom = $derived(
+  (Math.max(fittedView[2] / width, fittedView[3] / height) /
+    Math.max(baseView[2] / width, baseView[3] / height)) *
+    zoom,
+)
 let drag: {
   x: number
   y: number
@@ -243,6 +281,41 @@ $effect(() => {
     panY = 0
   })
 })
+// Receive after the normal fit reset, including the first mount of a lazy gallery card.
+const galleryCameraSource = {}
+$effect(() => {
+  const shared = galleryCamera
+  const pose = shared?.pose
+  const source = shared?.source
+  void station.fitRevision
+  void station.exploded
+  if (!pose || source === galleryCameraSource) return
+  untrack(() => {
+    station.bearing = pose.bearing
+    station.tilt = pose.tilt
+    retainedView = null
+    zoom = pose.zoom
+    panX = pose.panX * fittedView[2]
+    panY = pose.panY * fittedView[3]
+  })
+})
+/** Share only user-driven camera changes, preventing reactive feedback between cards.
+ * @returns Nothing. @remarks Normalize retained orbit frames against each model's fitted bounds.
+ */
+function shareGalleryCamera(): void {
+  if (!galleryCamera || !station.exploded) return
+  galleryCamera.update(galleryCameraSource, {
+    bearing: station.bearing,
+    tilt: station.tilt,
+    zoom: galleryZoom,
+    panX:
+      (baseView[0] + baseView[2] / 2 + panX - fittedView[0] - fittedView[2] / 2) /
+      fittedView[2],
+    panY:
+      (baseView[1] + baseView[3] / 2 + panY - fittedView[1] - fittedView[3] / 2) /
+      fittedView[3],
+  })
+}
 // Rank against the visible camera centre before index navigation changes floor or zoom.
 $effect(() => {
   station.rankIndexPlaces = candidates => {
@@ -463,31 +536,68 @@ const maskViewport = $derived([
   height * textScale,
 ])
 const maskId = $props.id()
+/** Apply zoom, returning a fitted building floor to the stack on a new outward gesture.
+ * @param next Requested zoom. @param fresh Whether this is a separate gesture at the limit.
+ * @returns Whether the exploded transition took over the camera.
+ */
+function changeZoom(next: number, fresh = false): boolean {
+  if (
+    fresh &&
+    station.isBuilding &&
+    !station.exploded &&
+    zoom <= MIN_ZOOM &&
+    next < zoom
+  ) {
+    station.selectLevel('all')
+    return true
+  }
+  zoom = Math.max(MIN_ZOOM, Math.min(12, next))
+  return false
+}
 function wheel(event: WheelEvent): void {
-  cameraAnimating = false
   event.preventDefault()
+  if (modeAnimating) return
+  cameraAnimating = false
   station.stopFly()
   if (event.altKey && event.ctrlKey)
     updateTilt(
       (station.exploded ? station.tilt : station.planTilt) - event.deltaY * 0.08,
     )
   else if (event.altKey) station.bearing += event.deltaY * 0.12
-  else zoom = Math.max(MIN_ZOOM, Math.min(12, zoom * Math.exp(-event.deltaY * 0.001)))
+  else {
+    const now = performance.now()
+    const fresh = now - lastWheelZoom > 250
+    lastWheelZoom = now
+    changeZoom(zoom * Math.exp(-event.deltaY * 0.001), fresh)
+  }
+  shareGalleryCamera()
 }
 function move(event: PointerEvent): void {
   if (pointers.has(event.pointerId))
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY })
   if (pinch && pointers.size === 2) {
     const [a, b] = [...pointers.values()]
-    zoom = Math.max(
-      MIN_ZOOM,
-      Math.min(12, (pinch.zoom * Math.hypot(b.x - a.x, b.y - a.y)) / pinch.distance),
-    )
-    station.bearing =
-      pinch.bearing + ((Math.atan2(b.y - a.y, b.x - a.x) - pinch.angle) * 180) / Math.PI
+    if (
+      changeZoom(
+        (pinch.zoom * Math.hypot(b.x - a.x, b.y - a.y)) / pinch.distance,
+        pinchCanExplode && Math.hypot(b.x - a.x, b.y - a.y) < pinch.distance * 0.94,
+      )
+    ) {
+      pinchCanExplode = false
+      pinch = null
+      dragged = true
+      return
+    }
+    if (zoom > MIN_ZOOM) pinchCanExplode = false
+    // A flat plan has no 3D rotation gesture; reserve two-finger twist for buildings.
+    if (station.exploded)
+      station.bearing =
+        pinch.bearing +
+        ((Math.atan2(b.y - a.y, b.x - a.x) - pinch.angle) * 180) / Math.PI
     panX = pinch.px - ((a.x + b.x) / 2 - pinch.x) * pinch.scale
     panY = pinch.py - ((a.y + b.y) / 2 - pinch.y) * pinch.scale
     dragged = true
+    shareGalleryCamera()
     return
   }
   if (!drag) return
@@ -513,6 +623,7 @@ function move(event: PointerEvent): void {
   }
   drag.moved ||= Math.hypot(event.clientX - drag.x, event.clientY - drag.y) > 4
   if (drag.moved) svg.setPointerCapture(event.pointerId)
+  shareGalleryCamera()
 }
 function activate(event: MouseEvent, feature: IndoorFeature): void {
   event.stopPropagation()
@@ -546,7 +657,7 @@ function chooseFloor(id: string): void {
   onkeydown={e => {
     station.stopFly()
     if (e.key === '+' || e.key === '=') zoom = Math.min(12, zoom * 1.3)
-    if (e.key === '-') zoom = Math.max(MIN_ZOOM, zoom / 1.3)
+    if (e.key === '-') changeZoom(zoom / 1.3, !e.repeat)
     if (e.key === 'ArrowLeft') {
       e.preventDefault()
       station.bearing -= 10
@@ -569,6 +680,7 @@ function chooseFloor(id: string): void {
       panX = 0
       panY = 0
     }
+    shareGalleryCamera()
   }}
 >
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions (Pointer gestures belong to the map; keyboard zoom is on its application wrapper.) -->
@@ -580,14 +692,27 @@ function chooseFloor(id: string): void {
     data-camera-animating={cameraAnimating}
     data-camera-bearing={displayedPose.bearing}
     data-camera-tilt={displayedPose.tilt}
+    data-camera-zoom={galleryZoom}
+    data-camera-pan-x={(baseView[0] +
+      baseView[2] / 2 +
+      panX -
+      fittedView[0] -
+      fittedView[2] / 2) /
+      fittedView[2]}
+    data-camera-pan-y={(baseView[1] +
+      baseView[3] / 2 +
+      panY -
+      fittedView[1] -
+      fittedView[3] / 2) /
+      fittedView[3]}
     data-logo-mode={screenAlignedLogos ? 'screen-aligned' : 'default'}
     class="h-full w-full touch-none outline-none select-none"
     data-station-scene={station.exploded ? 'exploded' : 'plan'}
     data-station-transition={modeAnimating ? 'moving' : 'settled'}
     role="application"
     aria-label={station.exploded
-      ? 'Exploded station levels. Select a floor to open its plan.'
-      : 'Station floor plan. Drag to pan, scroll to zoom.'}
+      ? 'Exploded station levels. Touch: one finger to pan; two fingers to pan and zoom, twist to rotate. Mouse: drag to rotate and tilt, Shift-drag to pan, scroll to zoom. Select a floor to open its plan.'
+      : 'Station floor plan. Touch: one finger to pan; two fingers to pan and zoom. Mouse: drag to pan, scroll to zoom.'}
     oncontextmenu={e => e.preventDefault()}
     ondragstart={e => e.preventDefault()}
     onwheel={wheel}
@@ -597,13 +722,14 @@ function chooseFloor(id: string): void {
     data-tilt={station.tilt}
     onpointerdown={e => {
       cameraAnimating = false
-      if (e.button !== 0 && e.button !== 2) return
+      if (e.button !== 0 && e.button !== 1 && e.button !== 2) return
       // Own the gesture before native image dragging or SVG text selection can intercept it.
       e.preventDefault()
       svg.parentElement?.focus({ preventScroll: true })
       station.stopFly()
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
       if (pointers.size === 2) {
+        pinchCanExplode = zoom <= MIN_ZOOM
         const [a, b] = [...pointers.values()]
         pinch = {
           distance: Math.max(1, Math.hypot(b.x - a.x, b.y - a.y)),
@@ -625,13 +751,20 @@ function chooseFloor(id: string): void {
         return
       }
       dragged = false
-      const mode = e.altKey
-        ? 'tilt'
-        : e.ctrlKey || e.button === 2
-          ? 'orbit'
-          : e.shiftKey
-            ? 'spin'
-            : 'pan'
+      const mode =
+        e.pointerType === 'touch'
+          ? 'pan'
+          : e.button === 1 || (station.exploded && e.shiftKey)
+            ? 'pan'
+            : e.altKey
+              ? 'tilt'
+              : e.ctrlKey || e.button === 2
+                ? 'orbit'
+                : e.shiftKey
+                  ? 'spin'
+                  : station.exploded
+                    ? 'orbit'
+                    : 'pan'
       const center: [number, number] = [
         viewport[0] + viewport[2] / 2,
         viewport[1] + viewport[3] / 2,
@@ -705,7 +838,10 @@ function chooseFloor(id: string): void {
           {reliefs}
           {connections}
           artworkOpacity={station.artworkOpacity}
-          artwork={data.coordinateSpace === 'image-pixels'
+          artwork={data.coordinateSpace === 'image-pixels' &&
+          value(level.properties, 'image_url') &&
+          Number(level.properties.image_width) > 0 &&
+          Number(level.properties.image_height) > 0
             ? {
                 src: value(level.properties, 'image_url'),
                 width: Number(level.properties.image_width),

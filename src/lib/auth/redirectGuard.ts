@@ -30,6 +30,7 @@ export function isPublicUnauthenticatedPath(
     safePathname.startsWith('/proxy/') ||
     safePathname.startsWith('/static/') ||
     safePathname.startsWith('/policy/') ||
+    safePathname.startsWith('/invite/') ||
     safePathname === '/embed' ||
     safePathname === '/' ||
     safePathname === '' ||

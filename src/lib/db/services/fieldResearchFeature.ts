@@ -2,6 +2,7 @@
 import { error } from '@sveltejs/kit'
 // DRIZZLE
 import { eq, sql } from 'drizzle-orm'
+import { sqliteTable, text } from 'drizzle-orm/sqlite-core'
 // SCHEMA
 import {
   fieldResearchRecord,
@@ -31,10 +32,14 @@ import {
 import { normalizeLinkValue, displayLinkValue } from '#lib/properties/value.js'
 import { encodePropertySelection } from '#lib/properties/selection.js'
 // SERVICES
-import { resolveRecorderPoint } from './recorderPlacement'
+import {
+  resolveRecorderPoint,
+  type RecorderPlacementStorage,
+} from './recorderPlacement'
 import type { RecorderPlacement } from '#lib/fieldResearch/recorder.js'
-import type { R2Bucket } from '@cloudflare/workers-types'
 import { prepareFeatureCreationContent } from './featureCreationRevision'
+import { readCurrentFeatureRevision } from './featureLifecycle'
+import { recorderCaptureTitle } from './recorderSessions'
 import { prepareNewLifecycleFeature } from './featureLifecycleIdentity'
 import { readFeatureIntentPolicy } from './featureIntentPolicy'
 import { listResolvedProjectProperties } from './property'
@@ -44,6 +49,15 @@ import type { Database } from '#lib/types.js'
 import type { NewFeatureProperty } from '../zod/schema/feature.types'
 
 type Context = Parameters<typeof researchProjectAccess>[0] & { db: Database }
+// Older databases can accept ordinary captures before migration 0277 is applied.
+const legacyReceipt = sqliteTable('fieldResearchRecord', {
+  id: text('id').primaryKey(),
+  sessionId: text('sessionId').notNull(),
+  featureId: text('featureId'),
+  locationId: text('locationId'),
+  spatialRealm: text('spatialRealm'),
+  pin: text('pin', { mode: 'json' }).$type<RecorderPlacement['pin']>(),
+})
 type CaptureContext = {
   projectId: string
   organisationId: string
@@ -133,15 +147,97 @@ async function prepareRecordingFields(
       else properties.push({ propertyId, value: String(value) })
     }
   }
-  const title = renderDisplayTemplate(settings.titleTemplate, values).trim()
+  const title = renderDisplayTemplate(settings.titleTemplate, values, {
+    ignoreCase: true,
+  }).trim()
   if (!title)
     error(409, 'The configured title template produced an empty Feature title.')
   return { properties, title }
 }
 
+/** Read a copyable revision through its active receipt and the contributor's session access.
+ * @param ctx Contributor context. @param sessionId Destination session. @param sourceId Source receipt.
+ * @returns Complete accepted content, placement and a guard against a concurrent source edit.
+ */
+async function duplicateSource(ctx: Context, sessionId: string, sourceId: string) {
+  const scope = sql`FROM fieldResearchRecord r JOIN fieldResearchSession s ON s.id=r.sessionId
+    JOIN feature f ON f.id=r.featureId AND f.projectId=s.projectId AND f.organisationId=s.organisationId
+    JOIN layer l ON l.id=f.layerId AND l.isArchived=0
+    WHERE r.id=${sourceId} AND r.sessionId=${sessionId} AND r.archivedAt IS NULL AND f.isArchived=0
+      AND s.isArchived=0 AND s.status!='completed' AND ${researchProjectAccess(ctx, sql`s.projectId`)}`
+  const source = await ctx.db.get<{
+    featureId: string
+    layerId: string
+    captureTitle: string | null
+    isDraft: number
+    isPendingReview: number
+    modifiedAt: string
+    spatialRealm: RecorderPlacement['spatialRealm']
+    locationId: string | null
+    pin: string | null
+  }>(sql`SELECT f.id featureId,coalesce(l.historicalSourceLayerId,l.id) layerId, ${recorderCaptureTitle} captureTitle,
+    f.isDraft,f.isPendingReview,f.modifiedAt,r.spatialRealm,r.locationId,r.pin ${scope}`)
+  if (!source) error(404, 'Source record unavailable')
+  const current = await readCurrentFeatureRevision(ctx.db, {
+    featureId: source.featureId,
+    guard: sql`EXISTS(SELECT 1 ${scope})`,
+  })
+  if (!current || current.retired) error(409, 'Source revision unavailable')
+  const guard = sql`EXISTS(SELECT 1 ${scope} AND f.id=${source.featureId} AND f.currentRevisionId=${current.revisionId}
+    AND f.modifiedAt=${source.modifiedAt} AND f.isDraft=${source.isDraft} AND f.isPendingReview=${source.isPendingReview}
+    AND r.locationId IS ${source.locationId} AND r.spatialRealm IS ${source.spatialRealm} AND r.pin IS ${source.pin})`
+  return {
+    ...source,
+    content: current.content,
+    guard,
+    placement: {
+      locationId: source.locationId,
+      spatialRealm: source.spatialRealm,
+      pin: source.pin ? (JSON.parse(source.pin) as RecorderPlacement['pin']) : null,
+    },
+  }
+}
+
+/** Render the new capture identifier from the copied properties and fresh session ordinal.
+ * @param source Authorized source revision. @param settings Layer configuration. @param sequence New capture number.
+ * @returns Initial capture identifier, independent of a manually edited title.
+ */
+function duplicateIdentifier(
+  source: Awaited<ReturnType<typeof duplicateSource>>,
+  settings: ResearchConfiguration,
+  sequence: number,
+): string {
+  const values: Record<string, TemplateScalar> = {
+    'session.code': settings.code,
+    'session.sequence': sequence,
+  }
+  for (const [id, property] of Object.entries(source.content.properties)) {
+    const { selection, translations } = property
+    const definition = selection.definition
+    const options =
+      definition?.selectedOptions ??
+      (definition?.selectedOption ? [definition.selectedOption] : [])
+    values['properties.' + id] = options.length
+      ? options
+          .map(option => option.translations.en?.value || option.value || option.id)
+          .join(', ')
+      : (translations.en?.value ??
+        selection.value ??
+        selection.valueJson ??
+        selection.propertyValueId ??
+        '')
+  }
+  const title = renderDisplayTemplate(settings.titleTemplate, values, {
+    ignoreCase: true,
+  }).trim()
+  if (!title)
+    error(409, 'The configured title template produced an empty Feature title.')
+  return title
+}
+
 /** Create an unpublished Feature and session receipt in one transaction. Device IDs are retry keys.
  * @param ctx Signed-in contributor. @param sessionId Session identity. @param id Stable device request.
- * @param requestedLayer Configured recording layer. @param placement Optional device placement. @param bucket Indoor release storage. @returns Persisted record ID.
+ * @param requestedLayer Configured recording layer. @param placement Optional device placement. @param bucket Indoor release storage. @param sourceId Existing record to duplicate in the same session. @returns Persisted record ID.
  */
 export async function createRecorderRecord(
   ctx: Context,
@@ -149,7 +245,8 @@ export async function createRecorderRecord(
   id: string,
   requestedLayer?: string,
   placement?: RecorderPlacement,
-  bucket?: R2Bucket,
+  bucket?: RecorderPlacementStorage,
+  sourceId?: string,
 ): Promise<string> {
   const access = researchProjectAccess(ctx, sql`s.projectId`)
   const receipt = () =>
@@ -158,6 +255,16 @@ export async function createRecorderRecord(
     )
   const existing = await receipt()
   if (existing?.featureId) return id
+  const migrated = await ctx.db.get(
+    sql`SELECT 1 FROM pragma_table_info('fieldResearchRecord') WHERE name='captureTitle'`,
+  )
+  if (sourceId && !migrated)
+    error(409, 'Update the Recorder database before duplicating records.')
+  const source = sourceId ? await duplicateSource(ctx, sessionId, sourceId) : null
+  if (source) {
+    requestedLayer = source.layerId
+    placement = source.placement
+  }
   const session =
     await ctx.db.get<CaptureContext>(sql`SELECT s.projectId,s.organisationId,s.revision,s.recordSequence,s.configurationVersion,s.code,s.configuration,l.id layerId,sl.overrides
     FROM fieldResearchSession s JOIN project p ON p.id=s.projectId AND p.organisationId=s.organisationId AND p.isArchived=0
@@ -173,7 +280,9 @@ export async function createRecorderRecord(
       409,
       'Save the session settings and choose a configured layer before recording.',
     )
-  const point = await resolveRecorderPoint(ctx, sessionId, placement, bucket)
+  const point = source
+    ? null
+    : await resolveRecorderPoint(ctx, sessionId, placement, bucket)
   const settings = resolveResearchConfiguration(
     researchConfigurationSchema.parse({
       ...JSON.parse(session.configuration),
@@ -185,14 +294,14 @@ export async function createRecorderRecord(
     type: 'layer',
     id: session.layerId,
   })
-  const type = requireFeatureType(policy.types, settings.defaults.featureType)
-  const sequence = session.recordSequence + 1
-  const { properties, title } = await prepareRecordingFields(
-    ctx.db,
-    session.projectId,
-    settings,
-    sequence,
+  const type = requireFeatureType(
+    policy.types,
+    source?.content.profile.featureType ?? settings.defaults.featureType,
   )
+  const sequence = session.recordSequence + 1
+  const { properties, title } = source
+    ? { properties: [], title: duplicateIdentifier(source, settings, sequence) }
+    : await prepareRecordingFields(ctx.db, session.projectId, settings, sequence)
   const scope = {
     organisationId: session.organisationId,
     projectId: session.projectId,
@@ -200,34 +309,40 @@ export async function createRecorderRecord(
   }
   const featureId = crypto.randomUUID()
   const kind = type.kind ?? (type.id === 'business' ? 'place' : 'object')
-  const { content, checks } = await prepareFeatureCreationContent(ctx.db, {
-    id: featureId,
-    data: {
-      ...scope,
-      ...settings.defaults,
-      id: featureId,
-      contributorId: ctx.user.id,
-      kind,
-      associationRelation:
-        type.relation ?? (kind === 'place' ? 'represents' : 'locatedAt'),
-      geometry: point
-        ? { type: 'Point', coordinates: point }
-        : { type: 'GeometryCollection', geometries: [] },
-      addressMeta: {},
-      isPublished: false,
-      isArchived: false,
-      visitableAsOf: settings.defaults.isVisitable
-        ? new Date().toISOString().slice(0, 10)
-        : null,
-    },
-    properties,
-    i18n: { en: { title, baseName: title, titleGen: false, description: '' } },
-  })
+  const { content, checks } = source
+    ? { content: source.content, checks: [] }
+    : await prepareFeatureCreationContent(ctx.db, {
+        id: featureId,
+        data: {
+          ...scope,
+          ...settings.defaults,
+          id: featureId,
+          contributorId: ctx.user.id,
+          kind,
+          associationRelation:
+            type.relation ?? (kind === 'place' ? 'represents' : 'locatedAt'),
+          geometry: point
+            ? { type: 'Point', coordinates: point }
+            : { type: 'GeometryCollection', geometries: [] },
+          addressMeta: {},
+          isPublished: false,
+          isArchived: false,
+          visitableAsOf: settings.defaults.isVisitable
+            ? new Date().toISOString().slice(0, 10)
+            : null,
+        },
+        properties,
+        i18n: { en: { title, baseName: title, titleGen: false, description: '' } },
+      })
+  const translation = content.translations.en
+  if (source && translation && translation.title.value === source.captureTitle)
+    translation.title = { value: title, generated: false }
   // Fence the ordinal, configuration, destination, policy and retry key before creating either row.
-  const guard = sql`EXISTS(SELECT 1 FROM fieldResearchSession s JOIN project p ON p.id=s.projectId AND p.organisationId=s.organisationId JOIN organisation o ON o.id=p.organisationId JOIN layer l ON l.id=${scope.layerId} AND l.projectId=p.id AND l.organisationId=o.id
+  const guard = sql`(${source?.guard ?? sql`1`}) AND EXISTS(SELECT 1 FROM fieldResearchSession s JOIN project p ON p.id=s.projectId AND p.organisationId=s.organisationId JOIN organisation o ON o.id=p.organisationId JOIN layer l ON l.id=${scope.layerId} AND l.projectId=p.id AND l.organisationId=o.id
     WHERE s.id=${sessionId} AND s.revision=${session.revision} AND s.recordSequence=${session.recordSequence} AND s.configurationVersion=${researchConfigurationVersion} AND s.isArchived=0 AND s.status!='completed' AND p.isArchived=0 AND o.isArchived=0 AND l.isArchived=0 AND l.historicalSourceLayerId IS NULL AND ${access})
     AND NOT EXISTS(SELECT 1 FROM json_each(${JSON.stringify(policy.lineage)}) entry WHERE coalesce((SELECT version FROM featureIntentPolicy WHERE scopeType=json_extract(entry.value,'$.scope.type') AND scopeId=json_extract(entry.value,'$.scope.id')),0)!=json_extract(entry.value,'$.version'))
-    AND NOT EXISTS(SELECT 1 FROM fieldResearchRecord WHERE id=${id} AND (sessionId!=${sessionId} OR featureId IS NOT NULL))`
+    AND NOT EXISTS(SELECT 1 FROM fieldResearchRecord WHERE id=${id} AND (sessionId!=${sessionId} OR featureId IS NOT NULL OR archivedAt IS NOT NULL))
+    AND NOT EXISTS(SELECT 1 FROM fieldResearchDeletedRecord WHERE id=${id})`
   const plan = await prepareNewLifecycleFeature(ctx.db, {
     featureId,
     scope,
@@ -235,9 +350,11 @@ export async function createRecorderRecord(
     guard,
     actorId: ctx.user.id,
     contributorId: ctx.user.id,
-    isDraft: settings.defaults.isDraft,
-    isPendingReview: settings.defaults.isPendingReview,
-    reason: 'Field research capture',
+    isDraft: source ? Boolean(source.isDraft) : settings.defaults.isDraft,
+    isPendingReview: source
+      ? Boolean(source.isPendingReview)
+      : settings.defaults.isPendingReview,
+    reason: source ? 'Field research record duplicated' : 'Field research capture',
   })
   const committed = await executeRevisionBatch(ctx.db, guard, [
     ...checks,
@@ -252,11 +369,19 @@ export async function createRecorderRecord(
     existing
       ? ctx.db
           .update(fieldResearchRecord)
-          .set({ featureId, ...placement })
+          .set({
+            featureId,
+            ...(migrated ? { captureTitle: title } : {}),
+            ...placement,
+          })
           .where(eq(fieldResearchRecord.id, id))
-      : ctx.db
-          .insert(fieldResearchRecord)
-          .values({ id, sessionId, featureId, ...placement }),
+      : !migrated
+        ? ctx.db
+            .insert(legacyReceipt)
+            .values({ id, sessionId, featureId, ...placement })
+        : ctx.db
+            .insert(fieldResearchRecord)
+            .values({ id, sessionId, featureId, captureTitle: title, ...placement }),
     ctx.db
       .update(fieldResearchSession)
       .set({ recordSequence: sequence, updatedAt: new Date().toISOString() })

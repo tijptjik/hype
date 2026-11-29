@@ -8,11 +8,14 @@ import {
   getRelationshipPage,
   reconcilePlacementPage,
 } from '#lib/api/locationRelationships.remote.js'
+import { getBuildingCompositionRole } from '#lib/api/buildingEvidence.remote.js'
 // BITS
 import { Button } from '#lib/bits/core/button/index.js'
 import { SelectField, TextInput, TextArea } from '#lib/bits/custom/form/index.js'
 import RelationshipLocationPicker from './RelationshipLocationPicker.svelte'
 // COMPONENTS
+import BuildingComposition from './BuildingComposition.svelte'
+import BuildingAddressLinks from './BuildingAddressLinks.svelte'
 import RelationshipPage from './RelationshipPage.svelte'
 import LocationLineage from './LocationLineage.svelte'
 // TYPES
@@ -25,16 +28,24 @@ let {
   organisationId = null,
   queryScope = '',
   canEdit = false,
+  previewTerms = [],
+  onCompositionSaved,
+  onAddressChanged,
 }: {
   locationId: string
   kind: LocationKind
   organisationId?: string | null
   queryScope?: string
   canEdit?: boolean
+  onAddressChanged?: () => Promise<void>
+  previewTerms?: string[]
+  onCompositionSaved?: () => Promise<void>
 } = $props()
 let refreshVersion = $state(0)
+let continueAddingFor = $state<string | null>(null)
 const uid = $props.id()
 let adding = $state(false)
+let linkingAddresses = $state(false)
 let selected = $state<{ id: string; label: string }[]>([])
 const targetId = $derived(selected[0]?.id ?? '')
 let relation = $state<'locationMembership' | 'locationOccupancy'>('locationMembership')
@@ -70,6 +81,22 @@ const canOccupy = $derived(kind === 'establishment' || kind === 'service_point')
 const canContain = $derived(
   kind === 'building' || kind === 'building_part' || kind === 'premises',
 )
+
+/** Refresh the parent's address list after linking reviewed publisher addresses.
+ * @returns Once both the relationship list and its address presentation have refreshed.
+ */
+async function addressesSaved(): Promise<void> {
+  await getRelationshipPage({
+    locationId,
+    organisationId,
+    table: 'locationAddress',
+    history: false,
+    afterId: undefined,
+  }).refresh()
+  await onAddressChanged?.()
+  linkingAddresses = false
+  refreshVersion++
+}
 
 /** Append a new episode or complete correction without modifying a prior assertion.
  * @param previous Existing assertion to correct.
@@ -177,6 +204,13 @@ async function save(
       history: false,
       afterId: undefined,
     }).refresh()
+    if (table === 'locationAddress') await onAddressChanged?.()
+    // Membership withdrawals must also refresh the visible constituents and add picker.
+    if (table === 'locationMembership') {
+      if (organisationId && kind === 'building')
+        await getBuildingCompositionRole({ locationId, organisationId }).refresh()
+      await onCompositionSaved?.()
+    }
     refreshVersion += 1
     selected = []
     sourceUrl = ''
@@ -220,10 +254,22 @@ async function save(
         {organisationId}
         {canEdit}
         table={table as 'locationMembership' | 'locationOccupancy' | 'locationAddress'}
+        {onAddressChanged}
         onSave={save}
         {saving}
       >
         {#snippet actions()}
+          {#if canEdit &&
+            table === 'locationAddress' &&
+            kind === 'building' &&
+            !linkingAddresses}
+            <Button
+              text="Link addresses"
+              size="sm"
+              style="ghost"
+              onClick={() => (linkingAddresses = true)}
+            />
+          {/if}
           {#if canEdit &&
             ((table === 'locationOccupancy' && canOccupy) ||
               (table === 'locationMembership' && canContain))}
@@ -241,6 +287,41 @@ async function save(
           {/if}
         {/snippet}
         {#snippet editor()}
+          {#if table === 'locationMembership' &&
+            canEdit &&
+            organisationId &&
+            kind === 'building'}
+            <BuildingComposition
+              {previewTerms}
+              continueAdding={continueAddingFor === locationId}
+              {locationId}
+              {organisationId}
+              onAddressesSaved={addressesSaved}
+              onSaved={async adding => {
+                continueAddingFor = adding ? locationId : null
+                await getRelationshipPage({
+                  locationId,
+                  organisationId,
+                  table: 'locationMembership',
+                  history: false,
+                  afterId: undefined,
+                }).refresh()
+                await onCompositionSaved?.()
+                refreshVersion++
+              }}
+            />
+          {/if}
+          {#if canEdit &&
+            table === 'locationAddress' &&
+            kind === 'building' &&
+            linkingAddresses}
+            <BuildingAddressLinks
+              {locationId}
+              {organisationId}
+              onCancel={() => (linkingAddresses = false)}
+              onSaved={addressesSaved}
+            />
+          {/if}
           {#if adding &&
             canEdit &&
             ((table === 'locationOccupancy' && canOccupy) ||

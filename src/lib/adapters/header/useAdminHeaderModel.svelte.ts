@@ -817,11 +817,11 @@ export function useAdminHeaderModel(
         isEmbeddedIndex ||
         (visibility.showFilter ?? defaultVisibility.showFilter)),
     showFacets: visibility.showFacets ?? defaultVisibility.showFacets,
-    showViewActions:
-      !isFormView &&
-      (isHistoryView ||
+    showViewActions: isFormView
+      ? visibility.showViewActions === true && customViewActions.length > 0
+      : isHistoryView ||
         isEmbeddedIndex ||
-        (visibility.showViewActions ?? defaultVisibility.showViewActions)),
+        (visibility.showViewActions ?? defaultVisibility.showViewActions),
     showFormActions:
       isFormView ||
       (!isReadOnlyView &&
@@ -1203,6 +1203,7 @@ export function useAdminHeaderModel(
       isVisible: resolvedVisibility.showFormActions,
       primaryAction,
       content: formActions?.content ?? null,
+      relatedActions: formActions?.relatedActions,
       locationsAction: formActions?.locationsAction ?? null,
       featuresAction,
       usersAction,

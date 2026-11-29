@@ -11,6 +11,7 @@ import type { Database } from '#lib/types.js'
 const full = { manageBakeries: true, manageVolunteers: true, manageDropOffs: true }
 const none = {
   viewAnalytics: false,
+  assessFieldSessions: false,
   manageBakeries: false,
   manageVolunteers: false,
   manageDropOffs: false,
@@ -148,6 +149,35 @@ describe('atomic organisation capability restrictions', () => {
         organisationCapabilities: patch.data.capabilities,
       })
       expect(snapshot(sqlite)).toEqual(before)
+    } finally {
+      sqlite.close()
+    }
+  })
+
+  it('retains the configured field on the project only and revokes assessment when the organisation removes it', async () => {
+    const { sqlite, db } = fixture()
+    try {
+      sqlite.exec(`UPDATE project SET capabilities='{"assessFieldSessions":true,"assessmentPropertyId":"shortlist","assessmentAnnotationPropertyId":"note"}' WHERE id='p';
+        UPDATE projectRole SET capabilities='{"assessFieldSessions":true,"assessmentPropertyId":"other"}' WHERE projectId='p';`)
+      await cascadeOrganisationCapabilitiesToProjects(db, {
+        organisationId: 'o',
+        organisationCapabilities: { assessFieldSessions: {} },
+      })
+      expect(capabilities(sqlite, 'project', 'p')).toMatchObject({
+        assessFieldSessions: true,
+        assessmentPropertyId: 'shortlist',
+        assessmentAnnotationPropertyId: 'note',
+      })
+      const grant = capabilities(sqlite, 'projectRole', 'p')
+      expect(grant.assessFieldSessions).toBe(true)
+      expect(grant).not.toHaveProperty('assessmentPropertyId')
+      expect(grant).not.toHaveProperty('assessmentAnnotationPropertyId')
+      await cascadeOrganisationCapabilitiesToProjects(db, {
+        organisationId: 'o',
+        organisationCapabilities: {},
+      })
+      expect(capabilities(sqlite, 'project', 'p')).toEqual(none)
+      expect(capabilities(sqlite, 'projectRole', 'p')).toEqual(none)
     } finally {
       sqlite.close()
     }

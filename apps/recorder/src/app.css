@@ -1,6 +1,7 @@
 @import "tailwindcss" source("./");
 @import "../../../src/lib/styles/themes.css";
 @import "../../../src/lib/styles/station.css";
+@source "../../../src/lib/bits/patterns/recorder";
 
 @theme inline {
   --color-canvas: var(--theme-canvas);
@@ -16,6 +17,7 @@
 }
 
 :root {
+  touch-action: pan-x pan-y;
   background: var(--theme-canvas);
   color: var(--theme-text);
   font-family: Inter, system-ui, sans-serif;
@@ -32,4 +34,27 @@
     background-position: right 0.875rem center;
     background-size: 1.25rem;
   }
+}
+
+/* Map canvases and swipe controls can override the ordinary control gesture policy. */
+@layer base {
+  button,
+  [role="button"],
+  a,
+  input,
+  select,
+  textarea {
+    touch-action: manipulation;
+  }
+}
+
+/* Use the light palette's foregrounds on controls and deepen secondary text on tinted surfaces. */
+:root[data-theme="breadline-light"] {
+  --theme-muted: #4a6469;
+}
+
+/* Retain white Recorder button captions in the dark palette. */
+:root[data-theme="hype-dark"] :is(button, [role="button"]),
+:root[data-theme="hype-dark"] :is(button, [role="button"]) :where(span, strong, small) {
+  color: #fff;
 }

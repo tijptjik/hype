@@ -90,7 +90,8 @@ import { LocalLocationInputSchema } from '#lib/locations/local.js'
 import { ProjectLocationPolicyFormData } from '#lib/db/zod/schema/project.js'
 import { DEFAULT_PROJECT_LOCATION_POLICY } from '#lib/locations/model.js'
 import { LocationFactsSchema } from '#lib/locations/validation.js'
-import { parseAddressContent } from '@saanseoi/address'
+import { createAddressContent, parseAddressContent } from '@saanseoi/address'
+import { proposeLocalAddressParse } from '#lib/addresses/localAddressParse.js'
 import {
   authorizeFeatureUpdateForSubmission,
   authorizeProjectUpdateForSubmission,
@@ -2941,6 +2942,40 @@ describe('atomic unresolved Feature split application', () => {
     })
     expect(sqlite.prepare('SELECT count(*) AS n FROM featureLocation').get()?.n).toBe(0)
   })
+  it('moves detached brands into the split Location and replays exactly', async () => {
+    const { db, sqlite } = await fixture()
+    const brands = [
+      { identifiers: { breadlineBrand: 'example' }, names: { en: 'Example' } },
+    ]
+    sqlite
+      .prepare('UPDATE feature SET localLocationBrands=? WHERE id=?')
+      .run(JSON.stringify({ brands, revision: 'before', actorId: 'actor' }), 'f')
+    const baseline = await readFeatureLocationBaseline(db, 'f', 'p')
+    if (baseline.status !== 'ready') throw new Error('Expected baseline')
+    const planned = planUnresolvedFeatureSplit(baseline.baseline)
+    if (planned.status !== 'planned') throw new Error('Expected plan')
+    expect(await applyUnresolvedFeatureSplit(db, planned.plan, 'actor')).toEqual({
+      status: 'applied',
+    })
+    expect(await applyUnresolvedFeatureSplit(db, planned.plan, 'actor')).toEqual({
+      status: 'already-applied',
+    })
+    expect((await getAcceptedFeatureLocation(db, 'f', 'p'))?.effective.brands).toEqual(
+      brands,
+    )
+    expect(
+      sqlite
+        .prepare('SELECT localLocationBrands,modifiedAt FROM feature WHERE id=?')
+        .get('f'),
+    ).toEqual({
+      localLocationBrands: null,
+      modifiedAt: planned.plan.expectedFeatureModifiedAt,
+    })
+    sqlite.exec("UPDATE featureI18n SET baseName='A later edit' WHERE featureId='f'")
+    expect(await applyUnresolvedFeatureSplit(db, planned.plan, 'actor')).toEqual({
+      status: 'conflict',
+    })
+  })
   it('leaves no orphan when a concurrent save wins after baseline validation', async () => {
     const { db, sqlite, plan } = await fixture()
     const originalBatch = db.batch.bind(db)
@@ -5367,6 +5402,167 @@ it.each([null, '', 'Use the side entrance'])(
 )
 
 describe('structured Location address editor writes', () => {
+  it('clears the last building name and saves later address edits on the unnamed record', async () => {
+    const { db } = setup()
+    const building = await createLocalLocation(
+      db,
+      'p',
+      { state: 'manual', kind: 'building', facts },
+      'actor',
+    )
+    const input = {
+      locationId: building.locationId,
+      organisationId: 'p',
+      expectedRevisionId: building.revisionId,
+      actorId: 'actor',
+    }
+    const cleared = await updateLocalLocationAddress(db, {
+      ...input,
+      names: { en: ' ' },
+    })
+    expect(cleared).not.toBeNull()
+    const address = parseAddressContent({ en: '30 Tak Ku Ling Road' }).content
+    const saved = await updateLocalLocationAddress(db, {
+      ...input,
+      expectedRevisionId: cleared!.revisionId,
+      expectedOrganisationRevision: cleared!.organisationRevision,
+      address,
+    })
+    expect(saved).not.toBeNull()
+    const updated = (
+      await listLocationResources(db, { id: building.locationId, organisationId: 'p' })
+    ).data[0]
+    expect(updated.facts?.names).toEqual({})
+    expect(updated.facts?.location.address.authored?.i18n.en.streetName).toBe(
+      address.i18n.en.streetName,
+    )
+    await expect(
+      updateLocalLocationAddress(db, {
+        ...input,
+        expectedRevisionId: saved!.revisionId,
+        expectedOrganisationRevision: saved!.organisationRevision,
+        kind: 'establishment',
+        names: {},
+      }),
+    ).rejects.toThrow('Keep at least one name')
+  })
+
+  it('stores an explicit unnamed decision independently of the building name and address', async () => {
+    const { db } = setup()
+    const building = await createLocalLocation(
+      db,
+      'p',
+      {
+        state: 'manual',
+        kind: 'building',
+        facts: { ...facts, names: { en: 'Unnamed' } },
+      },
+      'actor',
+    )
+    const input = {
+      locationId: building.locationId,
+      organisationId: 'p',
+      expectedRevisionId: building.revisionId,
+      actorId: 'actor',
+    }
+    const read = async () =>
+      (
+        await listLocationResources(db, {
+          id: building.locationId,
+          organisationId: 'p',
+        })
+      ).data[0].facts
+    const original = await read()
+    expect(original?.confirmedUnnamed).toBeUndefined()
+    await expect(
+      updateLocalLocationAddress(db, { ...input, confirmedUnnamed: true }),
+    ).rejects.toThrow('without a recorded name')
+    const edit = await updateLocalLocationAddress(db, {
+      ...input,
+      names: {},
+      confirmedUnnamed: true,
+    })
+    if (!edit) throw new Error('Expected the unnamed decision to be saved')
+    const unnamed = await read()
+    expect(unnamed?.confirmedUnnamed).toBe(true)
+    expect(unnamed?.location).toEqual(original?.location)
+    const renamed = await updateLocalLocationAddress(db, {
+      ...input,
+      expectedRevisionId: edit.revisionId,
+      expectedOrganisationRevision: edit.organisationRevision,
+      names: { en: 'Market Building' },
+    })
+    if (!renamed) throw new Error('Expected the new name to be saved')
+    expect((await read())?.confirmedUnnamed).toBe(false)
+    await updateLocalLocationAddress(db, {
+      ...input,
+      expectedRevisionId: renamed.revisionId,
+      expectedOrganisationRevision: renamed.organisationRevision,
+      names: {},
+    })
+    const unknown = await read()
+    expect(unknown?.names).toEqual({})
+    expect(unknown?.confirmedUnnamed).toBe(false)
+  })
+
+  it('persists the accepted catalogue parse on creation and later address corrections', async () => {
+    const { db, sqlite } = setup()
+    const streets = [
+      { id: 'street', names: { en: 'Tak Ku Ling Road' }, divisionCodes: [] },
+    ]
+    const content = createAddressContent()
+    content.i18n.en = { formattedAddress: '', buildingName: 'Tat Tak Building' }
+    const first = proposeLocalAddressParse(
+      { content, source: { en: '32 Tak Ku Ling Road' } },
+      streets,
+    )
+    const created = await createLocalLocation(
+      db,
+      'p',
+      {
+        state: 'manual',
+        kind: 'building',
+        parseReview: first,
+        facts: {
+          ...facts,
+          location: {
+            ...facts.location,
+            address: { ...facts.location.address, authored: first.content },
+          },
+        },
+      },
+      'actor',
+    )
+    const row = sqlite
+      .prepare('SELECT rawSource FROM locationRevisionContent WHERE id=?')
+      .get(created.revisionId)!
+    expect(JSON.parse(String(row.rawSource)).localAddress.parse).toEqual(first)
+    const next = proposeLocalAddressParse(
+      { content: first.content, source: { en: '32A Tak Ku Ling Road' } },
+      streets,
+    )
+    const saved = await updateLocalLocationAddress(db, {
+      locationId: created.locationId,
+      organisationId: 'p',
+      expectedRevisionId: created.revisionId,
+      address: next.content,
+      parseReview: next,
+      actorId: 'actor',
+    })
+    const correction = sqlite
+      .prepare('SELECT provenance FROM organisationLocation WHERE id=?')
+      .get(saved!.organisationRevision!)!
+    expect(JSON.parse(String(correction.provenance)).localAddress.parse).toEqual(next)
+    const updated = (
+      await listLocationResources(db, { id: created.locationId, organisationId: 'p' })
+    ).data[0]
+    expect(updated.facts?.location.address.authored?.i18n.en).toMatchObject({
+      streetName: 'Tak Ku Ling Road',
+      buildingNumberFrom: '32A',
+      buildingName: 'Tat Tak Building',
+    })
+  })
+
   it('keeps building authoring free of unit and floor details', async () => {
     const { db } = setup()
     const content = parseAddressContent({

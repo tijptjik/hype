@@ -19,15 +19,15 @@ import {
   type MapBundle,
 } from '#lib/indoor/releases.js'
 // TYPES
+import type { MapObjectReader, MapObjectStorage } from '#lib/indoor/server/storage.js'
 import type { BatchItem } from 'drizzle-orm/batch'
 import type { Database } from '#lib/types.js'
-import type { R2Bucket } from '@cloudflare/workers-types'
 
 // TOC: Immutable objects | Draft saves | Atomic publication
 
 /** Read an integrity-checked immutable map bundle. @param bucket Environment storage. @param id Map ID. @param hash Exact release. @returns Validated bundle. */
 export async function readMapBundle(
-  bucket: R2Bucket,
+  bucket: MapObjectReader,
   id: string,
   hash: string,
 ): Promise<MapBundle> {
@@ -42,7 +42,7 @@ export async function readMapBundle(
 /** Save a draft without changing the published release. @param db Database. @param bucket Environment storage. @param input Optimistic version, content and actor. @returns New draft pointer. @remarks R2 writes precede the conditional database update; losing writers leave harmless unreferenced objects. */
 export async function saveMapDraft(
   db: Database,
-  bucket: R2Bucket,
+  bucket: MapObjectStorage,
   input: {
     id: string
     expectedVersion: number
@@ -119,7 +119,7 @@ export async function saveMapDraft(
 /** Publish a complete retained draft or roll back to a retained release. @param db Database. @param bucket Environment storage. @param input Exact reviewed draft and expected public version. @returns New public version. @remarks D1 batch atomically switches the pointer and records publication; stale editors cannot overwrite newer work. */
 export async function publishMapDraft(
   db: Database,
-  bucket: R2Bucket,
+  bucket: MapObjectStorage,
   input: {
     id: string
     hash: string
@@ -154,6 +154,7 @@ export async function publishMapDraft(
   const isExtractedBuilding = /^(?:gbp|footprint):/.test(
     bundle.data.sourceDataset ?? '',
   )
+  const venue = bundle.data.venue_polygon.features[0]?.properties
   const unitAssociations = isExtractedBuilding
     ? bundle.data.unit_polygon.features.flatMap(feature => {
         const id = feature.properties.canonical_location_id
@@ -172,6 +173,14 @@ export async function publishMapDraft(
         draftHash: publishedHash,
         draftVersion,
         publishedVersion: version,
+        ...(isExtractedBuilding && typeof venue?.venue_name_en === 'string'
+          ? {
+              name: venue.venue_name_en,
+              ...(typeof venue.venue_name_zh === 'string'
+                ? { nameZh: venue.venue_name_zh }
+                : {}),
+            }
+          : {}),
         footprint:
           bundle.data.coordinateSpace === 'image-pixels'
             ? null
