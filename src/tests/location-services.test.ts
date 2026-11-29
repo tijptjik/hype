@@ -2971,7 +2971,10 @@ describe('atomic unresolved Feature split application', () => {
       localLocationBrands: null,
       modifiedAt: planned.plan.expectedFeatureModifiedAt,
     })
-    sqlite.exec("UPDATE featureI18n SET baseName='A later edit' WHERE featureId='f'")
+    // The fixture omits the naming triggers that project authored names into title.
+    sqlite.exec(
+      "UPDATE featureI18n SET baseName='A later edit', title='A later edit' WHERE featureId='f'",
+    )
     expect(await applyUnresolvedFeatureSplit(db, planned.plan, 'actor')).toEqual({
       status: 'conflict',
     })
