@@ -3,7 +3,10 @@ import { error } from '@sveltejs/kit'
 // DRIZZLE
 import { eq, sql } from 'drizzle-orm'
 // DOMAIN
-import { researchProjectAccess } from '#lib/fieldResearch/access.js'
+import {
+  researchProjectAccess,
+  researchProjectReadAccess,
+} from '#lib/fieldResearch/access.js'
 import {
   researchConfigurationSchema,
   researchLayerOverridesSchema,
@@ -71,8 +74,15 @@ type Receipt = {
 /** Read the current shared record through its session scope.
  * @param ctx Authenticated contributor. @param id Record identity. @returns Scoped receipt, revision and write guard.
  */
-async function recordContext(ctx: Context, id: string, includeArchived = false) {
-  const access = researchProjectAccess(ctx, sql`s.projectId`)
+async function recordContext(
+  ctx: Context,
+  id: string,
+  includeArchived = false,
+  readOnly = false,
+) {
+  const access = readOnly
+    ? researchProjectReadAccess(ctx, sql`s.projectId`)
+    : researchProjectAccess(ctx, sql`s.projectId`)
   const receipt =
     await ctx.db.get<Receipt>(sql`SELECT r.archivedAt IS NOT NULL archived,r.featureId,r.sessionId,s.projectId,coalesce(l.historicalSourceLayerId,l.id) layerId,f.layerId actualLayerId,s.code,s.configuration,sl.overrides,f.isDraft,f.isPendingReview,f.modifiedAt,s.status='completed' completed,s.revision sessionRevision
     FROM fieldResearchRecord r JOIN fieldResearchSession s ON s.id=r.sessionId
@@ -81,7 +91,7 @@ async function recordContext(ctx: Context, id: string, includeArchived = false) 
     JOIN organisation o ON o.id=s.organisationId AND o.isArchived=0
     JOIN layer l ON l.id=f.layerId AND l.projectId=s.projectId AND l.isArchived=0
     JOIN fieldResearchSessionLayer sl ON sl.sessionId=s.id AND sl.layerId=coalesce(l.historicalSourceLayerId,l.id)
-    WHERE r.id=${id} AND (${includeArchived ? 1 : 0}=1 OR r.archivedAt IS NULL) AND s.isArchived=0 AND f.isArchived=0 AND ${access}`)
+    WHERE r.id=${id} AND (r.archivedAt IS NULL OR (${includeArchived ? 1 : 0}=1 AND ${researchProjectAccess(ctx, sql`s.projectId`)})) AND s.isArchived=0 AND f.isArchived=0 AND ${access}`)
   if (!receipt) error(404, 'Record unavailable')
   const guard = sql`EXISTS(SELECT 1 FROM fieldResearchRecord r JOIN fieldResearchSession s ON s.id=r.sessionId JOIN project p ON p.id=s.projectId AND p.isArchived=0 JOIN organisation o ON o.id=s.organisationId AND o.isArchived=0 JOIN fieldResearchSessionLayer sl ON sl.sessionId=s.id AND sl.layerId=${receipt.layerId}
     WHERE r.id=${id} AND (r.archivedAt IS NOT NULL)=${receipt.archived} AND r.featureId=${receipt.featureId} AND s.id=${receipt.sessionId} AND s.isArchived=0 AND s.revision=${receipt.sessionRevision} AND ${access})`
@@ -96,8 +106,13 @@ async function recordContext(ctx: Context, id: string, includeArchived = false) 
 /** Resolve the editor catalogue and intent policy for a scoped record.
  * @param ctx Authenticated contributor. @param id Record identity. @returns Editor context.
  */
-async function editorContext(ctx: Context, id: string, includeArchived = false) {
-  const record = await recordContext(ctx, id, includeArchived)
+async function editorContext(
+  ctx: Context,
+  id: string,
+  includeArchived = false,
+  readOnly = false,
+) {
+  const record = await recordContext(ctx, id, includeArchived, readOnly)
   const { receipt } = record
   const settings = resolveResearchConfiguration(
     researchConfigurationSchema.parse({
@@ -297,9 +312,13 @@ export async function readRecorderEditor(
   ctx: Context,
   id: string,
 ): Promise<RecorderEditor> {
-  const { receipt, current, fields, policy } = await editorContext(ctx, id, true)
+  const { receipt, current, fields, policy } = await editorContext(ctx, id, true, true)
+  const writable = await ctx.db.get(
+    sql`SELECT 1 FROM fieldResearchSession s WHERE s.id=${receipt.sessionId} AND ${researchProjectAccess(ctx, sql`s.projectId`)}`,
+  )
   return {
     ...editorSnapshot(id, receipt, current, fields),
+    ...(writable ? {} : { editable: false, manageable: false }),
     types: policy.types
       .filter(t => t.enabled !== false)
       .map(t => ({ id: t.id, label: t.label, kind: t.kind })),
@@ -315,7 +334,7 @@ export async function readRecorderFilters(
   ctx: Context,
   sessionId: string,
 ): Promise<RecorderFilterCatalogue> {
-  const access = researchProjectAccess(ctx, sql`s.projectId`)
+  const access = researchProjectReadAccess(ctx, sql`s.projectId`)
   // Apply the same organisation, project and assigned-layer scope used by the editor.
   const rows = await ctx.db.all<
     Pick<
@@ -337,9 +356,10 @@ export async function readRecorderFilters(
       version: number
       published: number
       retired: number
+      canContribute: number
     }
   >(sql`
-    SELECT r.id,s.projectId,sl.layerId,s.code,s.configuration,sl.overrides,
+    SELECT r.id,s.projectId,sl.layerId,s.code,s.configuration,sl.overrides,${researchProjectAccess(ctx, sql`s.projectId`)} canContribute,
       f.isDraft,f.isPendingReview,rev.content,f.modifiedAt,r.archivedAt IS NOT NULL archived,s.status='completed' completed,
       f.currentRevisionId revisionId,f.revisionVersion version,f.isPublished published,
       EXISTS (SELECT 1 FROM featureIdentityOperationMember i WHERE i.featureId=f.id AND i.role='input'
@@ -351,7 +371,7 @@ export async function readRecorderFilters(
     JOIN layer l ON l.id=f.layerId AND l.projectId=s.projectId AND l.isArchived=0
     JOIN fieldResearchSessionLayer sl ON sl.sessionId=s.id AND sl.layerId=coalesce(l.historicalSourceLayerId,l.id)
     JOIN featureRevision rev ON rev.id=f.currentRevisionId AND rev.featureId=f.id
-    WHERE s.id=${sessionId} AND s.isArchived=0 AND f.isArchived=0 AND ${access}
+    WHERE s.id=${sessionId} AND s.isArchived=0 AND f.isArchived=0 AND (r.archivedAt IS NULL OR ${researchProjectAccess(ctx, sql`s.projectId`)}) AND ${access}
     ORDER BY r.rowid`)
   if (!rows.length) return { layers: {}, records: [] }
   const properties = await listResolvedProjectProperties(ctx.db, rows[0].projectId)
@@ -393,6 +413,7 @@ export async function readRecorderFilters(
     }
     records.push({
       ...editorSnapshot(row.id, row, current, configured),
+      ...(row.canContribute ? {} : { editable: false, manageable: false }),
       layerId: row.layerId,
     })
   }

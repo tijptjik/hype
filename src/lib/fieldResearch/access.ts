@@ -35,6 +35,21 @@ export function researchProjectAccess(actor: ResearchActor, projectId: SQL): SQL
   return sql`EXISTS(SELECT 1 FROM project researchProject JOIN organisation researchOrganisation ON researchOrganisation.id=researchProject.organisationId WHERE researchProject.id=${projectId} AND (researchProject.id IN (SELECT value FROM json_each(${JSON.stringify(projects)})) OR researchProject.organisationId IN (SELECT value FROM json_each(${JSON.stringify(organisations)})) OR researchOrganisation.hubId IN (SELECT value FROM json_each(${JSON.stringify(hubs)}))))`
 }
 
+/** Allow project members to read field sessions without granting management rights.
+ * @param actor Authenticated identity and roles. @param projectId Project expression.
+ * @returns A predicate for Recorder read operations only.
+ */
+export function researchProjectReadAccess(actor: ResearchActor, projectId: SQL): SQL {
+  if (actor.user.isAnonymous) return sql`0`
+  const projects = actor.userRoles.flatMap(role =>
+    role.type === 'project' &&
+    ['member', 'translator', 'maintainer', 'owner'].includes(role.role)
+      ? [role.projectId]
+      : [],
+  )
+  return sql`(${researchProjectAccess(actor, projectId)} OR ${projectId} IN (SELECT value FROM json_each(${JSON.stringify(projects)})))`
+}
+
 /** Enforce the same project scope for a direct session lookup as for its index row.
  * @param ctx Request database, identity and roles. @param sessionId Private session identity.
  * @returns Nothing when the actor can manage its owning project.

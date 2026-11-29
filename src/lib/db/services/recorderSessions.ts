@@ -6,7 +6,10 @@ import { sql, type SQL } from 'drizzle-orm'
 import { hasResourceLogoStorage } from './resourceLogoSnapshot'
 // DOMAIN
 import { researchConfigurationVersion } from '#lib/fieldResearch/configuration.js'
-import { researchProjectAccess } from '#lib/fieldResearch/access.js'
+import {
+  researchProjectAccess,
+  researchProjectReadAccess,
+} from '#lib/fieldResearch/access.js'
 import {
   facilityCategory,
   facilitySymbol,
@@ -47,7 +50,7 @@ type Context = Actor & { db: Database }
  * @param actor Request identity and current roles. @returns SQL predicate for session alias s.
  */
 function visible(actor: Actor) {
-  return sql`s.isArchived=0 AND ${researchProjectAccess(actor, sql`s.projectId`)}`
+  return sql`s.isArchived=0 AND ${researchProjectReadAccess(actor, sql`s.projectId`)}`
 }
 
 /** List shared sessions in activity order with a stable tie breaker.
@@ -61,6 +64,7 @@ export async function listRecorderSessions(ctx: Context): Promise<RecorderSessio
     RecorderOption & {
       projectImageRevision: string | null
       updatedAt: string
+      canContribute: number
       completed: number
       version: number
       configured: number
@@ -68,7 +72,7 @@ export async function listRecorderSessions(ctx: Context): Promise<RecorderSessio
       choices: string
     }
   >(
-    sql`SELECT s.id,s.name,${projectImage} projectImageRevision,s.updatedAt,s.status='completed' completed,s.configurationVersion version,s.layerId defaultLayerId,
+    sql`SELECT s.id,s.name,${projectImage} projectImageRevision,${researchProjectAccess(ctx, sql`s.projectId`)} canContribute,s.updatedAt,s.status='completed' completed,s.configurationVersion version,s.layerId defaultLayerId,
       (s.configuration IS NOT NULL AND s.code IS NOT NULL) configured,
       (SELECT json_group_array(json_object('id',l.id,'name',coalesce((SELECT name FROM layerI18n WHERE layerId=l.id ORDER BY locale='en' DESC LIMIT 1),l.id)))
        FROM fieldResearchSessionLayer sl JOIN layer l ON l.id=sl.layerId AND l.projectId=s.projectId AND l.organisationId=s.organisationId AND l.isArchived=0 AND l.historicalSourceLayerId IS NULL WHERE sl.sessionId=s.id) choices
@@ -82,7 +86,13 @@ export async function listRecorderSessions(ctx: Context): Promise<RecorderSessio
         'Update this session to the current schema in Field Sessions before recording.'
     else if (!configured || !layers.length)
       captureIssue = 'Configure the session and a recording layer in Field Sessions.'
-    return { ...row, layers, completed: Boolean(row.completed), captureIssue }
+    return {
+      ...row,
+      canContribute: Boolean(row.canContribute),
+      layers,
+      completed: Boolean(row.completed),
+      captureIssue,
+    }
   })
 }
 
@@ -95,7 +105,7 @@ async function sessionOrganisation(
   includeArchived = false,
 ): Promise<string> {
   const row = await ctx.db.get<{ organisationId: string }>(
-    sql`SELECT s.organisationId FROM fieldResearchSession s WHERE s.id=${id} AND (s.isArchived=0 OR ${includeArchived && ctx.user.superAdmin ? 1 : 0}) AND ${researchProjectAccess(ctx, sql`s.projectId`)}`,
+    sql`SELECT s.organisationId FROM fieldResearchSession s WHERE s.id=${id} AND (s.isArchived=0 OR ${includeArchived && ctx.user.superAdmin ? 1 : 0}) AND ${researchProjectReadAccess(ctx, sql`s.projectId`)}`,
   )
   if (!row) error(403, 'Session unavailable')
   return row.organisationId
@@ -371,10 +381,11 @@ export async function listRecorderRecords(
   const columns = await ctx.db.all<{ name: string }>(
     sql`PRAGMA table_info(fieldResearchRecord)`,
   )
-  const active =
-    columns.some(column => column.name === 'archivedAt') && !includeArchived
-      ? sql`AND r.archivedAt IS NULL`
-      : sql``
+  const active = columns.some(column => column.name === 'archivedAt')
+    ? includeArchived
+      ? sql`AND (r.archivedAt IS NULL OR ${researchProjectAccess(ctx, sql`s.projectId`)})`
+      : sql`AND r.archivedAt IS NULL`
+    : sql``
   // Include the guarded revision for actions and all visible gallery photos, with the card cover first.
   const rows = await ctx.db.all<
     Omit<
@@ -395,7 +406,7 @@ export async function listRecorderRecords(
       titleTemplate: string | null
     }
   >(sql`
-    SELECT CASE WHEN s.status!='completed' AND f.isPublished=0 AND f.isArchived=0
+    SELECT CASE WHEN ${researchProjectAccess(ctx, sql`s.projectId`)} AND s.status!='completed' AND f.isPublished=0 AND f.isArchived=0
         AND f.projectId=s.projectId AND f.organisationId=s.organisationId
         AND l.projectId=s.projectId AND l.isArchived=0 AND sl.sessionId IS NOT NULL
         AND EXISTS(SELECT 1 FROM project p JOIN organisation o ON o.id=s.organisationId

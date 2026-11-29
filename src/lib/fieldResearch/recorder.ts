@@ -3,6 +3,7 @@ export const unnamedRecorderBuilding = 'Unnamed Building'
 /** Mobile projections contain only the internal session label and visible location context. */
 export type RecorderOption = { id: string; name: string }
 export type RecorderSession = RecorderOption & {
+  canContribute: boolean
   projectImageRevision?: string | null
   updatedAt: string
   completed: boolean

@@ -991,14 +991,14 @@ async function capture(placement: RecorderPlacement): Promise<void> {
       {/each}
     </ul>
   {:else if session}
-    {#if session.captureIssue}
+    {#if session.canContribute && session.captureIssue}
       <p role="status">
         {errorMessage(
           session.captureIssue,
           'configure_the_session_and_a_recording_layer_in_field_sessions',
         )}
       </p>
-    {:else if session.layers.length > 1}
+    {:else if session.canContribute && session.layers.length > 1}
       <Selector
         label={t('recording_layer')}
         icon="layer"
@@ -1036,7 +1036,7 @@ async function capture(placement: RecorderPlacement): Promise<void> {
   {#if notice}
     <p role="status">{notice}</p>
   {/if}
-  {#if session}
+  {#if session && session.canContribute}
     {#if session.completed}
       <p class="text-muted">{t('session_completed')}</p>
     {/if}

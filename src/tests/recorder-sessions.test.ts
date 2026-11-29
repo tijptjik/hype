@@ -225,11 +225,16 @@ describe('Android shared field sessions', () => {
         'a',
         'c',
       ])
-    expect(
-      await listRecorderSessions(
-        actor({ type: 'project', role: 'translator', projectId: 'p' }),
-      ),
-    ).toEqual([])
+    for (const role of ['member', 'translator']) {
+      const sessions = await listRecorderSessions(
+        actor({ type: 'project', role, projectId: 'p' }),
+      )
+      expect(sessions.map(s => s.id)).toEqual(['b', 'a'])
+      expect(sessions.every(s => !s.canContribute)).toBe(true)
+    }
+    expect((await listRecorderSessions(maintainer)).every(s => s.canContribute)).toBe(
+      true,
+    )
     await expect(listRecorderRecords(maintainer, 'x')).rejects.toMatchObject({
       status: 403,
     })
