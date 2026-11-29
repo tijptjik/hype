@@ -1,9 +1,34 @@
 """Replay pending D1 migrations on a schema-only database and guard table drops."""
 
+import re
 import sqlite3
 import sys
 from contextlib import closing
 from pathlib import Path
+
+
+def schema_statements(sql: str) -> str:
+    """Keep whole schema statements, including trigger bodies, for the empty replay."""
+    statements = []
+    start = 0
+    for end in (match.end() for match in re.finditer(";", sql)):
+        statement = sql[start:end]
+        if not sqlite3.complete_statement(statement):
+            continue
+        start = end
+        head = re.match(r"(?:\s+|--[^\n]*(?:\n|$)|/\*[\s\S]*?\*/)*(\w+)", statement)
+        # Data guards and backfills require live rows and run during the real D1 apply.
+        if head and head[1].upper() in {"INSERT", "UPDATE", "DELETE", "REPLACE", "WITH"}:
+            continue
+        statements.append(statement)
+
+    # SQLite accepts a final statement without a semicolon.
+    tail = sql[start:]
+    if tail.strip():
+        if sqlite3.complete_statement(tail + "\n;"):
+            return "\n".join([*statements, schema_statements(tail + "\n;")])
+        raise ValueError("Incomplete SQL statement")
+    return "\n".join(statements)
 
 
 def check(schema: Path, migrations: list[Path]) -> None:
@@ -39,7 +64,7 @@ def check(schema: Path, migrations: list[Path]) -> None:
             print(f"Checking {migration.name}", flush=True)
             db.set_authorizer(authorize)
             try:
-                sql = migration.read_text(encoding="utf-8")
+                sql = schema_statements(migration.read_text(encoding="utf-8"))
                 db.executescript(f"BEGIN;\n{sql}\n;\nCOMMIT;")
             except sqlite3.Error as error:
                 if blocked:
@@ -48,6 +73,8 @@ def check(schema: Path, migrations: list[Path]) -> None:
                         f"{migration.name}: dropping {parent} triggers ON DELETE "
                         f"{action} on {child}"
                     ) from error
+                raise ValueError(f"{migration.name}: {error}") from error
+            except ValueError as error:
                 raise ValueError(f"{migration.name}: {error}") from error
             finally:
                 db.set_authorizer(None)
