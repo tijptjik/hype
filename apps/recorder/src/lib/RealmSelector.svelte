@@ -17,7 +17,10 @@ let {
 } = $props()
 </script>
 
-<fieldset class="border-line bg-panel flex rounded-xl border p-1" {disabled}>
+<fieldset
+  class="border-line bg-panel flex self-stretch rounded-xl border p-1"
+  {disabled}
+>
   <legend class="sr-only">{t('spatial_realm')}</legend>
   {#each ['interior', 'exterior'] as const as realm (realm)}
     <button
@@ -26,7 +29,7 @@ let {
       title={t(realm)}
       aria-pressed={value === realm}
       class={[
-        'focus-visible:outline-accent grid size-11 place-items-center rounded-lg disabled:opacity-45',
+        'focus-visible:outline-accent grid min-h-11 w-11 place-items-center self-stretch rounded-lg disabled:opacity-45',
         value === realm ? 'bg-accent text-on-accent' : 'text-muted',
       ]}
       onclick={() => onchange(realm)}

@@ -255,10 +255,10 @@ function changeRealm(next: SpatialRealm): void {
 
 <div
   inert={saving || updating}
-  class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pb-2"
+  class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto"
 >
   {#if !locked}
-    <div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
+    <div class="grid grid-cols-[minmax(0,1fr)_auto] items-stretch gap-2">
       <Selector
         label={t('building')}
         autoOpen={chooseAddress && !id}
@@ -297,6 +297,7 @@ function changeRealm(next: SpatialRealm): void {
       <h3 aria-live="polite" class="font-semibold">{activeTitle}</h3>
     {/if}
   {/if}
+  <!-- Keep the outgoing view available for crossfade without reserving space for its controls. -->
   <div
     class="relative grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(14rem,1fr)_auto] gap-3"
     class:hidden={!visibleRealm}
@@ -308,8 +309,12 @@ function changeRealm(next: SpatialRealm): void {
         data-locator-panel="interior"
         inert={visibleRealm !== 'interior'}
         aria-hidden={visibleRealm !== 'interior'}
-        class="col-start-1 row-span-2 row-start-1 grid min-h-0 grid-rows-subgrid gap-3 transition-opacity duration-500 motion-reduce:transition-none"
-        class:hidden={locked && visibleRealm !== 'interior'}
+        class={[
+          'grid min-h-0 gap-3 transition-opacity duration-500 motion-reduce:transition-none',
+          visibleRealm === 'interior'
+            ? 'col-start-1 row-span-2 row-start-1 grid-rows-subgrid'
+            : 'absolute inset-0 grid-rows-[minmax(0,1fr)_auto]',
+        ]}
         class:opacity-0={visibleRealm !== 'interior'}
         class:pointer-events-none={visibleRealm !== 'interior'}
         class:z-10={visibleRealm === 'interior'}
@@ -362,8 +367,12 @@ function changeRealm(next: SpatialRealm): void {
         data-locator-panel="exterior"
         inert={visibleRealm !== 'exterior'}
         aria-hidden={visibleRealm !== 'exterior'}
-        class="col-start-1 row-span-2 row-start-1 grid min-h-0 grid-rows-subgrid gap-3 transition-opacity duration-500 motion-reduce:transition-none"
-        class:hidden={locked && visibleRealm !== 'exterior'}
+        class={[
+          'grid min-h-0 gap-3 transition-opacity duration-500 motion-reduce:transition-none',
+          visibleRealm === 'exterior'
+            ? 'col-start-1 row-span-2 row-start-1 grid-rows-subgrid'
+            : 'absolute inset-0 grid-rows-[minmax(0,1fr)_auto]',
+        ]}
         class:opacity-0={visibleRealm !== 'exterior'}
         class:pointer-events-none={visibleRealm !== 'exterior'}
         class:z-10={visibleRealm === 'exterior'}
@@ -410,8 +419,7 @@ function changeRealm(next: SpatialRealm): void {
   {/if}
 </div>
 <footer
-  class="border-line bg-canvas mt-auto flex gap-2 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
-  class:border-t={!locked}
+  class="bg-canvas mt-auto flex shrink-0 gap-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
 >
   {#if failure}
     <p role="alert" class="text-danger">{failure}</p>
