@@ -748,17 +748,20 @@ function toggle(key: string): void {
           : 160,
       }}
     >
-      <button
-        type="button"
-        class="border-line min-h-12 w-full rounded-xl border"
-        disabled={!draftCount}
-        onclick={() => (draftFilters = emptyFilters())}
-      >
-        {t('clear_filters')}
-      </button>
+      {#if draftCount}
+        <button
+          type="button"
+          class="border-line min-h-12 w-full rounded-xl border"
+          disabled={!draftCount}
+          onclick={() => (draftFilters = emptyFilters())}
+        >
+          {t('clear_filters')}
+        </button>
+      {/if}
       <button
         type="button"
         class="bg-accent text-on-accent min-h-12 rounded-xl font-semibold"
+        class:col-span-2={!draftCount}
         onclick={() => {
           filters = draftFilters
           filterDialog.close()
