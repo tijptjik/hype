@@ -1,195 +1,2025 @@
 {
-  "venue": {
-    "name": "Kai King Mansion",
-    "nameZh": "佳景樓",
-    "address": "57–59 Lung Kong Road"
-  },
   "warnings": [
-    "The Lands Department tower footprint (BuildingCSUID 3764621208T20050430) is repeated on each level for floor and XY recording. Each boundary is provisional.",
-    "Floor designations follow the saved exterior façade alignment (revision 1). The top line is the roof boundary."
+    "Source: URA261115914 Kai King Mansion Record Plan_9318.pdf, sheet DM/020 dated 2026-07-31; FOR REFERENCE ONLY, N.T.S. Original SHA256 96dbed11b3e2615c90a9945982f50351adb7294a11f9d71cd891c361bc7dc70e. Composite crops retain vector demolition annotations.",
+    "Floor assignment follows the original sheet captions: G/F, 1/F–7/F, Roof. Identical embedded scans support the explicitly captioned 2/F–4/F and 5/F–6/F copies. No mezzanine is shown.",
+    "Reviewed floor boundaries follow the drawn floor plates, not the blue demolition perimeter. Open exterior areas on upper levels are excluded. Wall centreline traces simplify columns and door thresholds. Residual geometry remains unknown; no routing is inferred.",
+    "Image alignment uses the common 14.02 m boundary span for relative scale and the lift centre for translation; roof aligned to the 7/F outline. This is diagram registration, not surveyed geography or measured floor heights. The previous footprint release registration is not transferred.",
+    "Historical reference geometry and demolition/UBW annotations do not establish current conditions or legal status. Original source is retained in the project; the private extraction job retains six composite source crops."
   ],
   "floors": [
     {
       "id": "ground",
       "label": "G/F",
       "page": 1,
-      "width": 906,
-      "height": 1000,
+      "width": 1764,
+      "height": 2400,
       "boundary": [
-        [259.1132313764066, 970.341442849412],
-        [514.6614790323334, 980],
-        [518.258882372481, 681.0280360526631],
-        [665.6315501132235, 684.5655970686433],
-        [821.8393615898902, 690.7735683265778],
-        [869.4301586172322, 691.9555388087308],
-        [885.1578232828253, 337.4026116262873],
-        [540.4737691041296, 320.9270144727261],
-        [552.5739395729439, 38.989245807243805],
-        [43.35484554950492, 20],
-        [20, 961.3028005206637],
-        [259.1132313764066, 970.341442849412]
+        [391, 260],
+        [1374, 260],
+        [1373, 390],
+        [1363, 1498],
+        [380, 1498],
+        [391, 260]
       ],
-      "holes": [],
-      "warnings": [],
-      "units": [],
-      "sourceFloorId": "line-0",
-      "outlineOnly": true
-    },
-    {
-      "id": "mezzanine",
-      "label": "Mezzanine",
-      "page": 1,
-      "width": 906,
-      "height": 1000,
-      "boundary": [
-        [259.1132313764066, 970.341442849412],
-        [514.6614790323334, 980],
-        [518.258882372481, 681.0280360526631],
-        [665.6315501132235, 684.5655970686433],
-        [821.8393615898902, 690.7735683265778],
-        [869.4301586172322, 691.9555388087308],
-        [885.1578232828253, 337.4026116262873],
-        [540.4737691041296, 320.9270144727261],
-        [552.5739395729439, 38.989245807243805],
-        [43.35484554950492, 20],
-        [20, 961.3028005206637],
-        [259.1132313764066, 970.341442849412]
+      "warnings": [
+        "The rear extents of both shops are inferred from continuous open floor area and the visible service-core walls. Faint lines and annotations leave the rear strip and parts of the stair and motor-room interface unresolved. The ground-floor polygons do not establish full coverage in those areas.",
+        "The water-tank notes describe underground features. Dashed tank lines do not establish ground-floor partitions. The exact extent of the switch room at the stair interface is uncertain.",
+        "Diagram alignment reviewed using common boundary span and lift/core position; north and geographic placement unresolved for this release."
       ],
-      "holes": [],
-      "warnings": [],
-      "units": [],
-      "sourceFloorId": "line-1",
-      "outlineOnly": true
+      "units": [
+        {
+          "id": "ground-shop-57",
+          "label": "Shop No. 57",
+          "category": "retail",
+          "polygon": [
+            [380, 1498],
+            [391, 260],
+            [468, 260],
+            [468, 393],
+            [496, 393],
+            [496, 416],
+            [550, 416],
+            [550, 393],
+            [580, 393],
+            [580, 430],
+            [770, 430],
+            [770, 702],
+            [689, 702],
+            [689, 718],
+            [617, 718],
+            [617, 1034],
+            [687, 1034],
+            [687, 1122],
+            [819, 1122],
+            [819, 1396],
+            [798, 1396],
+            [798, 1498],
+            [380, 1498]
+          ],
+          "confidence": 0.72,
+          "evidence": "SHOP NO. 57 labels the left shop. The perimeter and walls of the rear service rooms and central core define its apparent extent. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "57",
+          "showUnitReference": true
+        },
+        {
+          "id": "ground-shop-59",
+          "label": "Shop No. 59",
+          "category": "retail",
+          "polygon": [
+            [934, 1498],
+            [934, 1122],
+            [1068, 1122],
+            [1068, 877],
+            [1140, 877],
+            [1140, 740],
+            [1072, 740],
+            [1072, 706],
+            [1003, 706],
+            [1003, 611],
+            [986, 611],
+            [986, 710],
+            [853, 710],
+            [853, 260],
+            [1020, 260],
+            [1020, 447],
+            [1259, 447],
+            [1259, 390],
+            [1283, 390],
+            [1283, 420],
+            [1334, 420],
+            [1334, 390],
+            [1373, 390],
+            [1363, 1498],
+            [934, 1498]
+          ],
+          "confidence": 0.67,
+          "evidence": "SHOP NO. 59 labels the right shop. The core and rear service-room walls outline the open area, with uncertainty near the rear lane. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "59",
+          "showUnitReference": true
+        },
+        {
+          "id": "ground-left-accessible-wc",
+          "label": "Left Accessible Toilet",
+          "category": "toilet",
+          "polygon": [
+            [468, 260],
+            [580, 260],
+            [580, 393],
+            [550, 393],
+            [550, 416],
+            [496, 416],
+            [496, 393],
+            [468, 393],
+            [468, 260]
+          ],
+          "confidence": 0.9,
+          "evidence": "DISABLED W.C. appears beside a toilet fixture and basin. Walls and the recessed doorway define the outline. Reviewed against the retained composite original; door gaps bridged at the visible partition."
+        },
+        {
+          "id": "ground-right-accessible-wc",
+          "label": "Right Accessible Toilet",
+          "category": "toilet",
+          "polygon": [
+            [1259, 260],
+            [1374, 260],
+            [1373, 390],
+            [1334, 390],
+            [1334, 420],
+            [1283, 420],
+            [1283, 390],
+            [1259, 390],
+            [1259, 260]
+          ],
+          "confidence": 0.88,
+          "evidence": "DISABLED W.C. and sanitary fixtures identify the compartment. The lower outline follows the recessed doorway. Reviewed against the retained composite original; door gaps bridged at the visible partition."
+        },
+        {
+          "id": "ground-pump-room",
+          "label": "Pump Room",
+          "category": "utility",
+          "polygon": [[580, 260], [770, 260], [770, 430], [580, 430], [580, 260]],
+          "confidence": 0.81,
+          "evidence": "PUMP RM. appears inside a solid perimeter surrounding the pump and tank symbols. Reviewed against the retained composite original; door gaps bridged at the visible partition."
+        },
+        {
+          "id": "ground-emergency-generator",
+          "label": "Emergency Generator Room",
+          "category": "utility",
+          "polygon": [[1020, 260], [1259, 260], [1259, 447], [1020, 447], [1020, 260]],
+          "confidence": 0.84,
+          "evidence": "EMERGENCY GENERATOR is printed inside the solid perimeter. Dashed tank annotations cross the area. Reviewed against the retained composite original; door gaps bridged at the visible partition."
+        },
+        {
+          "id": "ground-rear-passage",
+          "label": "Rear Passage",
+          "category": "corridor",
+          "polygon": [[770, 260], [853, 260], [853, 612], [770, 612], [770, 260]],
+          "confidence": 0.76,
+          "evidence": "Parallel walls form a narrow strip leading to the built-in steps marked UP. No room name is legible in the strip. Reviewed against the retained composite original; door gaps bridged at the visible partition."
+        },
+        {
+          "id": "ground-rear-steps",
+          "label": "Rear Steps",
+          "category": "stairs",
+          "polygon": [[770, 612], [853, 612], [853, 657], [770, 657], [770, 612]],
+          "confidence": 0.9,
+          "evidence": "Transverse tread lines and UP appear across the rear passage. Reviewed against the retained composite original; door gaps bridged at the visible partition."
+        },
+        {
+          "id": "ground-core-upper-stair",
+          "label": "Upper Stair and Landing",
+          "category": "stairs",
+          "polygon": [
+            [770, 657],
+            [853, 657],
+            [853, 710],
+            [985, 710],
+            [985, 803],
+            [770, 803],
+            [770, 657]
+          ],
+          "confidence": 0.78,
+          "evidence": "UP and parallel tread lines identify the upper flight. The narrow continuation aligns with the rear steps. Reviewed against the retained composite original; door gaps bridged at the visible partition."
+        },
+        {
+          "id": "ground-core-lower-stair",
+          "label": "Lower Stair",
+          "category": "stairs",
+          "polygon": [[791, 803], [1034, 803], [1034, 888], [791, 888], [791, 803]],
+          "confidence": 0.86,
+          "evidence": "The second band of tread lines below the central wall has an UP marking and a landing at its right end. Reviewed against the retained composite original; door gaps bridged at the visible partition."
+        },
+        {
+          "id": "ground-lift-motor-room",
+          "label": "Lift Motor Room",
+          "category": "utility",
+          "polygon": [
+            [617, 718],
+            [770, 718],
+            [770, 803],
+            [791, 803],
+            [791, 888],
+            [840, 888],
+            [840, 1034],
+            [617, 1034],
+            [617, 718]
+          ],
+          "confidence": 0.73,
+          "evidence": "LIFT MOTOR RM. is printed in the walled area west of the lift. Its edge against the stair is partly obscured. Reviewed against the retained composite original; door gaps bridged at the visible partition."
+        },
+        {
+          "id": "ground-switch-room",
+          "label": "Switch Room",
+          "category": "utility",
+          "polygon": [
+            [985, 710],
+            [1072, 710],
+            [1072, 751],
+            [1034, 775],
+            [1034, 803],
+            [985, 803],
+            [985, 710]
+          ],
+          "confidence": 0.61,
+          "evidence": "SWITCH ROOM is legible beside the upper stair. The door and partition strokes overlap the smoke-lobby annotation. Reviewed against the retained composite original; door gaps bridged at the visible partition."
+        },
+        {
+          "id": "ground-smoke-lobby",
+          "label": "Smoke Lobby",
+          "category": "corridor",
+          "polygon": [
+            [1072, 740],
+            [1140, 740],
+            [1140, 877],
+            [1068, 877],
+            [1068, 811],
+            [1034, 811],
+            [1034, 775],
+            [1072, 751],
+            [1072, 740]
+          ],
+          "confidence": 0.7,
+          "evidence": "SMOKE LOBBY and visible door swings identify the small circulation enclosure east of the stairs. Reviewed against the retained composite original; door gaps bridged at the visible partition."
+        },
+        {
+          "id": "ground-lift",
+          "label": "Lift",
+          "category": "elevator",
+          "polygon": [[840, 900], [986, 900], [986, 1034], [840, 1034], [840, 900]],
+          "confidence": 0.98,
+          "evidence": "The crossed lift enclosure adjoins LIFT HALL. Reviewed against the retained composite original; door gaps bridged at the visible partition."
+        },
+        {
+          "id": "ground-lift-hall",
+          "label": "Lift Hall and Entrance Passage",
+          "category": "corridor",
+          "polygon": [
+            [687, 1034],
+            [986, 1034],
+            [986, 888],
+            [1034, 888],
+            [1034, 811],
+            [1068, 811],
+            [1068, 1122],
+            [934, 1122],
+            [934, 1498],
+            [798, 1498],
+            [798, 1396],
+            [819, 1396],
+            [819, 1122],
+            [687, 1122],
+            [687, 1034]
+          ],
+          "confidence": 0.83,
+          "evidence": "LIFT HALL labels the circulation area connecting the lift to the continuous walled entrance passage at the lower edge. Reviewed against the retained composite original; door gaps bridged at the visible partition."
+        }
+      ],
+      "sourceFloorId": "ground-floor",
+      "alignment": {
+        "x": 0,
+        "y": 0,
+        "scale": 1,
+        "rotation": 0
+      }
     },
     {
       "id": "floor-1",
       "label": "1/F",
-      "page": 1,
-      "width": 906,
-      "height": 1000,
-      "boundary": [
-        [259.1132313764066, 970.341442849412],
-        [514.6614790323334, 980],
-        [518.258882372481, 681.0280360526631],
-        [665.6315501132235, 684.5655970686433],
-        [821.8393615898902, 690.7735683265778],
-        [869.4301586172322, 691.9555388087308],
-        [885.1578232828253, 337.4026116262873],
-        [540.4737691041296, 320.9270144727261],
-        [552.5739395729439, 38.989245807243805],
-        [43.35484554950492, 20],
-        [20, 961.3028005206637],
-        [259.1132313764066, 970.341442849412]
+      "page": 2,
+      "width": 1716,
+      "height": 2400,
+      "boundary": [[347, 260], [1330, 261], [1320, 1498], [336, 1498], [347, 260]],
+      "warnings": [
+        "Minor offsets at columns, thresholds and service fixtures are simplified to the nearest readable wall line.",
+        "Front-right flat roof includes a hatched UBW overlay on the source. Roof areas retained as labelled; no lawful/current-condition inference.",
+        "Diagram alignment reviewed using common boundary span and lift/core position; north and geographic placement unresolved for this release."
       ],
-      "holes": [],
-      "warnings": [],
-      "units": [],
-      "sourceFloorId": "line-2",
-      "outlineOnly": true
+      "units": [
+        {
+          "id": "floor-1-a-bedroom",
+          "label": "Bedroom",
+          "category": "room",
+          "polygon": [[351, 609], [501, 609], [501, 839], [349, 839], [351, 609]],
+          "confidence": 0.96,
+          "evidence": "BED RM. lies within the perimeter and bedroom partitions. The door swing interrupts the lower partition. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "A",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-1-a-kitchen",
+          "label": "Kitchen",
+          "category": "kitchen",
+          "polygon": [[501, 609], [594, 609], [594, 780], [501, 780], [501, 609]],
+          "confidence": 0.97,
+          "evidence": "KIT. and counter fixtures appear inside a separately partitioned compartment. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "A",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-1-a-bathroom",
+          "label": "Bathroom",
+          "category": "toilet",
+          "polygon": [[594, 609], [730, 609], [730, 705], [594, 705], [594, 609]],
+          "confidence": 0.95,
+          "evidence": "BATH RM. and bath and toilet symbols are enclosed by the walls beside the kitchen. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "A",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-1-a-living",
+          "label": "Living and Dining Room",
+          "category": "room",
+          "polygon": [
+            [349, 839],
+            [501, 839],
+            [501, 780],
+            [594, 780],
+            [594, 705],
+            [651, 705],
+            [651, 1119],
+            [346, 1119],
+            [349, 839]
+          ],
+          "confidence": 0.93,
+          "evidence": "FLAT A and LIV. / DIN. label the open room wrapping around the bedroom, kitchen and bathroom partitions. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "A",
+          "showUnitReference": true
+        },
+        {
+          "id": "floor-1-b-bedroom",
+          "label": "Bedroom",
+          "category": "room",
+          "polygon": [[651, 1311], [804, 1311], [804, 1490], [651, 1490], [651, 1311]],
+          "confidence": 0.96,
+          "evidence": "BED RM. is inside the enclosure below the bathroom, with the entry opening in the right partition. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "B",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-1-b-kitchen",
+          "label": "Kitchen",
+          "category": "kitchen",
+          "polygon": [[651, 1115], [808, 1115], [808, 1216], [651, 1216], [651, 1115]],
+          "confidence": 0.97,
+          "evidence": "KIT. and the counter identify the walled compartment beside Flat B's entry. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "B",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-1-b-bathroom",
+          "label": "Bathroom",
+          "category": "toilet",
+          "polygon": [[651, 1216], [804, 1216], [804, 1311], [651, 1311], [651, 1216]],
+          "confidence": 0.97,
+          "evidence": "BATH RM. and sanitary fixtures sit within a separate enclosure below KIT. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "B",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-1-b-living",
+          "label": "Living and Dining Room",
+          "category": "room",
+          "polygon": [
+            [808, 1115],
+            [1030, 1115],
+            [1030, 1490],
+            [804, 1490],
+            [804, 1216],
+            [808, 1216],
+            [808, 1115]
+          ],
+          "confidence": 0.94,
+          "evidence": "FLAT B and LIV. / DIN. label the room inside the right perimeter and the service and bedroom partitions. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "B",
+          "showUnitReference": true
+        },
+        {
+          "id": "floor-1-c-bedroom",
+          "label": "Bedroom",
+          "category": "room",
+          "polygon": [[1180, 609], [1327, 609], [1325, 842], [1180, 842], [1180, 609]],
+          "confidence": 0.96,
+          "evidence": "BED RM. lies inside the right perimeter and the partitions beside the kitchen and living room. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "C",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-1-c-kitchen",
+          "label": "Kitchen",
+          "category": "kitchen",
+          "polygon": [[1090, 609], [1180, 609], [1180, 783], [1090, 783], [1090, 609]],
+          "confidence": 0.97,
+          "evidence": "KIT. and counter fixtures identify the separate compartment. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "C",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-1-c-bathroom",
+          "label": "Bathroom",
+          "category": "toilet",
+          "polygon": [[957, 609], [1090, 609], [1090, 705], [957, 705], [957, 609]],
+          "confidence": 0.95,
+          "evidence": "BATH RM. and bath and toilet fixtures are visible in the walled compartment beside KIT. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "C",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-1-c-living",
+          "label": "Living and Dining Room",
+          "category": "room",
+          "polygon": [
+            [1030, 705],
+            [1090, 705],
+            [1090, 783],
+            [1180, 783],
+            [1180, 842],
+            [1325, 842],
+            [1323, 1119],
+            [1030, 1119],
+            [1030, 705]
+          ],
+          "confidence": 0.93,
+          "evidence": "FLAT C and LIV. / DIN. label the open room around the bedroom, kitchen and bathroom. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "C",
+          "showUnitReference": true
+        },
+        {
+          "id": "floor-1-stair",
+          "label": "Staircase",
+          "category": "stairs",
+          "polygon": [[651, 705], [1030, 705], [1030, 884], [651, 884], [651, 705]],
+          "confidence": 0.97,
+          "evidence": "Two bands of treads, directional arrows and UP markings define the enclosed stair and its end landings. Reviewed against the retained composite original; door gaps bridged at the visible partition."
+        },
+        {
+          "id": "floor-1-lift",
+          "label": "Lift",
+          "category": "elevator",
+          "polygon": [[803, 884], [953, 884], [953, 1027], [803, 1027], [803, 884]],
+          "confidence": 0.98,
+          "evidence": "The crossed lift enclosure opens toward the labeled LIFT HALL. Reviewed against the retained composite original; door gaps bridged at the visible partition."
+        },
+        {
+          "id": "floor-1-cable-duct",
+          "label": "Electrical and Telephone Cable Duct",
+          "category": "utility",
+          "polygon": [[733, 884], [803, 884], [803, 993], [733, 993], [733, 884]],
+          "confidence": 0.94,
+          "evidence": "ELE. & TEL. CABLE DUCT identifies the walled service shaft. The category list has no service shaft class. Reviewed against the retained composite original; door gaps bridged at the visible partition."
+        },
+        {
+          "id": "floor-1-hose-reel",
+          "label": "Hose Reel Recess",
+          "category": "utility",
+          "polygon": [[733, 993], [803, 993], [803, 1027], [733, 1027], [733, 993]],
+          "confidence": 0.85,
+          "evidence": "H.R. is marked inside the narrow boxed recess below the cable duct. Reviewed against the retained composite original; door gaps bridged at the visible partition."
+        },
+        {
+          "id": "floor-1-lift-hall",
+          "label": "Lift Hall",
+          "category": "corridor",
+          "polygon": [
+            [651, 884],
+            [733, 884],
+            [733, 1027],
+            [953, 1027],
+            [953, 884],
+            [1030, 884],
+            [1030, 1115],
+            [651, 1115],
+            [651, 884]
+          ],
+          "confidence": 0.94,
+          "evidence": "LIFT HALL, the flat entry swings and the two EXIT-marked side approaches identify circulation. Reviewed against the retained composite original; door gaps bridged at the visible partition."
+        },
+        {
+          "id": "floor-1-rear-roof",
+          "label": "Rear Flat Roof",
+          "category": "roof",
+          "polygon": [
+            [347, 260],
+            [1330, 261],
+            [1327, 609],
+            [957, 609],
+            [957, 705],
+            [730, 705],
+            [730, 609],
+            [351, 609],
+            [347, 260]
+          ],
+          "confidence": 0.93,
+          "evidence": "FLAT ROOF and railing notes mark the exterior slab. Wall returns at the rear of the stair form the central extension. Reviewed against the retained composite original; door gaps bridged at the visible partition."
+        },
+        {
+          "id": "floor-1-front-left-roof",
+          "label": "Front Left Flat Roof",
+          "category": "roof",
+          "polygon": [[346, 1119], [651, 1119], [651, 1490], [336, 1498], [346, 1119]],
+          "confidence": 0.92,
+          "evidence": "FLAT ROOF, a railing note and a drying rack identify the exterior slab beside Flat B. Reviewed against the retained composite original; door gaps bridged at the visible partition."
+        },
+        {
+          "id": "floor-1-front-right-roof",
+          "label": "Front Right Flat Roof",
+          "category": "roof",
+          "polygon": [
+            [1030, 1119],
+            [1323, 1119],
+            [1320, 1498],
+            [1030, 1490],
+            [1030, 1119]
+          ],
+          "confidence": 0.79,
+          "evidence": "FLAT ROOF labels the hatched portion. Railing and door graphics continue into the adjoining unhatched exterior area. Reviewed against the retained composite original; door gaps bridged at the visible partition."
+        }
+      ],
+      "sourceFloorId": "first-floor",
+      "alignment": {
+        "x": -9,
+        "y": 11.5,
+        "scale": 1,
+        "rotation": 0
+      }
     },
     {
       "id": "floor-2",
       "label": "2/F",
-      "page": 1,
-      "width": 906,
-      "height": 1000,
+      "page": 3,
+      "width": 1715,
+      "height": 2400,
       "boundary": [
-        [259.1132313764066, 970.341442849412],
-        [514.6614790323334, 980],
-        [518.258882372481, 681.0280360526631],
-        [665.6315501132235, 684.5655970686433],
-        [821.8393615898902, 690.7735683265778],
-        [869.4301586172322, 691.9555388087308],
-        [885.1578232828253, 337.4026116262873],
-        [540.4737691041296, 320.9270144727261],
-        [552.5739395729439, 38.989245807243805],
-        [43.35484554950492, 20],
-        [20, 961.3028005206637],
-        [259.1132313764066, 970.341442849412]
+        [348, 609],
+        [732, 609],
+        [732, 706],
+        [960, 706],
+        [960, 609],
+        [1331, 609],
+        [1329, 840],
+        [1327, 1118],
+        [1035, 1118],
+        [1035, 1489],
+        [649, 1489],
+        [649, 1118],
+        [344, 1118],
+        [346, 839],
+        [348, 609]
       ],
-      "holes": [],
-      "warnings": [],
-      "units": [],
-      "sourceFloorId": "line-3",
-      "outlineOnly": true
+      "warnings": [
+        "Minor offsets at columns, thresholds and service fixtures are simplified to the nearest readable wall line.",
+        "Blue demolition boundary and exterior recesses excluded from actual upper floor plate.",
+        "Diagram alignment reviewed using common boundary span and lift/core position; north and geographic placement unresolved for this release."
+      ],
+      "units": [
+        {
+          "id": "floor-2-a-bedroom",
+          "label": "Bedroom",
+          "category": "room",
+          "polygon": [[348, 609], [497, 609], [497, 839], [346, 839], [348, 609]],
+          "confidence": 0.97,
+          "evidence": "BED RM. is bounded by the perimeter and bedroom partitions, with a door in the lower partition. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "A",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-2-a-kitchen",
+          "label": "Kitchen",
+          "category": "kitchen",
+          "polygon": [[497, 609], [593, 609], [593, 781], [497, 781], [497, 609]],
+          "confidence": 0.97,
+          "evidence": "KIT. and counter lines sit inside a separate wall enclosure. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "A",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-2-a-bathroom",
+          "label": "Bathroom",
+          "category": "toilet",
+          "polygon": [[593, 609], [732, 609], [732, 706], [593, 706], [593, 609]],
+          "confidence": 0.95,
+          "evidence": "BATH RM. with a toilet and bathtub occupies the small compartment against the rear wall. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "A",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-2-a-living",
+          "label": "Living and Dining Room",
+          "category": "room",
+          "polygon": [
+            [346, 839],
+            [497, 839],
+            [497, 781],
+            [593, 781],
+            [593, 706],
+            [649, 706],
+            [649, 1118],
+            [344, 1118],
+            [346, 839]
+          ],
+          "confidence": 0.94,
+          "evidence": "FLAT A and LIV. / DIN. label the space extending around the bedroom and service-room walls. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "A",
+          "showUnitReference": true
+        },
+        {
+          "id": "floor-2-b-bedroom",
+          "label": "Bedroom",
+          "category": "room",
+          "polygon": [[649, 1311], [802, 1311], [802, 1489], [649, 1489], [649, 1311]],
+          "confidence": 0.96,
+          "evidence": "BED RM. is below the bathroom, separated from living and dining by a partition with a door. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "B",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-2-b-kitchen",
+          "label": "Kitchen",
+          "category": "kitchen",
+          "polygon": [[649, 1114], [807, 1114], [807, 1217], [649, 1217], [649, 1114]],
+          "confidence": 0.97,
+          "evidence": "KIT. appears inside the enclosure adjacent to the flat entrance. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "B",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-2-b-bathroom",
+          "label": "Bathroom",
+          "category": "toilet",
+          "polygon": [[649, 1217], [802, 1217], [802, 1311], [649, 1311], [649, 1217]],
+          "confidence": 0.97,
+          "evidence": "BATH RM. and a bath, toilet and basin sit inside the separate enclosure. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "B",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-2-b-living",
+          "label": "Living and Dining Room",
+          "category": "room",
+          "polygon": [
+            [807, 1114],
+            [1035, 1114],
+            [1035, 1489],
+            [802, 1489],
+            [802, 1217],
+            [807, 1217],
+            [807, 1114]
+          ],
+          "confidence": 0.95,
+          "evidence": "FLAT B and LIV. / DIN. mark the room between its entry, east perimeter and service and bedroom partitions. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "B",
+          "showUnitReference": true
+        },
+        {
+          "id": "floor-2-c-bedroom",
+          "label": "Bedroom",
+          "category": "room",
+          "polygon": [[1186, 609], [1331, 609], [1329, 840], [1186, 840], [1186, 609]],
+          "confidence": 0.97,
+          "evidence": "BED RM. and the bedroom door sit inside the right-side enclosure. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "C",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-2-c-kitchen",
+          "label": "Kitchen",
+          "category": "kitchen",
+          "polygon": [[1098, 609], [1186, 609], [1186, 782], [1098, 782], [1098, 609]],
+          "confidence": 0.97,
+          "evidence": "KIT. and counter lines sit within the walled compartment beside the bedroom. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "C",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-2-c-bathroom",
+          "label": "Bathroom",
+          "category": "toilet",
+          "polygon": [[960, 609], [1098, 609], [1098, 706], [960, 706], [960, 609]],
+          "confidence": 0.95,
+          "evidence": "BATH RM. and sanitary fixtures are visible within the rear enclosure. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "C",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-2-c-living",
+          "label": "Living and Dining Room",
+          "category": "room",
+          "polygon": [
+            [1035, 706],
+            [1098, 706],
+            [1098, 782],
+            [1186, 782],
+            [1186, 840],
+            [1329, 840],
+            [1327, 1118],
+            [1035, 1118],
+            [1035, 706]
+          ],
+          "confidence": 0.94,
+          "evidence": "FLAT C and LIV. / DIN. identify the room around the bedroom and service partitions. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "C",
+          "showUnitReference": true
+        },
+        {
+          "id": "floor-2-stair",
+          "label": "Staircase",
+          "category": "stairs",
+          "polygon": [[649, 706], [1035, 706], [1035, 884], [649, 884], [649, 706]],
+          "confidence": 0.97,
+          "evidence": "Treads, arrows and UP markings identify the two flights and end landings. Reviewed against the retained composite original; door gaps bridged at the visible partition."
+        },
+        {
+          "id": "floor-2-lift",
+          "label": "Lift",
+          "category": "elevator",
+          "polygon": [[802, 884], [953, 884], [953, 1025], [802, 1025], [802, 884]],
+          "confidence": 0.98,
+          "evidence": "Crossed lift enclosure adjoins the labeled LIFT HALL. Reviewed against the retained composite original; door gaps bridged at the visible partition."
+        },
+        {
+          "id": "floor-2-cable-duct",
+          "label": "Electrical and Telephone Cable Duct",
+          "category": "utility",
+          "polygon": [[729, 884], [802, 884], [802, 992], [729, 992], [729, 884]],
+          "confidence": 0.94,
+          "evidence": "ELE. & TEL. CABLE DUCT identifies the walled shaft beside the lift. The category list has no service shaft class. Reviewed against the retained composite original; door gaps bridged at the visible partition."
+        },
+        {
+          "id": "floor-2-hose-reel",
+          "label": "Hose Reel Recess",
+          "category": "utility",
+          "polygon": [[729, 992], [802, 992], [802, 1025], [729, 1025], [729, 992]],
+          "confidence": 0.86,
+          "evidence": "H.R. marks the narrow, separately boxed recess beneath the cable duct. Reviewed against the retained composite original; door gaps bridged at the visible partition."
+        },
+        {
+          "id": "floor-2-lift-hall",
+          "label": "Lift Hall",
+          "category": "corridor",
+          "polygon": [
+            [649, 884],
+            [729, 884],
+            [729, 1025],
+            [953, 1025],
+            [953, 884],
+            [1035, 884],
+            [1035, 1114],
+            [649, 1114],
+            [649, 884]
+          ],
+          "confidence": 0.95,
+          "evidence": "LIFT HALL, flat entry swings and EXIT markings identify the hall and the parallel approaches beside the lift. Reviewed against the retained composite original; door gaps bridged at the visible partition."
+        }
+      ],
+      "sourceFloorId": "second-floor",
+      "alignment": {
+        "x": -0.5,
+        "y": 361.5,
+        "scale": 1,
+        "rotation": 0
+      }
     },
     {
       "id": "floor-3",
       "label": "3/F",
-      "page": 1,
-      "width": 906,
-      "height": 1000,
+      "page": 3,
+      "width": 1715,
+      "height": 2400,
       "boundary": [
-        [259.1132313764066, 970.341442849412],
-        [514.6614790323334, 980],
-        [518.258882372481, 681.0280360526631],
-        [665.6315501132235, 684.5655970686433],
-        [821.8393615898902, 690.7735683265778],
-        [869.4301586172322, 691.9555388087308],
-        [885.1578232828253, 337.4026116262873],
-        [540.4737691041296, 320.9270144727261],
-        [552.5739395729439, 38.989245807243805],
-        [43.35484554950492, 20],
-        [20, 961.3028005206637],
-        [259.1132313764066, 970.341442849412]
+        [348, 609],
+        [732, 609],
+        [732, 706],
+        [960, 706],
+        [960, 609],
+        [1331, 609],
+        [1329, 840],
+        [1327, 1118],
+        [1035, 1118],
+        [1035, 1489],
+        [649, 1489],
+        [649, 1118],
+        [344, 1118],
+        [346, 839],
+        [348, 609]
       ],
-      "holes": [],
-      "warnings": [],
-      "units": [],
-      "sourceFloorId": "line-4",
-      "outlineOnly": true
+      "warnings": [
+        "Minor offsets at columns, thresholds and service fixtures are simplified to the nearest readable wall line.",
+        "Blue demolition boundary and exterior recesses excluded from actual upper floor plate.",
+        "Diagram alignment reviewed using common boundary span and lift/core position; north and geographic placement unresolved for this release."
+      ],
+      "units": [
+        {
+          "id": "floor-3-a-bedroom",
+          "label": "Bedroom",
+          "category": "room",
+          "polygon": [[348, 609], [497, 609], [497, 839], [346, 839], [348, 609]],
+          "confidence": 0.97,
+          "evidence": "BED RM. is bounded by the perimeter and bedroom partitions, with a door in the lower partition. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "A",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-3-a-kitchen",
+          "label": "Kitchen",
+          "category": "kitchen",
+          "polygon": [[497, 609], [593, 609], [593, 781], [497, 781], [497, 609]],
+          "confidence": 0.97,
+          "evidence": "KIT. and counter lines sit inside a separate wall enclosure. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "A",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-3-a-bathroom",
+          "label": "Bathroom",
+          "category": "toilet",
+          "polygon": [[593, 609], [732, 609], [732, 706], [593, 706], [593, 609]],
+          "confidence": 0.95,
+          "evidence": "BATH RM. with a toilet and bathtub occupies the small compartment against the rear wall. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "A",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-3-a-living",
+          "label": "Living and Dining Room",
+          "category": "room",
+          "polygon": [
+            [346, 839],
+            [497, 839],
+            [497, 781],
+            [593, 781],
+            [593, 706],
+            [649, 706],
+            [649, 1118],
+            [344, 1118],
+            [346, 839]
+          ],
+          "confidence": 0.94,
+          "evidence": "FLAT A and LIV. / DIN. label the space extending around the bedroom and service-room walls. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "A",
+          "showUnitReference": true
+        },
+        {
+          "id": "floor-3-b-bedroom",
+          "label": "Bedroom",
+          "category": "room",
+          "polygon": [[649, 1311], [802, 1311], [802, 1489], [649, 1489], [649, 1311]],
+          "confidence": 0.96,
+          "evidence": "BED RM. is below the bathroom, separated from living and dining by a partition with a door. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "B",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-3-b-kitchen",
+          "label": "Kitchen",
+          "category": "kitchen",
+          "polygon": [[649, 1114], [807, 1114], [807, 1217], [649, 1217], [649, 1114]],
+          "confidence": 0.97,
+          "evidence": "KIT. appears inside the enclosure adjacent to the flat entrance. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "B",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-3-b-bathroom",
+          "label": "Bathroom",
+          "category": "toilet",
+          "polygon": [[649, 1217], [802, 1217], [802, 1311], [649, 1311], [649, 1217]],
+          "confidence": 0.97,
+          "evidence": "BATH RM. and a bath, toilet and basin sit inside the separate enclosure. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "B",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-3-b-living",
+          "label": "Living and Dining Room",
+          "category": "room",
+          "polygon": [
+            [807, 1114],
+            [1035, 1114],
+            [1035, 1489],
+            [802, 1489],
+            [802, 1217],
+            [807, 1217],
+            [807, 1114]
+          ],
+          "confidence": 0.95,
+          "evidence": "FLAT B and LIV. / DIN. mark the room between its entry, east perimeter and service and bedroom partitions. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "B",
+          "showUnitReference": true
+        },
+        {
+          "id": "floor-3-c-bedroom",
+          "label": "Bedroom",
+          "category": "room",
+          "polygon": [[1186, 609], [1331, 609], [1329, 840], [1186, 840], [1186, 609]],
+          "confidence": 0.97,
+          "evidence": "BED RM. and the bedroom door sit inside the right-side enclosure. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "C",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-3-c-kitchen",
+          "label": "Kitchen",
+          "category": "kitchen",
+          "polygon": [[1098, 609], [1186, 609], [1186, 782], [1098, 782], [1098, 609]],
+          "confidence": 0.97,
+          "evidence": "KIT. and counter lines sit within the walled compartment beside the bedroom. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "C",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-3-c-bathroom",
+          "label": "Bathroom",
+          "category": "toilet",
+          "polygon": [[960, 609], [1098, 609], [1098, 706], [960, 706], [960, 609]],
+          "confidence": 0.95,
+          "evidence": "BATH RM. and sanitary fixtures are visible within the rear enclosure. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "C",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-3-c-living",
+          "label": "Living and Dining Room",
+          "category": "room",
+          "polygon": [
+            [1035, 706],
+            [1098, 706],
+            [1098, 782],
+            [1186, 782],
+            [1186, 840],
+            [1329, 840],
+            [1327, 1118],
+            [1035, 1118],
+            [1035, 706]
+          ],
+          "confidence": 0.94,
+          "evidence": "FLAT C and LIV. / DIN. identify the room around the bedroom and service partitions. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "C",
+          "showUnitReference": true
+        },
+        {
+          "id": "floor-3-stair",
+          "label": "Staircase",
+          "category": "stairs",
+          "polygon": [[649, 706], [1035, 706], [1035, 884], [649, 884], [649, 706]],
+          "confidence": 0.97,
+          "evidence": "Treads, arrows and UP markings identify the two flights and end landings. Reviewed against the retained composite original; door gaps bridged at the visible partition."
+        },
+        {
+          "id": "floor-3-lift",
+          "label": "Lift",
+          "category": "elevator",
+          "polygon": [[802, 884], [953, 884], [953, 1025], [802, 1025], [802, 884]],
+          "confidence": 0.98,
+          "evidence": "Crossed lift enclosure adjoins the labeled LIFT HALL. Reviewed against the retained composite original; door gaps bridged at the visible partition."
+        },
+        {
+          "id": "floor-3-cable-duct",
+          "label": "Electrical and Telephone Cable Duct",
+          "category": "utility",
+          "polygon": [[729, 884], [802, 884], [802, 992], [729, 992], [729, 884]],
+          "confidence": 0.94,
+          "evidence": "ELE. & TEL. CABLE DUCT identifies the walled shaft beside the lift. The category list has no service shaft class. Reviewed against the retained composite original; door gaps bridged at the visible partition."
+        },
+        {
+          "id": "floor-3-hose-reel",
+          "label": "Hose Reel Recess",
+          "category": "utility",
+          "polygon": [[729, 992], [802, 992], [802, 1025], [729, 1025], [729, 992]],
+          "confidence": 0.86,
+          "evidence": "H.R. marks the narrow, separately boxed recess beneath the cable duct. Reviewed against the retained composite original; door gaps bridged at the visible partition."
+        },
+        {
+          "id": "floor-3-lift-hall",
+          "label": "Lift Hall",
+          "category": "corridor",
+          "polygon": [
+            [649, 884],
+            [729, 884],
+            [729, 1025],
+            [953, 1025],
+            [953, 884],
+            [1035, 884],
+            [1035, 1114],
+            [649, 1114],
+            [649, 884]
+          ],
+          "confidence": 0.95,
+          "evidence": "LIFT HALL, flat entry swings and EXIT markings identify the hall and the parallel approaches beside the lift. Reviewed against the retained composite original; door gaps bridged at the visible partition."
+        }
+      ],
+      "sourceFloorId": "second-floor",
+      "alignment": {
+        "x": -0.5,
+        "y": 361.5,
+        "scale": 1,
+        "rotation": 0
+      }
     },
     {
       "id": "floor-4",
       "label": "4/F",
-      "page": 1,
-      "width": 906,
-      "height": 1000,
+      "page": 3,
+      "width": 1715,
+      "height": 2400,
       "boundary": [
-        [259.1132313764066, 970.341442849412],
-        [514.6614790323334, 980],
-        [518.258882372481, 681.0280360526631],
-        [665.6315501132235, 684.5655970686433],
-        [821.8393615898902, 690.7735683265778],
-        [869.4301586172322, 691.9555388087308],
-        [885.1578232828253, 337.4026116262873],
-        [540.4737691041296, 320.9270144727261],
-        [552.5739395729439, 38.989245807243805],
-        [43.35484554950492, 20],
-        [20, 961.3028005206637],
-        [259.1132313764066, 970.341442849412]
+        [348, 609],
+        [732, 609],
+        [732, 706],
+        [960, 706],
+        [960, 609],
+        [1331, 609],
+        [1329, 840],
+        [1327, 1118],
+        [1035, 1118],
+        [1035, 1489],
+        [649, 1489],
+        [649, 1118],
+        [344, 1118],
+        [346, 839],
+        [348, 609]
       ],
-      "holes": [],
-      "warnings": [],
-      "units": [],
-      "sourceFloorId": "line-5",
-      "outlineOnly": true
+      "warnings": [
+        "Minor offsets at columns, thresholds and service fixtures are simplified to the nearest readable wall line.",
+        "Blue demolition boundary and exterior recesses excluded from actual upper floor plate.",
+        "Diagram alignment reviewed using common boundary span and lift/core position; north and geographic placement unresolved for this release."
+      ],
+      "units": [
+        {
+          "id": "floor-4-a-bedroom",
+          "label": "Bedroom",
+          "category": "room",
+          "polygon": [[348, 609], [497, 609], [497, 839], [346, 839], [348, 609]],
+          "confidence": 0.97,
+          "evidence": "BED RM. is bounded by the perimeter and bedroom partitions, with a door in the lower partition. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "A",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-4-a-kitchen",
+          "label": "Kitchen",
+          "category": "kitchen",
+          "polygon": [[497, 609], [593, 609], [593, 781], [497, 781], [497, 609]],
+          "confidence": 0.97,
+          "evidence": "KIT. and counter lines sit inside a separate wall enclosure. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "A",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-4-a-bathroom",
+          "label": "Bathroom",
+          "category": "toilet",
+          "polygon": [[593, 609], [732, 609], [732, 706], [593, 706], [593, 609]],
+          "confidence": 0.95,
+          "evidence": "BATH RM. with a toilet and bathtub occupies the small compartment against the rear wall. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "A",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-4-a-living",
+          "label": "Living and Dining Room",
+          "category": "room",
+          "polygon": [
+            [346, 839],
+            [497, 839],
+            [497, 781],
+            [593, 781],
+            [593, 706],
+            [649, 706],
+            [649, 1118],
+            [344, 1118],
+            [346, 839]
+          ],
+          "confidence": 0.94,
+          "evidence": "FLAT A and LIV. / DIN. label the space extending around the bedroom and service-room walls. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "A",
+          "showUnitReference": true
+        },
+        {
+          "id": "floor-4-b-bedroom",
+          "label": "Bedroom",
+          "category": "room",
+          "polygon": [[649, 1311], [802, 1311], [802, 1489], [649, 1489], [649, 1311]],
+          "confidence": 0.96,
+          "evidence": "BED RM. is below the bathroom, separated from living and dining by a partition with a door. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "B",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-4-b-kitchen",
+          "label": "Kitchen",
+          "category": "kitchen",
+          "polygon": [[649, 1114], [807, 1114], [807, 1217], [649, 1217], [649, 1114]],
+          "confidence": 0.97,
+          "evidence": "KIT. appears inside the enclosure adjacent to the flat entrance. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "B",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-4-b-bathroom",
+          "label": "Bathroom",
+          "category": "toilet",
+          "polygon": [[649, 1217], [802, 1217], [802, 1311], [649, 1311], [649, 1217]],
+          "confidence": 0.97,
+          "evidence": "BATH RM. and a bath, toilet and basin sit inside the separate enclosure. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "B",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-4-b-living",
+          "label": "Living and Dining Room",
+          "category": "room",
+          "polygon": [
+            [807, 1114],
+            [1035, 1114],
+            [1035, 1489],
+            [802, 1489],
+            [802, 1217],
+            [807, 1217],
+            [807, 1114]
+          ],
+          "confidence": 0.95,
+          "evidence": "FLAT B and LIV. / DIN. mark the room between its entry, east perimeter and service and bedroom partitions. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "B",
+          "showUnitReference": true
+        },
+        {
+          "id": "floor-4-c-bedroom",
+          "label": "Bedroom",
+          "category": "room",
+          "polygon": [[1186, 609], [1331, 609], [1329, 840], [1186, 840], [1186, 609]],
+          "confidence": 0.97,
+          "evidence": "BED RM. and the bedroom door sit inside the right-side enclosure. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "C",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-4-c-kitchen",
+          "label": "Kitchen",
+          "category": "kitchen",
+          "polygon": [[1098, 609], [1186, 609], [1186, 782], [1098, 782], [1098, 609]],
+          "confidence": 0.97,
+          "evidence": "KIT. and counter lines sit within the walled compartment beside the bedroom. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "C",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-4-c-bathroom",
+          "label": "Bathroom",
+          "category": "toilet",
+          "polygon": [[960, 609], [1098, 609], [1098, 706], [960, 706], [960, 609]],
+          "confidence": 0.95,
+          "evidence": "BATH RM. and sanitary fixtures are visible within the rear enclosure. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "C",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-4-c-living",
+          "label": "Living and Dining Room",
+          "category": "room",
+          "polygon": [
+            [1035, 706],
+            [1098, 706],
+            [1098, 782],
+            [1186, 782],
+            [1186, 840],
+            [1329, 840],
+            [1327, 1118],
+            [1035, 1118],
+            [1035, 706]
+          ],
+          "confidence": 0.94,
+          "evidence": "FLAT C and LIV. / DIN. identify the room around the bedroom and service partitions. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "C",
+          "showUnitReference": true
+        },
+        {
+          "id": "floor-4-stair",
+          "label": "Staircase",
+          "category": "stairs",
+          "polygon": [[649, 706], [1035, 706], [1035, 884], [649, 884], [649, 706]],
+          "confidence": 0.97,
+          "evidence": "Treads, arrows and UP markings identify the two flights and end landings. Reviewed against the retained composite original; door gaps bridged at the visible partition."
+        },
+        {
+          "id": "floor-4-lift",
+          "label": "Lift",
+          "category": "elevator",
+          "polygon": [[802, 884], [953, 884], [953, 1025], [802, 1025], [802, 884]],
+          "confidence": 0.98,
+          "evidence": "Crossed lift enclosure adjoins the labeled LIFT HALL. Reviewed against the retained composite original; door gaps bridged at the visible partition."
+        },
+        {
+          "id": "floor-4-cable-duct",
+          "label": "Electrical and Telephone Cable Duct",
+          "category": "utility",
+          "polygon": [[729, 884], [802, 884], [802, 992], [729, 992], [729, 884]],
+          "confidence": 0.94,
+          "evidence": "ELE. & TEL. CABLE DUCT identifies the walled shaft beside the lift. The category list has no service shaft class. Reviewed against the retained composite original; door gaps bridged at the visible partition."
+        },
+        {
+          "id": "floor-4-hose-reel",
+          "label": "Hose Reel Recess",
+          "category": "utility",
+          "polygon": [[729, 992], [802, 992], [802, 1025], [729, 1025], [729, 992]],
+          "confidence": 0.86,
+          "evidence": "H.R. marks the narrow, separately boxed recess beneath the cable duct. Reviewed against the retained composite original; door gaps bridged at the visible partition."
+        },
+        {
+          "id": "floor-4-lift-hall",
+          "label": "Lift Hall",
+          "category": "corridor",
+          "polygon": [
+            [649, 884],
+            [729, 884],
+            [729, 1025],
+            [953, 1025],
+            [953, 884],
+            [1035, 884],
+            [1035, 1114],
+            [649, 1114],
+            [649, 884]
+          ],
+          "confidence": 0.95,
+          "evidence": "LIFT HALL, flat entry swings and EXIT markings identify the hall and the parallel approaches beside the lift. Reviewed against the retained composite original; door gaps bridged at the visible partition."
+        }
+      ],
+      "sourceFloorId": "second-floor",
+      "alignment": {
+        "x": -0.5,
+        "y": 361.5,
+        "scale": 1,
+        "rotation": 0
+      }
     },
     {
       "id": "floor-5",
       "label": "5/F",
-      "page": 1,
-      "width": 906,
-      "height": 1000,
+      "page": 4,
+      "width": 1782,
+      "height": 2400,
       "boundary": [
-        [259.1132313764066, 970.341442849412],
-        [514.6614790323334, 980],
-        [518.258882372481, 681.0280360526631],
-        [665.6315501132235, 684.5655970686433],
-        [821.8393615898902, 690.7735683265778],
-        [869.4301586172322, 691.9555388087308],
-        [885.1578232828253, 337.4026116262873],
-        [540.4737691041296, 320.9270144727261],
-        [552.5739395729439, 38.989245807243805],
-        [43.35484554950492, 20],
-        [20, 961.3028005206637],
-        [259.1132313764066, 970.341442849412]
+        [392, 598],
+        [778, 598],
+        [778, 694],
+        [1008, 694],
+        [1008, 598],
+        [1385, 598],
+        [1383, 830],
+        [1381, 1111],
+        [1085, 1111],
+        [1085, 1487],
+        [695, 1487],
+        [695, 1111],
+        [388, 1111],
+        [390, 830],
+        [392, 598]
       ],
-      "holes": [],
-      "warnings": [],
-      "units": [],
-      "sourceFloorId": "line-6",
-      "outlineOnly": true
+      "warnings": [
+        "This sheet is titled 5/F. A copied note within Flat A refers to 2nd floor and does not establish an additional floor or a ramp on this level.",
+        "Blue demolition boundary and exterior recesses excluded from actual upper floor plate.",
+        "Diagram alignment reviewed using common boundary span and lift/core position; north and geographic placement unresolved for this release."
+      ],
+      "units": [
+        {
+          "id": "floor-5-a-bedroom",
+          "label": "Bedroom",
+          "category": "room",
+          "polygon": [[392, 598], [542, 598], [542, 830], [390, 830], [392, 598]],
+          "confidence": 0.97,
+          "evidence": "BED RM. is bounded by the left perimeter and bedroom partitions. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "A",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-5-a-kitchen",
+          "label": "Kitchen",
+          "category": "kitchen",
+          "polygon": [[542, 598], [639, 598], [639, 768], [542, 768], [542, 598]],
+          "confidence": 0.97,
+          "evidence": "KIT. and counter lines sit within the separate kitchen walls. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "A",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-5-a-bathroom",
+          "label": "Bathroom",
+          "category": "toilet",
+          "polygon": [[639, 598], [778, 598], [778, 694], [639, 694], [639, 598]],
+          "confidence": 0.95,
+          "evidence": "BATH RM. and the toilet and bathtub symbols are inside the rear enclosure beside KIT. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "A",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-5-a-living",
+          "label": "Living and Dining Room",
+          "category": "room",
+          "polygon": [
+            [390, 830],
+            [542, 830],
+            [542, 768],
+            [639, 768],
+            [639, 694],
+            [695, 694],
+            [695, 1111],
+            [388, 1111],
+            [390, 830]
+          ],
+          "confidence": 0.94,
+          "evidence": "FLAT A and LIV. / DIN. label the open space around bed and service-room partitions. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "A",
+          "showUnitReference": true
+        },
+        {
+          "id": "floor-5-b-bedroom",
+          "label": "Bedroom",
+          "category": "room",
+          "polygon": [[695, 1306], [850, 1306], [850, 1487], [695, 1487], [695, 1306]],
+          "confidence": 0.96,
+          "evidence": "BED RM. lies below the bath enclosure, with an entry from the living space at right. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "B",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-5-b-kitchen",
+          "label": "Kitchen",
+          "category": "kitchen",
+          "polygon": [[695, 1108], [854, 1108], [854, 1209], [695, 1209], [695, 1108]],
+          "confidence": 0.97,
+          "evidence": "KIT. and the counter trace identify the compartment beside the flat entry. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "B",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-5-b-bathroom",
+          "label": "Bathroom",
+          "category": "toilet",
+          "polygon": [[695, 1209], [850, 1209], [850, 1306], [695, 1306], [695, 1209]],
+          "confidence": 0.97,
+          "evidence": "BATH RM. and sanitary fixtures appear within separate walls below KIT. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "B",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-5-b-living",
+          "label": "Living and Dining Room",
+          "category": "room",
+          "polygon": [
+            [854, 1108],
+            [1085, 1108],
+            [1085, 1487],
+            [850, 1487],
+            [850, 1209],
+            [854, 1209],
+            [854, 1108]
+          ],
+          "confidence": 0.94,
+          "evidence": "FLAT B and LIV. / DIN. identify the open room between the right perimeter and the internal partitions. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "B",
+          "showUnitReference": true
+        },
+        {
+          "id": "floor-5-c-bedroom",
+          "label": "Bedroom",
+          "category": "room",
+          "polygon": [[1237, 598], [1385, 598], [1383, 830], [1237, 830], [1237, 598]],
+          "confidence": 0.97,
+          "evidence": "BED RM. is inside the right perimeter, with a partition and door at the living-room edge. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "C",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-5-c-kitchen",
+          "label": "Kitchen",
+          "category": "kitchen",
+          "polygon": [[1146, 598], [1237, 598], [1237, 770], [1146, 770], [1146, 598]],
+          "confidence": 0.97,
+          "evidence": "KIT. and the counters identify the walled room between the bedroom and bathroom. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "C",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-5-c-bathroom",
+          "label": "Bathroom",
+          "category": "toilet",
+          "polygon": [[1008, 598], [1146, 598], [1146, 694], [1008, 694], [1008, 598]],
+          "confidence": 0.95,
+          "evidence": "BATH RM. with bath and toilet fixtures lies within the rear service-room walls. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "C",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-5-c-living",
+          "label": "Living and Dining Room",
+          "category": "room",
+          "polygon": [
+            [1085, 694],
+            [1146, 694],
+            [1146, 770],
+            [1237, 770],
+            [1237, 830],
+            [1383, 830],
+            [1381, 1111],
+            [1085, 1111],
+            [1085, 694]
+          ],
+          "confidence": 0.94,
+          "evidence": "FLAT C and LIV. / DIN. label the room around the bedroom, kitchen and bathroom walls. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "C",
+          "showUnitReference": true
+        },
+        {
+          "id": "floor-5-stair",
+          "label": "Staircase",
+          "category": "stairs",
+          "polygon": [[695, 694], [1085, 694], [1085, 874], [695, 874], [695, 694]],
+          "confidence": 0.97,
+          "evidence": "Tread lines, arrows and UP markings show two stair flights with end landings. Reviewed against the retained composite original; door gaps bridged at the visible partition."
+        },
+        {
+          "id": "floor-5-lift",
+          "label": "Lift",
+          "category": "elevator",
+          "polygon": [[849, 874], [1003, 874], [1003, 1018], [849, 1018], [849, 874]],
+          "confidence": 0.98,
+          "evidence": "Crossed lift rectangle adjoins LIFT HALL. Reviewed against the retained composite original; door gaps bridged at the visible partition."
+        },
+        {
+          "id": "floor-5-cable-duct",
+          "label": "Electrical and Telephone Cable Duct",
+          "category": "utility",
+          "polygon": [[777, 874], [849, 874], [849, 984], [777, 984], [777, 874]],
+          "confidence": 0.94,
+          "evidence": "ELE. & TEL. CABLE DUCT marks the shaft west of the lift. The category list has no service shaft class. Reviewed against the retained composite original; door gaps bridged at the visible partition."
+        },
+        {
+          "id": "floor-5-hose-reel",
+          "label": "Hose Reel Recess",
+          "category": "utility",
+          "polygon": [[777, 984], [849, 984], [849, 1018], [777, 1018], [777, 984]],
+          "confidence": 0.86,
+          "evidence": "H.R. marks a small separately outlined recess below the cable duct. Reviewed against the retained composite original; door gaps bridged at the visible partition."
+        },
+        {
+          "id": "floor-5-lift-hall",
+          "label": "Lift Hall",
+          "category": "corridor",
+          "polygon": [
+            [695, 874],
+            [777, 874],
+            [777, 1018],
+            [1003, 1018],
+            [1003, 874],
+            [1085, 874],
+            [1085, 1108],
+            [695, 1108],
+            [695, 874]
+          ],
+          "confidence": 0.95,
+          "evidence": "LIFT HALL is printed along the shared flat entrances. EXIT labels mark approaches on both sides of the core. Reviewed against the retained composite original; door gaps bridged at the visible partition."
+        }
+      ],
+      "sourceFloorId": "fifth-floor",
+      "alignment": {
+        "x": 0.417925,
+        "y": 362.504532,
+        "scale": 0.989929507,
+        "rotation": 0
+      }
+    },
+    {
+      "id": "floor-6",
+      "label": "6/F",
+      "page": 4,
+      "width": 1782,
+      "height": 2400,
+      "boundary": [
+        [392, 598],
+        [778, 598],
+        [778, 694],
+        [1008, 694],
+        [1008, 598],
+        [1385, 598],
+        [1383, 830],
+        [1381, 1111],
+        [1085, 1111],
+        [1085, 1487],
+        [695, 1487],
+        [695, 1111],
+        [388, 1111],
+        [390, 830],
+        [392, 598]
+      ],
+      "warnings": [
+        "This sheet is titled 5/F. A copied note within Flat A refers to 2nd floor and does not establish an additional floor or a ramp on this level.",
+        "Blue demolition boundary and exterior recesses excluded from actual upper floor plate.",
+        "Diagram alignment reviewed using common boundary span and lift/core position; north and geographic placement unresolved for this release."
+      ],
+      "units": [
+        {
+          "id": "floor-6-a-bedroom",
+          "label": "Bedroom",
+          "category": "room",
+          "polygon": [[392, 598], [542, 598], [542, 830], [390, 830], [392, 598]],
+          "confidence": 0.97,
+          "evidence": "BED RM. is bounded by the left perimeter and bedroom partitions. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "A",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-6-a-kitchen",
+          "label": "Kitchen",
+          "category": "kitchen",
+          "polygon": [[542, 598], [639, 598], [639, 768], [542, 768], [542, 598]],
+          "confidence": 0.97,
+          "evidence": "KIT. and counter lines sit within the separate kitchen walls. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "A",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-6-a-bathroom",
+          "label": "Bathroom",
+          "category": "toilet",
+          "polygon": [[639, 598], [778, 598], [778, 694], [639, 694], [639, 598]],
+          "confidence": 0.95,
+          "evidence": "BATH RM. and the toilet and bathtub symbols are inside the rear enclosure beside KIT. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "A",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-6-a-living",
+          "label": "Living and Dining Room",
+          "category": "room",
+          "polygon": [
+            [390, 830],
+            [542, 830],
+            [542, 768],
+            [639, 768],
+            [639, 694],
+            [695, 694],
+            [695, 1111],
+            [388, 1111],
+            [390, 830]
+          ],
+          "confidence": 0.94,
+          "evidence": "FLAT A and LIV. / DIN. label the open space around bed and service-room partitions. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "A",
+          "showUnitReference": true
+        },
+        {
+          "id": "floor-6-b-bedroom",
+          "label": "Bedroom",
+          "category": "room",
+          "polygon": [[695, 1306], [850, 1306], [850, 1487], [695, 1487], [695, 1306]],
+          "confidence": 0.96,
+          "evidence": "BED RM. lies below the bath enclosure, with an entry from the living space at right. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "B",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-6-b-kitchen",
+          "label": "Kitchen",
+          "category": "kitchen",
+          "polygon": [[695, 1108], [854, 1108], [854, 1209], [695, 1209], [695, 1108]],
+          "confidence": 0.97,
+          "evidence": "KIT. and the counter trace identify the compartment beside the flat entry. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "B",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-6-b-bathroom",
+          "label": "Bathroom",
+          "category": "toilet",
+          "polygon": [[695, 1209], [850, 1209], [850, 1306], [695, 1306], [695, 1209]],
+          "confidence": 0.97,
+          "evidence": "BATH RM. and sanitary fixtures appear within separate walls below KIT. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "B",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-6-b-living",
+          "label": "Living and Dining Room",
+          "category": "room",
+          "polygon": [
+            [854, 1108],
+            [1085, 1108],
+            [1085, 1487],
+            [850, 1487],
+            [850, 1209],
+            [854, 1209],
+            [854, 1108]
+          ],
+          "confidence": 0.94,
+          "evidence": "FLAT B and LIV. / DIN. identify the open room between the right perimeter and the internal partitions. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "B",
+          "showUnitReference": true
+        },
+        {
+          "id": "floor-6-c-bedroom",
+          "label": "Bedroom",
+          "category": "room",
+          "polygon": [[1237, 598], [1385, 598], [1383, 830], [1237, 830], [1237, 598]],
+          "confidence": 0.97,
+          "evidence": "BED RM. is inside the right perimeter, with a partition and door at the living-room edge. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "C",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-6-c-kitchen",
+          "label": "Kitchen",
+          "category": "kitchen",
+          "polygon": [[1146, 598], [1237, 598], [1237, 770], [1146, 770], [1146, 598]],
+          "confidence": 0.97,
+          "evidence": "KIT. and the counters identify the walled room between the bedroom and bathroom. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "C",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-6-c-bathroom",
+          "label": "Bathroom",
+          "category": "toilet",
+          "polygon": [[1008, 598], [1146, 598], [1146, 694], [1008, 694], [1008, 598]],
+          "confidence": 0.95,
+          "evidence": "BATH RM. with bath and toilet fixtures lies within the rear service-room walls. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "C",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-6-c-living",
+          "label": "Living and Dining Room",
+          "category": "room",
+          "polygon": [
+            [1085, 694],
+            [1146, 694],
+            [1146, 770],
+            [1237, 770],
+            [1237, 830],
+            [1383, 830],
+            [1381, 1111],
+            [1085, 1111],
+            [1085, 694]
+          ],
+          "confidence": 0.94,
+          "evidence": "FLAT C and LIV. / DIN. label the room around the bedroom, kitchen and bathroom walls. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "C",
+          "showUnitReference": true
+        },
+        {
+          "id": "floor-6-stair",
+          "label": "Staircase",
+          "category": "stairs",
+          "polygon": [[695, 694], [1085, 694], [1085, 874], [695, 874], [695, 694]],
+          "confidence": 0.97,
+          "evidence": "Tread lines, arrows and UP markings show two stair flights with end landings. Reviewed against the retained composite original; door gaps bridged at the visible partition."
+        },
+        {
+          "id": "floor-6-lift",
+          "label": "Lift",
+          "category": "elevator",
+          "polygon": [[849, 874], [1003, 874], [1003, 1018], [849, 1018], [849, 874]],
+          "confidence": 0.98,
+          "evidence": "Crossed lift rectangle adjoins LIFT HALL. Reviewed against the retained composite original; door gaps bridged at the visible partition."
+        },
+        {
+          "id": "floor-6-cable-duct",
+          "label": "Electrical and Telephone Cable Duct",
+          "category": "utility",
+          "polygon": [[777, 874], [849, 874], [849, 984], [777, 984], [777, 874]],
+          "confidence": 0.94,
+          "evidence": "ELE. & TEL. CABLE DUCT marks the shaft west of the lift. The category list has no service shaft class. Reviewed against the retained composite original; door gaps bridged at the visible partition."
+        },
+        {
+          "id": "floor-6-hose-reel",
+          "label": "Hose Reel Recess",
+          "category": "utility",
+          "polygon": [[777, 984], [849, 984], [849, 1018], [777, 1018], [777, 984]],
+          "confidence": 0.86,
+          "evidence": "H.R. marks a small separately outlined recess below the cable duct. Reviewed against the retained composite original; door gaps bridged at the visible partition."
+        },
+        {
+          "id": "floor-6-lift-hall",
+          "label": "Lift Hall",
+          "category": "corridor",
+          "polygon": [
+            [695, 874],
+            [777, 874],
+            [777, 1018],
+            [1003, 1018],
+            [1003, 874],
+            [1085, 874],
+            [1085, 1108],
+            [695, 1108],
+            [695, 874]
+          ],
+          "confidence": 0.95,
+          "evidence": "LIFT HALL is printed along the shared flat entrances. EXIT labels mark approaches on both sides of the core. Reviewed against the retained composite original; door gaps bridged at the visible partition."
+        }
+      ],
+      "sourceFloorId": "fifth-floor",
+      "alignment": {
+        "x": 0.417925,
+        "y": 362.504532,
+        "scale": 0.989929507,
+        "rotation": 0
+      }
+    },
+    {
+      "id": "floor-7",
+      "label": "7/F",
+      "page": 5,
+      "width": 1733,
+      "height": 2400,
+      "boundary": [
+        [358, 600],
+        [744, 600],
+        [744, 696],
+        [969, 696],
+        [969, 600],
+        [1345, 600],
+        [1343, 832],
+        [1340, 1113],
+        [1046, 1113],
+        [1046, 1489],
+        [660, 1489],
+        [660, 1113],
+        [350, 1113],
+        [353, 832],
+        [358, 600]
+      ],
+      "warnings": [
+        "The cat ladder and cover above are annotated within the stair core. The mechanical ventilation duct is also indicated, but its independent compartment perimeter is unresolved.",
+        "Blue demolition boundary and exterior recesses excluded from actual upper floor plate.",
+        "Diagram alignment reviewed using common boundary span and lift/core position; north and geographic placement unresolved for this release."
+      ],
+      "units": [
+        {
+          "id": "floor-7-a-bedroom",
+          "label": "Bedroom",
+          "category": "room",
+          "polygon": [[358, 600], [509, 600], [509, 832], [353, 832], [358, 600]],
+          "confidence": 0.97,
+          "evidence": "BED RM. is inside the exterior and bedroom partition lines with an opening to the living room. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "A",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-7-a-kitchen",
+          "label": "Kitchen",
+          "category": "kitchen",
+          "polygon": [[509, 600], [605, 600], [605, 773], [509, 773], [509, 600]],
+          "confidence": 0.97,
+          "evidence": "KIT. and counters identify the separately walled compartment. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "A",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-7-a-bathroom",
+          "label": "Bathroom",
+          "category": "toilet",
+          "polygon": [[605, 600], [744, 600], [744, 696], [605, 696], [605, 600]],
+          "confidence": 0.95,
+          "evidence": "BATH RM. and sanitary fixtures are enclosed beside the kitchen. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "A",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-7-a-living",
+          "label": "Living and Dining Room",
+          "category": "room",
+          "polygon": [
+            [353, 832],
+            [509, 832],
+            [509, 773],
+            [605, 773],
+            [605, 696],
+            [660, 696],
+            [660, 1113],
+            [350, 1113],
+            [353, 832]
+          ],
+          "confidence": 0.95,
+          "evidence": "FLAT A and LIV. / DIN. identify the open area beside the core and behind the bedroom. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "A",
+          "showUnitReference": true
+        },
+        {
+          "id": "floor-7-b-bedroom",
+          "label": "Bedroom",
+          "category": "room",
+          "polygon": [[660, 1307], [815, 1307], [815, 1489], [660, 1489], [660, 1307]],
+          "confidence": 0.96,
+          "evidence": "BED RM. is enclosed beneath the bathroom, with a door at the right. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "B",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-7-b-kitchen",
+          "label": "Kitchen",
+          "category": "kitchen",
+          "polygon": [[660, 1110], [819, 1110], [819, 1211], [660, 1211], [660, 1110]],
+          "confidence": 0.97,
+          "evidence": "KIT. appears within the walled space beside the entry, with the counter and sink visible. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "B",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-7-b-bathroom",
+          "label": "Bathroom",
+          "category": "toilet",
+          "polygon": [[660, 1211], [815, 1211], [815, 1307], [660, 1307], [660, 1211]],
+          "confidence": 0.97,
+          "evidence": "BATH RM. and bath, toilet and basin fixtures are inside a separate enclosure. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "B",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-7-b-living",
+          "label": "Living and Dining Room",
+          "category": "room",
+          "polygon": [
+            [819, 1110],
+            [1046, 1110],
+            [1046, 1489],
+            [815, 1489],
+            [815, 1211],
+            [819, 1211],
+            [819, 1110]
+          ],
+          "confidence": 0.95,
+          "evidence": "FLAT B and LIV. / DIN. mark the main room around the kitchen, bathroom and bedroom. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "B",
+          "showUnitReference": true
+        },
+        {
+          "id": "floor-7-c-bedroom",
+          "label": "Bedroom",
+          "category": "room",
+          "polygon": [[1201, 600], [1345, 600], [1343, 832], [1201, 832], [1201, 600]],
+          "confidence": 0.97,
+          "evidence": "BED RM. is within the exterior walls and the partitions beside the kitchen and living area. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "C",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-7-c-kitchen",
+          "label": "Kitchen",
+          "category": "kitchen",
+          "polygon": [[1110, 600], [1201, 600], [1201, 774], [1110, 774], [1110, 600]],
+          "confidence": 0.97,
+          "evidence": "KIT. and counter fixtures identify the small enclosure. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "C",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-7-c-bathroom",
+          "label": "Bathroom",
+          "category": "toilet",
+          "polygon": [[969, 600], [1110, 600], [1110, 696], [969, 696], [969, 600]],
+          "confidence": 0.95,
+          "evidence": "BATH RM. and sanitary fixtures define the separate rear compartment. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "C",
+          "showUnitReference": false
+        },
+        {
+          "id": "floor-7-c-living",
+          "label": "Living and Dining Room",
+          "category": "room",
+          "polygon": [
+            [1046, 696],
+            [1110, 696],
+            [1110, 774],
+            [1201, 774],
+            [1201, 832],
+            [1343, 832],
+            [1340, 1113],
+            [1046, 1113],
+            [1046, 696]
+          ],
+          "confidence": 0.94,
+          "evidence": "FLAT C and LIV. / DIN. label the open space outside the bedroom and service-room partitions. Reviewed against the retained composite original; door gaps bridged at the visible partition.",
+          "unitReference": "C",
+          "showUnitReference": true
+        },
+        {
+          "id": "floor-7-stair",
+          "label": "Staircase",
+          "category": "stairs",
+          "polygon": [[660, 696], [1046, 696], [1046, 874], [660, 874], [660, 696]],
+          "confidence": 0.97,
+          "evidence": "Parallel treads, arrows and DN markings identify the stair and end landings. Reviewed against the retained composite original; door gaps bridged at the visible partition."
+        },
+        {
+          "id": "floor-7-lift",
+          "label": "Lift",
+          "category": "elevator",
+          "polygon": [[814, 874], [969, 874], [969, 1020], [814, 1020], [814, 874]],
+          "confidence": 0.95,
+          "evidence": "Crossed enclosure beside LIFT HALL aligns with the lift enclosure drawn on the other floor plans. Reviewed against the retained composite original; door gaps bridged at the visible partition."
+        },
+        {
+          "id": "floor-7-cable-duct",
+          "label": "Electrical and Telephone Cable Duct",
+          "category": "utility",
+          "polygon": [[744, 874], [814, 874], [814, 984], [744, 984], [744, 874]],
+          "confidence": 0.94,
+          "evidence": "ELE. & TEL. CABLE DUCT marks the separately enclosed shaft. The category list has no service shaft class. Reviewed against the retained composite original; door gaps bridged at the visible partition."
+        },
+        {
+          "id": "floor-7-hose-reel",
+          "label": "Hose Reel Recess",
+          "category": "utility",
+          "polygon": [[744, 984], [814, 984], [814, 1020], [744, 1020], [744, 984]],
+          "confidence": 0.86,
+          "evidence": "H.R. appears within the narrow boxed recess beneath the cable duct. Reviewed against the retained composite original; door gaps bridged at the visible partition."
+        },
+        {
+          "id": "floor-7-lift-hall",
+          "label": "Lift Hall",
+          "category": "corridor",
+          "polygon": [
+            [660, 874],
+            [744, 874],
+            [744, 1020],
+            [969, 1020],
+            [969, 874],
+            [1046, 874],
+            [1046, 1110],
+            [660, 1110],
+            [660, 874]
+          ],
+          "confidence": 0.95,
+          "evidence": "LIFT HALL and the visible flat entry swings establish circulation, with EXIT markings beside the lift. Reviewed against the retained composite original; door gaps bridged at the visible partition."
+        }
+      ],
+      "sourceFloorId": "seventh-floor",
+      "alignment": {
+        "x": -3.046828,
+        "y": 363.494461,
+        "scale": 0.989929507,
+        "rotation": 0
+      }
+    },
+    {
+      "id": "roof",
+      "label": "Roof",
+      "page": 6,
+      "width": 1733,
+      "height": 2400,
+      "boundary": [
+        [357, 600],
+        [746, 600],
+        [746, 690],
+        [974, 690],
+        [974, 600],
+        [1350, 600],
+        [1345, 1115],
+        [1050, 1115],
+        [1050, 1487],
+        [661, 1487],
+        [661, 1115],
+        [353, 1115],
+        [357, 600]
+      ],
+      "warnings": [
+        "M.H. COVER is shown as a surface feature. The independent outline and function of the central rectangular feature are visible and unresolved, respectively. Neither feature establishes a walkable connection or an open void.",
+        "M.H. cover and raised central square remain surface annotations, not rooms or inferred access links.",
+        "Diagram alignment reviewed using common boundary span and lift/core position; north and geographic placement unresolved for this release."
+      ],
+      "units": [
+        {
+          "id": "roof-surface",
+          "label": "Roof Surface",
+          "category": "roof",
+          "polygon": [
+            [357, 600],
+            [746, 600],
+            [746, 690],
+            [974, 690],
+            [974, 600],
+            [1350, 600],
+            [1345, 1115],
+            [1050, 1115],
+            [1050, 1487],
+            [661, 1487],
+            [661, 1115],
+            [353, 1115],
+            [357, 600]
+          ],
+          "confidence": 0.95,
+          "evidence": "The continuous double-line perimeter, roof-finish note and curb callout define the irregular roof surface. The two drawn surface features lie within it. Reviewed against the retained composite original; door gaps bridged at the visible partition."
+        }
+      ],
+      "sourceFloorId": "roof",
+      "alignment": {
+        "x": -5.026687,
+        "y": 363.494461,
+        "scale": 0.989929507,
+        "rotation": 0
+      }
     }
-  ]
+  ],
+  "venue": {
+    "name": "Kai King Mansion",
+    "nameZh": "佳景樓",
+    "address": "57–59 Lung Kong Road, Kowloon City"
+  }
 }

@@ -47,12 +47,29 @@ and floor/area Location associations.
 
 ## Source qualifications
 
-- The local URA/KC-017 session also has a provisional outline for Kai King Mansion,
-  57–59 Lung Kong Road. Each of its seven levels uses the Lands Department tower
-  footprint, BuildingCSUID `3764621208T20050430`. The saved façade alignment places the
-  mezzanine between G/F and 1/F and ends at 5/F. Each level accepts an XY pin within the
-  same boundary and has zero mapped units.
-  [Kai King Mansion extraction](extractions/kai-king-mansion.json)
+- Kai King Mansion, 57–59 Lung Kong Road, now has a **local** reviewed record-plan
+  release with G/F, 1/F–7/F and Roof: 138 mapped spaces and two unclassified residuals.
+  It replaces the seven-level footprint-only release in the local catalogue. The old
+  immutable release remains available for existing recordings; its mezzanine and XY
+  coordinates are not remapped onto the new drawing.
+  [Kai King Mansion extraction](extractions/kai-king-mansion.json) ·
+  [Source and local release record](kai-king-record-plan.json) The source is
+  `URA261115914 Kai King Mansion Record Plan_9318.pdf`, drawing DM/020, dated 31 July
+  2026, explicitly marked **FOR REFERENCE ONLY / N.T.S.** Six composite crops preserve
+  the original raster plans, vector demolition markings and captions. The original sheet
+  explicitly captions every assigned floor; repeated image objects support the 2/F–4/F
+  and 5/F–6/F copies. Upper boundaries follow the actual T-shaped floor plates,
+  excluding the blue demolition perimeter and exterior recesses. Kitchens, bathrooms,
+  lift halls, stairs and service compartments remain separate. The first-floor flat
+  roofs retain the source's UBW qualification. No current-condition, legal-status or
+  navigation-connectivity claim is inferred. Relative diagram alignment uses the common
+  boundary span and lift/core position. Geographic registration and measured storey
+  heights are unresolved for this new release; the older footprint registration must not
+  be transferred automatically. Source-overlay review and Python polygon checks passed
+  with no overlaps or outside areas above one square pixel; authenticated save/reopen,
+  exact-hash publication and old/new release retrieval passed. Li was unreachable over
+  SSH, so managed Bun and Chrome checks could not run. This record does not establish
+  production publication or successful device refresh.
 - The plans record historical approved configurations. The combined drawings for 23–29
   Kai Tak Road meet at the party wall between Nos. 25 and 27. Their research-session
   building is labelled 25–31A Kai Tak Road. A 1971 restaurant alteration spans Nos.

@@ -28,7 +28,8 @@ test('selects all seven Kai King floors and records a floor-relative XY pin with
   const pointer = {
     id: matches[0].id,
     name: matches[0].name,
-    hash: matches[0].publishedHash,
+    // Existing recordings retain this immutable footprint release after replacement.
+    hash: '5ae52efc4a6b82fcf74b797120df5e718e77c932d6725b55ccc6c1c097806a85',
     unitId: null,
   }
   // Compile the Recorder component on the test runner, which owns the mobile dependencies.

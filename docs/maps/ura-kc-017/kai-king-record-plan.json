@@ -1,0 +1,79 @@
+{
+  "source": "Documentation/General Building Plan/LKR 57-59/URA261115914 Kai King Mansion Record Plan_9318.pdf",
+  "sha256": "96dbed11b3e2615c90a9945982f50351adb7294a11f9d71cd891c361bc7dc70e",
+  "drawing": "DM/020",
+  "date": "2026-07-31",
+  "note": "Original sheet says FOR REFERENCE ONLY and N.T.S. Reused image objects support copies for the explicitly captioned 2/F–4/F and 5/F–6/F. Crops retain vector annotations.",
+  "crops": [
+    {
+      "page": 1,
+      "file": "crop-1-ground.png",
+      "labels": ["G/F"],
+      "sourcePage": 1,
+      "sourceRect": [188.73333333333332, 193.7, 546.3333333333334, 680.4333333333333],
+      "width": 1764,
+      "height": 2401,
+      "sha256": "4470becf336d2b85033d4c93dc648bbc6932907ad3959ef85147f02e7e79bee7"
+    },
+    {
+      "page": 2,
+      "file": "crop-2-first.png",
+      "labels": ["1/F"],
+      "sourcePage": 1,
+      "sourceRect": [546.3333333333334, 193.7, 894.0, 680.4333333333333],
+      "width": 1716,
+      "height": 2401,
+      "sha256": "3c0d05f66bc6e53349129d85b0ddcbfa1c12356f4d5e861b6e130b2864aa177c"
+    },
+    {
+      "page": 3,
+      "file": "crop-3-second-to-fourth.png",
+      "labels": ["2/F", "3/F", "4/F"],
+      "sourcePage": 1,
+      "sourceRect": [894.0, 193.7, 1241.6666666666667, 680.4333333333333],
+      "width": 1715,
+      "height": 2401,
+      "sha256": "f4104a171ca00c488ed8861ea0cf5bef3851f99c3c8de32ffa90a3d1d700d677"
+    },
+    {
+      "page": 4,
+      "file": "crop-4-fifth-sixth.png",
+      "labels": ["5/F", "6/F"],
+      "sourcePage": 1,
+      "sourceRect": [188.73333333333332, 834.4, 546.3333333333334, 1316.1666666666667],
+      "width": 1782,
+      "height": 2401,
+      "sha256": "f884e9e747b956cf5ad7b15724d0369a82c15c1e42c6121b8e2219c2ca1a92af"
+    },
+    {
+      "page": 5,
+      "file": "crop-5-seventh.png",
+      "labels": ["7/F"],
+      "sourcePage": 1,
+      "sourceRect": [894.0, 834.4, 1241.6666666666667, 1316.1666666666667],
+      "width": 1733,
+      "height": 2401,
+      "sha256": "9c861476f24b6a505800608796c9cefdd96c0b7a2bbab3feda19c36bd756c5e2"
+    },
+    {
+      "page": 6,
+      "file": "crop-6-roof.png",
+      "labels": ["Roof"],
+      "sourcePage": 1,
+      "sourceRect": [1241.6666666666667, 834.4, 1589.3333333333333, 1316.1666666666667],
+      "width": 1733,
+      "height": 2401,
+      "sha256": "03a4da470242637eb5ced5bacc60f8d7bce69198152016e0e59787507c56ab8a"
+    }
+  ],
+  "extractionJobId": "e72708eb-e5cd-4995-a665-dfe6c493f73b",
+  "publicationScope": "local",
+  "mapId": "building-building-cbab3d4d32f73b706b05fb7836f120f3d695277bdd5ecba28894dc7c0aedc-4d5fcbef",
+  "publishedHash": "9d5ea3c87130134b4e267b3edaef504fb717fa14885e1a24b9294cb5ed766207",
+  "previousPublishedHash": "5ae52efc4a6b82fcf74b797120df5e718e77c932d6725b55ccc6c1c097806a85",
+  "levels": 9,
+  "mappedSpaces": 138,
+  "unclassifiedResiduals": 2,
+  "geographicRegistration": "unresolved for replacement release",
+  "managedChecks": "Blocked before execution: Li has no reachable SSH address via LAN."
+}
