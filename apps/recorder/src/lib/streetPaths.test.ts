@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test'
+import { expect, test } from 'vitest'
 import { streetPaths, type StreetSegment } from './streetPaths'
 
 const edge = (px: number, py: number, tx: number, ty: number): StreetSegment => ({
