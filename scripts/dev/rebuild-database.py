@@ -116,7 +116,11 @@ def main():
                 done = {row[0] for row in db.execute('SELECT name FROM d1_migrations')}
                 for path in sorted((ROOT / 'migrations').glob('*.sql')):
                     original = path.read_text()
-                    if path.name == '0207_former_bookstore_occupancy.sql' and path.name not in done and not current_lifecycle:
+                    # These repairs append accepted Feature revisions after lifecycle conversion.
+                    if not current_lifecycle and path.name not in done and path.name in {
+                        '0207_former_bookstore_occupancy.sql',
+                        '0281_field_research_location_geometry.sql',
+                    }:
                         deferred.append(path.name)
                         continue
                     source_hashes[path.name] = hashlib.sha256(original.encode()).hexdigest()
