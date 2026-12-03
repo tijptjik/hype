@@ -16,6 +16,7 @@ import IndoorFloorLayer from './IndoorFloorLayer.svelte'
 import { prepareConnectorReliefs } from '#lib/indoor/connectorRelief.js'
 import { shopArtwork } from '#lib/indoor/artwork.js'
 import {
+  buildingOrbitAnchor,
   cameraTravel,
   floorInViewport,
   MAX_PLAN_ZOOM,
@@ -247,7 +248,7 @@ let drag: {
   bearing: number
   tilt: number
   mode: 'pan' | 'spin' | 'orbit' | 'tilt'
-  orbit?: { point: [number, number]; level: string; center: [number, number] }
+  orbit?: { point: [number, number]; level: string; projected: [number, number] }
   moved: boolean
 } | null = null
 let dragged = $state(false)
@@ -610,7 +611,7 @@ function move(event: PointerEvent): void {
     if (drag.mode !== 'tilt')
       station.bearing = drag.bearing + (event.clientX - drag.x) * 0.4
     if (drag.mode !== 'spin') updateTilt(drag.tilt - (event.clientY - drag.y) * 0.3)
-    // Orbit the captured ground point, preserving its screen position and the current zoom.
+    // Orbit the captured floor point, preserving its screen position and the current zoom.
     if (drag.orbit) {
       const camera = stationProjection(data, true, {
         bearing: station.bearing,
@@ -618,8 +619,8 @@ function move(event: PointerEvent): void {
         spacing: station.exploded ? station.spacing : 0,
       })
       const point = camera.project(drag.orbit.point, drag.orbit.level)
-      panX = point[0] - drag.orbit.center[0]
-      panY = point[1] - drag.orbit.center[1]
+      panX = point[0] - drag.orbit.projected[0]
+      panY = point[1] - drag.orbit.projected[1]
     }
   } else {
     panX = drag.px - (event.clientX - drag.x) * scale
@@ -776,7 +777,13 @@ function chooseFloor(id: string): void {
       const level = station.floor || value(levels[0]?.properties ?? {}, 'level_id')
       const orbit =
         mode === 'orbit'
-          ? { point: projection.unproject(center, level), level, center }
+          ? ((station.isBuilding && !galleryCamera
+              ? buildingOrbitAnchor(levels, flatProjection, projection, center)
+              : null) ?? {
+              point: projection.unproject(center, level),
+              level,
+              projected: center,
+            })
           : undefined
       if (orbit) {
         // Freeze the visible frame so rotating bounds cannot recenter or rescale an orbit.

@@ -1,3 +1,5 @@
+// GEOMETRY
+import { polygonLabels } from './labels'
 // TYPES
 import type { IndoorFeature } from './model'
 import type { Point, StationProjection } from './scene'
@@ -13,6 +15,37 @@ export const MAX_PLAN_ZOOM = 12
  */
 export function planWheelZoom(zoom: number, deltaY: number): number {
   return zoom * Math.exp(-deltaY * 0.001)
+}
+
+/**
+ * Find a floor interior point near the visible centre for a building orbit.
+ * @param floors Visible floor features.
+ * @param flat Untilted source projection used to locate stable interior points.
+ * @param camera Current camera projection, including floor spacing.
+ * @param centre Visible frame centre.
+ * @returns Source point, level, and screen position, or null for unusable floor geometry.
+ */
+export function buildingOrbitAnchor(
+  floors: IndoorFeature[],
+  flat: StationProjection,
+  camera: StationProjection,
+  centre: Point,
+): { point: Point; level: string; projected: Point } | null {
+  let nearest = null
+  let distance = Infinity
+  for (const floor of floors) {
+    const level = String(floor.properties.level_id)
+    for (const anchor of polygonLabels(floor, point => flat.project(point, level))) {
+      const point = flat.unproject(anchor.point, level)
+      const projected = camera.project(point, level)
+      const offset = Math.hypot(projected[0] - centre[0], projected[1] - centre[1])
+      if (offset < distance) {
+        distance = offset
+        nearest = { point, level, projected }
+      }
+    }
+  }
+  return nearest
 }
 
 /** Tests actual floor polygons against the aspect-correct visible SVG rectangle.
