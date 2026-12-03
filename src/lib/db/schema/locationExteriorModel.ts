@@ -75,3 +75,29 @@ export const locationPlanCalibration = sqliteTable(
     }),
   ],
 )
+
+/** Floor placements and constituent slice assignments for a reviewed building and scope. */
+export const locationBuildingPlacement = sqliteTable(
+  'locationBuildingPlacement',
+  {
+    locationId: text('locationId')
+      .notNull()
+      .references(() => location.id, { onDelete: 'restrict' }),
+    scope: text('scope').notNull(),
+    sourceKey: text('sourceKey').notNull(),
+    revision: integer('revision').notNull(),
+    placement: text('placement').notNull(),
+    actorId: text('actorId').notNull(),
+    savedAt: text('savedAt').notNull(),
+  },
+  table => [
+    primaryKey({
+      columns: [table.locationId, table.scope, table.sourceKey, table.revision],
+    }),
+    check('placement_revision_positive', sql`${table.revision} > 0`),
+    check(
+      'placement_valid_json',
+      sql`json_valid(${table.placement}) AND json_valid(${table.sourceKey})`,
+    ),
+  ],
+)
