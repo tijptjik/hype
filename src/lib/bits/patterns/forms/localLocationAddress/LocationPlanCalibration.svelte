@@ -358,6 +358,7 @@ function restoreFloor(): void {
     state.inheritedRevision =
       floorRows.find(row => row.placement.levelId === id)?.inheritedRevision ?? 0
     state.rotation = c.rotation
+    state.height = c.heightMetres ?? undefined
     state.coverage = saved.coverage
     state.elevation = saved.elevation ?? undefined
     state.storeyHeight = saved.storeyHeight ?? undefined
