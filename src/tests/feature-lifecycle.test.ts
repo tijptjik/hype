@@ -1509,6 +1509,51 @@ it('pins current galleries and records gallery removal after legacy storage is r
   expect(f.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([])
 })
 
+it.each([true, false])(
+  'restores organisation visibility according to the accepted Feature publication state (%s)',
+  async published => {
+    const f = await fixture(published)
+    const { updateOrganisationPublishedStateById } = await import(
+      '#lib/db/services/organisation.js'
+    )
+    for (const table of ['organisation', 'project', 'layer']) {
+      f.sqlite.exec(`ALTER TABLE ${table} ADD COLUMN publishedAt TEXT;
+        ALTER TABLE ${table} ADD COLUMN publisherId TEXT;
+        ALTER TABLE ${table} ADD COLUMN modifiedAt TEXT;
+        ALTER TABLE ${table} ADD COLUMN localIsPublished INTEGER`)
+    }
+    for (const state of [false, true]) {
+      expect(
+        await updateOrganisationPublishedStateById(f.db, {
+          id: 'org',
+          expectedScope: { hubId: null },
+          state,
+          publisherId: 'editor',
+          publishChildren: true,
+        }),
+      ).toEqual({ id: 'org', isPublished: state })
+      const current = await readCurrentFeatureRevision(f.db, command)
+      expect(current?.state.isPublished).toBe(state && published)
+      expect(current?.content).toEqual(f.initial.content)
+      if (state || published) {
+        expect(current?.revisionId).not.toBe(f.initial.revisionId)
+        expect(
+          f.sqlite
+            .prepare(`SELECT c.actorId FROM revisionChangeSet c
+          JOIN featureRevision r ON r.changeSetId=c.id WHERE r.id=?`)
+            .get(current!.revisionId),
+        ).toEqual({ actorId: 'editor' })
+      }
+      expect(f.sqlite.prepare('SELECT * FROM featureRevisionWriteScope').all()).toEqual(
+        [],
+      )
+    }
+    expect(() =>
+      f.sqlite.exec("UPDATE feature SET isPublished=1-isPublished WHERE id='f'"),
+    ).toThrow('Feature content requires an attributed revision transaction')
+  },
+)
+
 it('keeps unpublished accepted Features out of ancestor publication', async () => {
   const f = await fixture(false)
   const { featurePublicationEligibility } = await import(

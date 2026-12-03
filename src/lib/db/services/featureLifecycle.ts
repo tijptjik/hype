@@ -106,7 +106,7 @@ export type PreparedFeatureEdit = {
 /** Snapshot current record controls inside the same accepted-content transaction.
  * @param featureId Current record. @returns SQL JSON expression evaluated after the projection.
  */
-function recordState(featureId: string): SQL {
+export function featureRevisionRecordState(featureId: string | SQL): SQL {
   return sql`(SELECT json_object('isPublished',json(CASE WHEN isPublished=1 THEN 'true' ELSE 'false' END),
     'isArchived',json(CASE WHEN isArchived=1 THEN 'true' ELSE 'false' END),
     'localIsPublished',json(CASE WHEN localIsPublished IS NULL THEN 'null' WHEN localIsPublished=1 THEN 'true' ELSE 'false' END),
@@ -210,7 +210,7 @@ export async function prepareCurrentFeatureInitialization(
         featureId: input.featureId,
         changeSetId: change.id,
         content: JSON.stringify(content),
-        recordState: recordState(input.featureId),
+        recordState: featureRevisionRecordState(input.featureId),
         sequence: 0,
       }),
       db
@@ -268,7 +268,7 @@ export async function prepareFeatureEdit(
     boundary: input.state !== undefined || Boolean(input.identity),
     lifecycle: {
       sequence: current.version + 1,
-      recordState: recordState(input.featureId),
+      recordState: featureRevisionRecordState(input.featureId),
     },
   })
   const revisionId = idle.revisionId,
@@ -639,7 +639,7 @@ export async function prepareLifecycleCapture(
     boundary: Boolean(input.unpublish) || input.visibility !== undefined,
     lifecycle: {
       sequence: current.version + 1,
-      recordState: recordState(input.featureId),
+      recordState: featureRevisionRecordState(input.featureId),
     },
   })
   const token = crypto.randomUUID(),
