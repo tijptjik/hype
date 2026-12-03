@@ -137,6 +137,9 @@ AUTH_EMAIL_FROM = "accounts@hype.hk"
 [env.production]
 name = "hype-prod"
 
+[env.production.images]
+binding = "REVISION_IMAGES"
+
 [[env.production.services]]
 binding = "ASSET_TRANSFORMER"
 service = "hype-asset-service-prod"

@@ -7,6 +7,7 @@ import type {
   D1Database,
   AnalyticsEngineDataset,
   Fetcher,
+  ImagesBinding,
   RateLimit,
   Queue,
   R2Bucket,
@@ -55,6 +56,7 @@ declare global {
         ASSETS: Fetcher
         /** Private entrypoint on our asset Worker; transformations use its WASM codecs. */
         ASSET_TRANSFORMER: Fetcher
+        REVISION_IMAGES?: ImagesBinding
         ROUTING_SERVICE?: Fetcher
       MESSAGING_NOTIFICATIONS?: {
         publicKey():Promise<string>

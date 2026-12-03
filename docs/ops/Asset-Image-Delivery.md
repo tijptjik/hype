@@ -4,9 +4,9 @@
 
 - [Steady-State Delivery](#steady-state-delivery)
 - [Memory Fallbacks](#memory-fallbacks)
-  - [First: Cloudflare Images Cache-Miss Fallback](#first-cloudflare-images-cache-miss-fallback)
-  - [Second: Tail-Worker OOM Repair](#second-tail-worker-oom-repair)
-  - [Third: Targeted Large-Source Repair](#third-targeted-large-source-repair)
+  - [Revision delivery](#revision-delivery)
+  - [Public asset tail-worker repair](#public-asset-tail-worker-repair)
+  - [Targeted large-source repair](#targeted-large-source-repair)
 - [Backfill And Cutover](#backfill-and-cutover)
 - [Production Configuration](#production-configuration)
 - [Deployment Order](#deployment-order)
@@ -23,34 +23,17 @@ delivery path.
 
 ## Memory Fallbacks
 
-```text
-derived R2 hit
-    ↓ miss
-first fallback: Cloudflare Images on a safe cache miss
-    ↓ unexpected Worker exceededMemory outcome
-second fallback: Tail Worker repairs the derived object; client retries
+### Revision delivery
 
-source above the 20 MB Images input limit
-    ↓
-third fallback: operator normalizes that one source locally, then rewarms it
-```
+On a derivative cache miss, the app verifies the retained source and calls the private
+asset transformer. When that call throws a Worker memory-limit exception, the production
+app uses its `REVISION_IMAGES` binding to rotate, resize and encode the same bytes. The
+request receives the result immediately. Standard Recorder and gallery sizes with
+default modifiers are saved in derived R2 under `image-revisions/<revision-id>/` for
+subsequent requests. Other sizes and explicit encodings are returned directly. Preview
+and local environments use the private transformer alone.
 
-### First: Cloudflare Images Cache-Miss Fallback
-
-The production asset service enables `ENABLE_CLOUDFLARE_IMAGES_FALLBACK`. On a cache
-miss, it delegates the transform to the Cloudflare Images binding only when all of the
-following are true:
-
-- the source is JPEG, PNG, or WebP with readable compressed-header dimensions;
-- it exceeds 2,000,000 pixels;
-- its compressed size is at most 20 MB; and
-- the requested output is JPEG, PNG, WebP, or AVIF.
-
-The resulting object is written to the usual derived R2 bucket. It is therefore billed
-once per derived cache miss and becomes an ordinary immutable R2 hit afterward. Local
-and preview environments keep this fallback disabled.
-
-### Second: Tail-Worker OOM Repair
+### Public asset tail-worker repair
 
 `workers/asset-memory-repair` tails `hype-asset-service-prod`. For a GET or HEAD
 transform that ends with the Worker `exceededMemory` outcome, it recreates the exact
@@ -62,7 +45,7 @@ supported source formats, and inputs at most 20 MB. A Durable Object locks each 
 key, preventing duplicate Images transformations for the same burst of failures. It
 never logs an unredacted request URL.
 
-### Third: Targeted Large-Source Repair
+### Targeted large-source repair
 
 For a source above the 20 MB Images binding limit—including a 100 MB+ image—run the
 targeted local Sharp helper. It is deliberately an operator action: it fetches only the
@@ -114,7 +97,6 @@ investigating missing coverage.
 
 | Setting                                | Value | Effect                                                                 |
 | -------------------------------------- | ----- | ---------------------------------------------------------------------- |
-| `ENABLE_CLOUDFLARE_IMAGES_FALLBACK`    | `"1"` | Enables the first fallback.                                            |
 | `BLOCK_PRODUCTION_AUTO_TRANSFORM_MISS` | `"0"` | Allows on-demand misses while coverage is not being strictly enforced. |
 
 ## Deployment Order

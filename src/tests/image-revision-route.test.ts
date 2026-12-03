@@ -2,15 +2,15 @@
 // TESTS
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { database, readPin, getObject, getDerived, authorizePreview } = vi.hoisted(
-  () => ({
+const { database, readPin, getObject, getDerived, putDerived, authorizePreview } =
+  vi.hoisted(() => ({
     database: { get: vi.fn(async () => ({ n: 0 })) },
     readPin: vi.fn(),
     getObject: vi.fn(),
     getDerived: vi.fn(),
+    putDerived: vi.fn(),
     authorizePreview: vi.fn(),
-  }),
-)
+  }))
 vi.mock('$app/env', async original => ({ ...(await original<object>()), dev: true }))
 vi.mock('#lib/api/index.js', () => ({
   getDatabaseWithoutAuth: vi.fn(async () => ({ db: database })),
@@ -22,7 +22,7 @@ vi.mock('#lib/db/services/imageRevisionDelivery.js', async original => ({
 vi.mock('#lib/images/storage.js', async original => ({
   ...(await original<object>()),
   getOriginalsBucketForStage: () => ({ get: getObject }),
-  getDerivedBucketForStage: () => ({ get: getDerived }),
+  getDerivedBucketForStage: () => ({ get: getDerived, put: putDerived }),
 }))
 vi.mock('#lib/api/services/authz/feature.js', () => ({
   authorizeFeatureAdminReadForProbe: authorizePreview,
@@ -189,6 +189,33 @@ describe('immutable image HTTP delivery', () => {
       await expect(GET(event as never)).rejects.toMatchObject({ status: 503 })
     },
   )
+  it('recovers a production Recorder display request when decoding exhausts Worker memory', async () => {
+    const pin = await readPin()
+    readPin.mockResolvedValue({
+      ...pin,
+      storageNamespace: 'production',
+      storageKey: 'h/features/f/recorder/u/photo',
+      metadata: { version: 1 },
+    })
+    const url = new URL(
+      'https://example.test/api/images/revisions/r1?t=c_fill,h_256,w_256',
+    )
+    const binding = {
+      fetch: vi.fn().mockRejectedValue(new Error('Worker exceeded memory limit.')),
+    }
+    const event = {
+      params: { revision: 'r1' },
+      locals: { platform: { env: { ASSET_TRANSFORMER: binding } } },
+      url,
+      request: new Request(url, { headers: { 'sec-fetch-dest': 'image' } }),
+    }
+    const response = await GET(event as never)
+    expect(response.status).toBe(307)
+    expect(response.headers.get('location')).toBe(url.pathname)
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    binding.fetch.mockRejectedValue(new Error('unrelated failure'))
+    await expect(GET(event as never)).rejects.toThrow('unrelated failure')
+  })
   it('does not read storage when the exact revision does not exist', async () => {
     readPin.mockResolvedValue(null)
     await expect(request()).rejects.toMatchObject({ status: 404 })
@@ -197,6 +224,62 @@ describe('immutable image HTTP delivery', () => {
 })
 
 describe('existing thumbnail cache delivery', () => {
+  it('repairs a rotated gallery revision from verified bytes and serves the next request from R2', async () => {
+    const pin = await readPin()
+    readPin.mockResolvedValue({
+      ...pin,
+      storageNamespace: 'production',
+      metadata: { version: 1, renderRotation: 90 },
+    })
+    const fetch = vi.fn().mockRejectedValue(new Error('Worker exceeded memory limit.'))
+    const output = vi.fn(async (_options: unknown) => ({
+      contentType: () => 'image/webp',
+      image: () => new Response('repaired pixels').body,
+    }))
+    const transform = vi.fn().mockReturnThis()
+    let received: Uint8Array | undefined
+    const input = vi.fn((stream: ReadableStream<Uint8Array>) => ({
+      transform,
+      output: async (options: unknown) => {
+        received = new Uint8Array(await new Response(stream).arrayBuffer())
+        return output(options)
+      },
+    }))
+    const event = {
+      params: { revision: 'r1' },
+      locals: {
+        platform: { env: { ASSET_TRANSFORMER: { fetch }, REVISION_IMAGES: { input } } },
+      },
+      url: new URL(
+        'https://example.test/api/images/revisions/r1?t=c_fill,h_256,w_256&rotation=180',
+      ),
+    }
+    const first = await GET(event as never)
+    expect(await first.text()).toBe('repaired pixels')
+    expect(received).toEqual(bytes)
+    expect(transform.mock.calls).toEqual([
+      [{ rotate: 90 }],
+      [{ width: 256, height: 256, fit: 'cover', gravity: 'auto' }],
+    ])
+    expect(output).toHaveBeenCalledWith({ format: 'image/webp', quality: 75 })
+    const [key, body, options] = putDerived.mock.calls[0]
+    expect(key).toBe('image-revisions/r1/c_fill,h_256,w_256.webp')
+    expect(options).toEqual({
+      onlyIf: { etagDoesNotMatch: '*' },
+      httpMetadata: { contentType: 'image/webp' },
+    })
+    getDerived.mockImplementation(async requested =>
+      requested === key
+        ? { body, size: body.byteLength, httpMetadata: options.httpMetadata }
+        : null,
+    )
+    const second = await GET(event as never)
+    expect(second.headers.get('x-image-cache')).toBe('r2-derived-hit')
+    expect(await second.text()).toBe('repaired pixels')
+    expect(fetch).toHaveBeenCalledOnce()
+    expect(input).toHaveBeenCalledOnce()
+    expect(getObject).toHaveBeenCalledOnce()
+  })
   it('streams the exact prerender without reading originals, transforming or repeating authorization', async () => {
     const pin = await readPin()
     readPin.mockReset().mockResolvedValue({ ...pin, metadata: { version: 7 } })
