@@ -817,7 +817,7 @@ const stack = $derived.by(() => {
       class="rounded border p-2"
       value={floorIndex}
       disabled={saving}
-      onchange={event => switchFloor(Number(event.currentTarget.value))}
+      onchange={event => switchFloor(Number(event.currentTarget.value), scopeMode)}
     >
       {#each Array.from(
         Map.groupBy(
