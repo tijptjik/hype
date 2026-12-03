@@ -1,6 +1,6 @@
 // NODE
 import { resolve } from 'node:path'
-import { readdirSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 // TESTS
 import { describe, expect, it } from 'bun:test'
 import { Database } from 'bun:sqlite'
@@ -21,6 +21,9 @@ describe('clean local source and migration bootstrap', () => {
       )
       expect(receipt.deferred.map(migration => migration.name)).toContain(
         '0270_unison_building_exterior.sql',
+      )
+      expect(receipt.migrations.map(migration => migration.name)).toContain(
+        '0281_field_research_location_geometry.sql',
       )
       const appliedNames = migrationNames.filter(
         name => !receipt.deferred.some(m => m.name === name),
@@ -54,6 +57,92 @@ describe('clean local source and migration bootstrap', () => {
         integrity_check: 'ok',
       })
       expect(() => bootstrapLocalDatabase(db, resolve('.'))).toThrow('empty disposable')
+    } finally {
+      db.close()
+    }
+  }, 30000)
+  it('repairs public and private capture geometry from their accepted revisions', () => {
+    const db = new Database(':memory:')
+    try {
+      bootstrapLocalDatabase(db, resolve('.'))
+      const migration = readFileSync(
+        'migrations/0281_field_research_location_geometry.sql',
+        'utf8',
+      )
+      const empty = { type: 'GeometryCollection', geometries: [] }
+      const point = { type: 'Point', coordinates: [114, 22] }
+      db.exec(`INSERT INTO layer(id,projectId,organisationId,isPublished) VALUES ('layer','breadlinePrj','hkfoodworks1',1);
+        INSERT INTO fieldResearchSession(id,name,organisationId,projectId,createdBy,createdAt,updatedAt)
+          SELECT 'session','Test','hkfoodworks1','breadlinePrj',id,'now','now' FROM user LIMIT 1;
+        INSERT INTO location(id,kind,class,state,ownerOrganisationId) VALUES('building','built','building','manual','hkfoodworks1');
+        INSERT INTO revisionChangeSet(id,actorId,origin,createdAt) VALUES('seed','test','system','now');`)
+      db.query(`INSERT INTO locationRevisionContent(id,locationId,version,origin,contentHash,rawSource,facts)
+        VALUES('lr','building',1,'local','hash','{}',?)`).run(
+        JSON.stringify({
+          schemaVersion: 1,
+          kind: 'building',
+          details: {},
+          i18n: {},
+          common: { location: { geometry: point } },
+        }),
+      )
+      for (const id of ['public', 'private']) {
+        const published = id === 'public'
+        db.query(`INSERT INTO feature(id,organisationId,projectId,layerId,geometry,isPublished)
+          VALUES (?,'hkfoodworks1','breadlinePrj','layer',?,?)`).run(
+          id,
+          JSON.stringify(empty),
+          Number(published),
+        )
+        db.query(
+          `INSERT INTO featureRevision(id,featureId,changeSetId,content) VALUES (?,?,'seed',?)`,
+        ).run(id, id, JSON.stringify({ placement: { geometry: empty } }))
+        db.query(
+          'INSERT INTO featureRevisionHead(featureId,publishedRevisionId) VALUES (?,?)',
+        ).run(id, published ? id : null)
+        if (!published)
+          db.query(
+            'INSERT INTO featurePrivateCapture(featureId,revisionId,generation) VALUES (?,?,0)',
+          ).run(id, id)
+        db.query(
+          "INSERT INTO fieldResearchRecord(id,sessionId,featureId,locationId) VALUES (?,'session',?,'building')",
+        ).run(id, id)
+      }
+      // Replaying the repair must retain both predecessor links and the private publication state.
+      for (let run = 0; run < 2; run++) db.transaction(() => db.exec(migration))()
+      expect(
+        db
+          .query(`SELECT f.id,f.isPublished,h.publishedRevisionId,h.generation,f.geometry
+        FROM feature f JOIN featureRevisionHead h ON h.featureId=f.id WHERE f.id IN ('public','private') ORDER BY f.id`)
+          .values(),
+      ).toEqual([
+        ['private', 0, null, 0, JSON.stringify(point)],
+        ['public', 1, '0281:public', 1, JSON.stringify(point)],
+      ])
+      expect(
+        db
+          .query(`SELECT previousRevisionId,json_extract(content,'$.placement.geometry') FROM featureRevision
+        WHERE changeSetId='0281-field-research-location-geometry' ORDER BY featureId`)
+          .values(),
+      ).toEqual([
+        ['private', JSON.stringify(point)],
+        ['public', JSON.stringify(point)],
+      ])
+      expect(
+        db
+          .query(
+            "SELECT revisionId FROM featurePrivateCapture WHERE featureId='private' ORDER BY sequence DESC LIMIT 1",
+          )
+          .values(),
+      ).toEqual([['0281:private']])
+      expect(
+        db
+          .query(
+            "SELECT revisionId FROM featureRevisionPublication WHERE changeSetId='0281-field-research-location-geometry'",
+          )
+          .values(),
+      ).toEqual([['0281:public']])
+      expect(db.query('PRAGMA foreign_key_check').all()).toEqual([])
     } finally {
       db.close()
     }

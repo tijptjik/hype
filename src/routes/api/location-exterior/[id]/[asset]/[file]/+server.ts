@@ -77,6 +77,26 @@ export const GET: RequestHandler = async event => {
     : premisesMapBucket(locals.platform)
   const object = await bucket.get(`location-exteriors/${params.asset}/${params.file}`)
   if (!object) error(404, 'MODEL_NOT_FOUND')
+  // A constituent view shares the immutable assembly resources and includes only its requested roots.
+  const slices = new Set(event.url.searchParams.getAll('slice'))
+  if (slices.size && params.file === 'assembly.gltf') {
+    const document = await object.json<{
+      scene: number
+      scenes: { nodes: number[] }[]
+      nodes: { extras?: { exteriorSlice?: { modelId: string } } }[]
+    }>()
+    const scene = document.scenes[document.scene ?? 0]
+    scene.nodes = scene.nodes.filter(index =>
+      slices.has(document.nodes[index].extras?.exteriorSlice?.modelId ?? ''),
+    )
+    if (scene.nodes.length !== slices.size) error(404, 'MODEL_SLICE_NOT_FOUND')
+    return Response.json(document, {
+      headers: {
+        'Content-Type': 'model/gltf+json',
+        'Cache-Control': 'private, max-age=3600',
+      },
+    })
+  }
   return new Response(object.body as unknown as ReadableStream<Uint8Array>, {
     headers: {
       'Content-Type': object.httpMetadata?.contentType ?? 'application/octet-stream',

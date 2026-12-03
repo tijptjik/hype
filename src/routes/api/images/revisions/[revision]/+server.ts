@@ -69,11 +69,24 @@ export const GET: RequestHandler = async ({ params, locals, url, request }) => {
       cause instanceof Error ? cause.message : 'Invalid image transformation',
     )
   }
-  if (derivativeKey) {
+  // Only standard display sizes with default modifiers get a paid-result cache entry.
+  const displayTransform = url.searchParams.get('t') ?? ''
+  const standardDisplay =
+    recorderDisplayTransforms.has(displayTransform) &&
+    ['format', 'quality', 'gravity'].every(
+      key => (url.searchParams.get(key) ?? 'auto') === 'auto',
+    )
+  const images = locals.platform?.env?.REVISION_IMAGES
+  const repairKey =
+    images && standardDisplay
+      ? `image-revisions/${pin.revisionId}/${displayTransform}.webp`
+      : null
+  for (const key of [derivativeKey, repairKey]) {
+    if (!key) continue
     const cached = await getDerivedBucketForStage(
       locals.platform,
       pin.storageNamespace,
-    ).get(derivativeKey)
+    ).get(key)
     if (cached)
       return new Response(cached.body as unknown as ReadableStream<Uint8Array>, {
         headers: {
@@ -105,19 +118,20 @@ export const GET: RequestHandler = async ({ params, locals, url, request }) => {
       pin.mediaType,
       pin.metadata,
       url,
+      images,
     )
   } catch (cause) {
-    // Recorder and admin gallery image elements can display the verified original while the local Worker is offline.
+    // Recorder gallery elements can display the verified original if the local Worker
+    // is offline or the transformer's full-resolution decode exhausts Worker memory.
+    const localUnavailable =
+      dev && pin.storageNamespace === 'local' && isHttpError(cause, 503)
+    const exceededMemory =
+      cause instanceof Error && cause.message.includes('Worker exceeded memory limit')
     if (
-      dev &&
-      isHttpError(cause, 503) &&
-      pin.storageNamespace === 'local' &&
+      (localUnavailable || exceededMemory) &&
       pin.storageKey.includes('/recorder/') &&
       request.headers.get('sec-fetch-dest') === 'image' &&
-      recorderDisplayTransforms.has(url.searchParams.get('t') ?? '') &&
-      ['format', 'quality', 'gravity'].every(
-        key => (url.searchParams.get(key) ?? 'auto') === 'auto',
-      ) &&
+      standardDisplay &&
       derivativeKey
     ) {
       return new Response(null, {
@@ -126,6 +140,27 @@ export const GET: RequestHandler = async ({ params, locals, url, request }) => {
       })
     }
     throw cause
+  }
+  // Persist only completed Images repairs. Racing requests can populate the same immutable key.
+  if (
+    repairKey &&
+    transformed?.headers.get('x-image-transform-provider') === 'cloudflare-images'
+  ) {
+    const body = await transformed.arrayBuffer()
+    const contentType = transformed.headers.get('content-type') ?? 'image/webp'
+    try {
+      await getDerivedBucketForStage(locals.platform, pin.storageNamespace).put(
+        repairKey,
+        body,
+        {
+          onlyIf: { etagDoesNotMatch: '*' },
+          httpMetadata: { contentType },
+        },
+      )
+    } catch (cause) {
+      console.error('Failed to cache a repaired image revision', cause)
+    }
+    return new Response(body, { headers: { ...headers, 'content-type': contentType } })
   }
   if (transformed)
     return new Response(transformed.body, {

@@ -324,10 +324,7 @@ export const importLocationExterior = guardedCommand(
           label:
             slice.label || footprint?.properties.name || footprint?.properties.nameZh,
           evidence: slice.evidenceKeys.map(key => evidence[Number(key)]),
-          footprint:
-            footprint ??
-            (previous?.slice as (ExteriorSlice & { footprint?: unknown }) | undefined)
-              ?.footprint,
+          footprint: footprint ?? previous?.slice.footprint,
         },
         document,
       }

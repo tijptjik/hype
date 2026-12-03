@@ -176,11 +176,76 @@ test('service compartments remain distinct and uncovered space is flagged', asyn
   await expect(
     page.getByRole('button', { name: 'Back to review', exact: true }),
   ).toBeVisible()
-  const blend = page.getByRole('slider', { name: 'Floor plan blend' })
+  const controls = page
+    .locator('[data-station-controls]')
+    .filter({ hasText: 'Controls' })
+  const blend = controls.getByRole('slider', { name: 'Floor plan blend' })
   await expect(blend).toHaveValue('2')
-  await page.getByRole('button', { name: 'Original', exact: true }).click()
+  await controls.getByRole('button', { name: 'Original', exact: true }).click()
   await expect(blend).toHaveValue('0')
   const diagram = page.getByRole('img', { name: 'First floor floor plan comparison' })
+  await expect(diagram).toHaveAttribute('viewBox', '0 0 100 100')
+  expect(
+    await diagram.evaluate(svg => {
+      const viewport = svg.getBoundingClientRect()
+      const plan = svg
+        .querySelector('[data-plan-camera] > image')
+        .getBoundingClientRect()
+      return (
+        plan.width > 0 &&
+        plan.height > 0 &&
+        plan.width <= viewport.width + 1 &&
+        plan.height <= viewport.height + 1
+      )
+    }),
+  ).toBe(true)
+  await diagram.hover()
+  const viewWidth = () => diagram.evaluate(svg => svg.viewBox.baseVal.width)
+  await page.mouse.wheel(0, -400)
+  await expect.poll(viewWidth).toBeLessThan(100)
+  await page.mouse.wheel(0, 400)
+  await expect.poll(viewWidth).toBeCloseTo(100)
+  const rotation = controls.getByRole('slider', { name: 'Station rotation' })
+  const tilt = controls.getByRole('slider', { name: 'Station tilt' })
+  const camera = diagram.locator('[data-plan-camera]')
+  const initialTransform = await camera.getAttribute('transform')
+  const centre = () =>
+    camera.evaluate(layer => {
+      const point = new DOMPoint(50, 50).matrixTransform(layer.getScreenCTM())
+      return [point.x, point.y]
+    })
+  const [centreX, centreY] = await centre()
+  // Start with descendant capture, as touch input does, then let the SVG take over.
+  await diagram.evaluate(svg => {
+    svg.addEventListener(
+      'pointerdown',
+      event => event.target.setPointerCapture(event.pointerId),
+      {
+        once: true,
+      },
+    )
+  })
+  await page.mouse.move(centreX, centreY)
+  await page.mouse.down()
+  await page.mouse.move(centreX + 12, centreY)
+  const firstPan = await diagram.getAttribute('viewBox')
+  await page.mouse.move(centreX + 24, centreY)
+  await expect(diagram).not.toHaveAttribute('viewBox', firstPan)
+  await page.mouse.up()
+  await controls.getByRole('button', { name: 'Fit', exact: true }).click()
+  await rotation.press('ArrowRight')
+  await tilt.press('End')
+  await expect(rotation).toHaveValue('1')
+  await expect(tilt).toHaveValue('75')
+  await expect(camera).not.toHaveAttribute('transform', initialTransform)
+  const [rotatedX, rotatedY] = await centre()
+  expect(rotatedX).toBeCloseTo(centreX)
+  expect(rotatedY).toBeCloseTo(centreY)
+  await controls.getByRole('button', { name: 'Fit', exact: true }).click()
+  await expect(tilt).toHaveValue('75')
+  await controls.getByRole('button', { name: 'Reset', exact: true }).click()
+  await expect(camera).toHaveAttribute('transform', initialTransform)
+  await expect(diagram).toHaveAttribute('viewBox', '0 0 100 100')
   await expect(diagram.locator('[data-layer="cleaned"]')).toHaveAttribute(
     'opacity',
     '0',
@@ -218,7 +283,9 @@ test('service compartments remain distinct and uncovered space is flagged', asyn
       'background-color',
       panel,
     )
-    await expect(diagram.locator('..')).toHaveCSS('background-color', canvas)
+    await expect(
+      page.getByRole('application', { name: 'Floor plan comparison viewport' }),
+    ).toHaveCSS('background-color', canvas)
     await expect(diagram.locator('[data-layer="cleaned"] rect').first()).toHaveCSS(
       'fill',
       ink,
@@ -231,7 +298,7 @@ test('service compartments remain distinct and uncovered space is flagged', asyn
       path: join(process.env.DEV_RUNNER_ARTIFACTS, `interior-${theme}.png`),
     })
   }
-  await page.getByRole('button', { name: 'Indoor map', exact: true }).click()
+  await page.getByRole('button', { name: 'Indoor Map', exact: true }).click()
   await expect(blend).toHaveCount(0)
   const levels = page.getByRole('navigation', { name: 'Indoor levels' })
   await levels.getByRole('button', { name: 'All', exact: true }).click()
@@ -239,7 +306,7 @@ test('service compartments remain distinct and uncovered space is flagged', asyn
   await levels.getByRole('button', { name: 'First floor', exact: true }).click()
   await expect(page.locator('[data-station-scene="plan"]')).toBeVisible()
   await expect(parts).toContainText('kitchen')
-  await page.getByRole('button', { name: 'Compare plans', exact: true }).click()
+  await page.getByRole('button', { name: 'Compare Plans', exact: true }).click()
   await expect(blend).toBeVisible()
   await page.getByRole('button', { name: 'Back to review', exact: true }).click()
   await page.screenshot({

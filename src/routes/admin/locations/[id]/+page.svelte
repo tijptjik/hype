@@ -11,6 +11,7 @@ import * as Main from '#lib/bits/custom/main/index.js'
 import FormSurface from '#lib/bits/patterns/forms/formSurface/FormSurface.svelte'
 import LocalLocationAddressEditor from '#lib/bits/patterns/forms/localLocationAddress/LocalLocationAddressEditor.svelte'
 import LocationInteriorEditor from '#lib/bits/patterns/forms/localLocationAddress/LocationInteriorEditor.svelte'
+import LocationRelationships from '#lib/bits/patterns/forms/locationRelationships/LocationRelationships.svelte'
 import LocationExteriorMap from '#lib/bits/patterns/forms/localLocationAddress/LocationExteriorMap.svelte'
 // NAVIGATION
 import { getAdminMapHref } from '#lib/navigation/adminMapLink.js'
@@ -73,6 +74,18 @@ const request = $derived(
 import AddressEditorSkeleton from '#lib/bits/patterns/forms/localLocationAddress/AddressEditorSkeleton.svelte'
 
 let editorContent = $state<Snippet | null>(null)
+const requestedConstituent = $derived(page.url.searchParams.get('constituent') ?? '')
+let selectedConstituent = $state('')
+$effect(() => {
+  void page.params.id
+  void scope
+  const members = request.current?.buildingConstituents
+  selectedConstituent = members?.some(
+    member => member.childLocationId === requestedConstituent,
+  )
+    ? requestedConstituent
+    : ''
+})
 let pendingEdit = $state(false)
 let deleteTarget = $state<{
   id: string
@@ -236,6 +249,21 @@ $effect(() => {
       {:then place}
         {#if place}
           {#key JSON.stringify([place.id, place.editingOrganisationId])}
+            {#snippet membershipEditor()}
+              <LocationRelationships
+                locationId={place.id}
+                kind={place.kind}
+                organisationId={place.editingOrganisationId ?? null}
+                queryScope={scope}
+                canEdit={Boolean(place.canEditAddress)}
+                onCompositionSaved={async () => {
+                  await request.refresh()
+                }}
+                onAddressChanged={async () => {
+                  await request.refresh()
+                }}
+              />
+            {/snippet}
             <Tabs
               value={activeFacet === 'features' ||
               (place.kind === 'building' &&
@@ -268,23 +296,26 @@ $effect(() => {
                   />
                 {:else if view === 'interior'}
                   <LocationInteriorEditor
+                    {membershipEditor}
+                    members={place.buildingConstituents ?? []}
+                    organisationId={place.editingOrganisationId ?? null}
+                    bind:selectedConstituent
                     locationId={place.id}
                     isEditing={header.state.isEditing}
                   />
                 {:else if view === 'exterior'}
-                  {#if place.facts?.location.geometry.coordinates}
-                    <LocationExteriorMap
-                      locationId={place.id}
-                      coordinates={place.facts.location.geometry.coordinates}
-                      facts={place.state === 'manual'
-                        ? place.facts
-                        : (place.sharedFacts ?? place.facts)}
-                    />
-                  {:else}
-                    <p class="text-muted-foreground p-6 text-sm">
-                      No building coordinates are available.
-                    </p>
-                  {/if}
+                  <LocationExteriorMap
+                    {membershipEditor}
+                    members={place.buildingConstituents ?? []}
+                    organisationId={place.editingOrganisationId ?? null}
+                    bind:selectedConstituent
+                    locationId={place.id}
+                    coordinates={place.facts?.location.geometry.coordinates ??
+                      undefined}
+                    facts={place.state === 'manual'
+                      ? place.facts
+                      : (place.sharedFacts ?? place.facts)}
+                  />
                 {:else}
                   <LocalLocationAddressEditor
                     recordView={activeFacet === 'relationships'

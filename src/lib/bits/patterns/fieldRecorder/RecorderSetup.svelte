@@ -40,6 +40,7 @@ import type { ResearchSession } from '#lib/fieldResearch/model.js'
 let projects = $state<Awaited<ReturnType<typeof getResearchProjects>>>([])
 let archived = $state<boolean | null>(false)
 let filtersVisible = $state(false)
+let recordFiltersVisible = $state(true)
 let creatorId = $state('')
 let hasRecords = $state<boolean | null>(null)
 let creators = $state<{ value: string; label: string }[]>([])
@@ -158,6 +159,7 @@ $effect(() => {
   const detail = Boolean(sessionId)
   const isNew = creating
   const active = sessionView?.id ?? facet
+  const filterRecords = detail && active === 'records'
   const title = current?.name
   untrack(() => {
     if (detail || isNew) {
@@ -167,7 +169,7 @@ $effect(() => {
         facets,
         {
           showFacets: detail,
-          showViewActions: false,
+          showViewActions: filterRecords,
           showControlBarToggle: false,
           showLayoutToggle: false,
           showFormActions: detail && (active === 'core' || active === 'fields'),
@@ -188,19 +190,21 @@ $effect(() => {
       header.setCreateAction(startNew)
     }
   })
+  const showFilters = filterRecords ? recordFiltersVisible : filtersVisible
   header.setViewActions(
-    !sessionId && !creating
+    filterRecords || (!sessionId && !creating)
       ? [
           {
-            text: filtersVisible ? 'Hide filters' : 'Show filters',
-            icon: filtersVisible ? FilterOffIcon : FilterIcon,
+            text: showFilters ? 'Hide filters' : 'Show filters',
+            icon: showFilters ? FilterOffIcon : FilterIcon,
             color: 'neutral',
             style: 'ghost',
             class: 'px-4',
             alwaysHideLabel: true,
             hideLabelInstantly: true,
             onClick: () => {
-              filtersVisible = !filtersVisible
+              if (filterRecords) recordFiltersVisible = !recordFiltersVisible
+              else filtersVisible = !filtersVisible
             },
           },
         ]
@@ -280,7 +284,7 @@ $effect(() => {
       },
       { isVisible: filtersVisible },
     )
-  } else header.clearControlBar()
+  } else if (!showRecords) header.clearControlBar()
 })
 // Refresh creator choices within the current authorized prism and record scope.
 $effect(() => {
@@ -441,6 +445,7 @@ async function create(): Promise<void> {
           <ResearchRecordIndex
             sessionId={current.id}
             {isSuperAdmin}
+            filtersVisible={recordFiltersVisible}
             readOnly={Boolean(current.isArchived)}
           />
         {:else if sessionView}

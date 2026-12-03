@@ -69,6 +69,12 @@ test('lists captured records and restores the session tab from browser history',
   await expect(first).toBeVisible({ timeout: 60_000 })
   await expect(first).toHaveAttribute('href', /^\/admin\/features\/[^/]+$/)
   await expect(first.locator('time')).toHaveAttribute('datetime', /T/)
+  const controls = page.getByRole('group', { name: 'Record filters and bulk actions' })
+  await expect(controls).toBeVisible()
+  await expect(controls.getByRole('combobox', { name: 'Setting' })).toBeVisible()
+  await expect(list.getByRole('searchbox')).toHaveCount(0)
+  await expect(list.getByText('Recorded', { exact: true })).toHaveCount(0)
+  expect((await controls.boundingBox()).y).toBeLessThan((await list.boundingBox()).y)
   await expect(header.getByRole('button', { name: 'Edit', exact: true })).toBeHidden()
   await first.click({ trial: true })
   await page.screenshot({
@@ -81,6 +87,7 @@ test('lists captured records and restores the session tab from browser history',
     header.getByRole('button', { name: 'Fields', exact: true }),
   ).toHaveAttribute('aria-current', 'page')
   await expect(list).toHaveCount(0)
+  await expect(controls).toBeHidden()
 })
 
 test('shows record-card addresses, capture tags and gallery thumbnails', async ({
@@ -110,10 +117,12 @@ test('shows record-card addresses, capture tags and gallery thumbnails', async (
   await page.screenshot({
     path: join(process.env.DEV_RUNNER_ARTIFACTS, 'record-card-identities.png'),
   })
-  await list.getByRole('searchbox').fill('35 Kai Tak Road')
+  await page
+    .getByRole('searchbox', { name: 'Search record titles' })
+    .fill('35 Kai Tak Road')
   await expect(photo).toBeVisible()
   await expect(older).toHaveCount(0)
-  await list.getByRole('searchbox').fill('#001')
+  await page.getByRole('searchbox', { name: 'Search record titles' }).fill('#001')
   await expect(older).toBeVisible()
   await expect(photo).toHaveCount(0)
 })
@@ -157,9 +166,9 @@ test('keeps record thumbnails aligned when photos are missing or unavailable', a
   expect(
     await list.getByRole('link', { name: /#006/ }).locator('img').getAttribute('src'),
   ).not.toBe(icon)
-  await list.getByRole('searchbox').fill('#001')
+  await page.getByRole('searchbox', { name: 'Search record titles' }).fill('#001')
   await expect(placeholder).toHaveCount(0)
-  await list.getByRole('searchbox').fill('#005')
+  await page.getByRole('searchbox', { name: 'Search record titles' }).fill('#005')
   await expect(placeholder).toHaveAttribute('src', icon)
 })
 
@@ -169,7 +178,7 @@ test('filters session records, selects matches and cancels a bulk deletion', asy
   await page.setViewportSize({ width: 1566, height: 850 })
   await page.goto(`${session}&view=records#locations`)
   const list = page.getByRole('region', { name: 'Records', exact: true })
-  const filters = list.getByRole('group', { name: 'Record filters and bulk actions' })
+  const filters = page.getByRole('group', { name: 'Record filters and bulk actions' })
   const first = list.getByRole('link').first()
   await expect(first).toBeVisible({ timeout: 60_000 })
   const title = await first.locator('[title]').getAttribute('title')

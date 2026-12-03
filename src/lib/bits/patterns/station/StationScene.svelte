@@ -15,7 +15,14 @@ import {
 import IndoorFloorLayer from './IndoorFloorLayer.svelte'
 import { prepareConnectorReliefs } from '#lib/indoor/connectorRelief.js'
 import { shopArtwork } from '#lib/indoor/artwork.js'
-import { cameraTravel, floorInViewport } from '#lib/indoor/cameraTransition.js'
+import {
+  buildingOrbitAnchor,
+  cameraTravel,
+  floorInViewport,
+  MAX_PLAN_ZOOM,
+  MIN_PLAN_ZOOM,
+  planWheelZoom,
+} from '#lib/indoor/cameraTransition.js'
 import { stationFloorCallout } from '#lib/indoor/levels.js'
 import { stationProjection } from '#lib/indoor/scene.js'
 import { connectionCandidates, stairTreads } from '#lib/indoor/spatial.js'
@@ -219,8 +226,6 @@ $effect(() => {
     station.preserveFloorCamera = null
   }
 })
-// Allow a wider floor overview consistently across wheel, pinch, and keyboard input.
-const MIN_ZOOM = 0.25
 let lastWheelZoom = -Infinity
 let pinchCanExplode = false
 let zoom = $state(1),
@@ -243,7 +248,7 @@ let drag: {
   bearing: number
   tilt: number
   mode: 'pan' | 'spin' | 'orbit' | 'tilt'
-  orbit?: { point: [number, number]; level: string; center: [number, number] }
+  orbit?: { point: [number, number]; level: string; projected: [number, number] }
   moved: boolean
 } | null = null
 let dragged = $state(false)
@@ -545,13 +550,13 @@ function changeZoom(next: number, fresh = false): boolean {
     fresh &&
     station.isBuilding &&
     !station.exploded &&
-    zoom <= MIN_ZOOM &&
+    zoom <= MIN_PLAN_ZOOM &&
     next < zoom
   ) {
     station.selectLevel('all')
     return true
   }
-  zoom = Math.max(MIN_ZOOM, Math.min(12, next))
+  zoom = Math.max(MIN_PLAN_ZOOM, Math.min(MAX_PLAN_ZOOM, next))
   return false
 }
 function wheel(event: WheelEvent): void {
@@ -568,7 +573,7 @@ function wheel(event: WheelEvent): void {
     const now = performance.now()
     const fresh = now - lastWheelZoom > 250
     lastWheelZoom = now
-    changeZoom(zoom * Math.exp(-event.deltaY * 0.001), fresh)
+    changeZoom(planWheelZoom(zoom, event.deltaY), fresh)
   }
   shareGalleryCamera()
 }
@@ -588,7 +593,7 @@ function move(event: PointerEvent): void {
       dragged = true
       return
     }
-    if (zoom > MIN_ZOOM) pinchCanExplode = false
+    if (zoom > MIN_PLAN_ZOOM) pinchCanExplode = false
     // A flat plan has no 3D rotation gesture; reserve two-finger twist for buildings.
     if (station.exploded)
       station.bearing =
@@ -606,7 +611,7 @@ function move(event: PointerEvent): void {
     if (drag.mode !== 'tilt')
       station.bearing = drag.bearing + (event.clientX - drag.x) * 0.4
     if (drag.mode !== 'spin') updateTilt(drag.tilt - (event.clientY - drag.y) * 0.3)
-    // Orbit the captured ground point, preserving its screen position and the current zoom.
+    // Orbit the captured floor point, preserving its screen position and the current zoom.
     if (drag.orbit) {
       const camera = stationProjection(data, true, {
         bearing: station.bearing,
@@ -614,8 +619,8 @@ function move(event: PointerEvent): void {
         spacing: station.exploded ? station.spacing : 0,
       })
       const point = camera.project(drag.orbit.point, drag.orbit.level)
-      panX = point[0] - drag.orbit.center[0]
-      panY = point[1] - drag.orbit.center[1]
+      panX = point[0] - drag.orbit.projected[0]
+      panY = point[1] - drag.orbit.projected[1]
     }
   } else {
     panX = drag.px - (event.clientX - drag.x) * scale
@@ -656,7 +661,7 @@ function chooseFloor(id: string): void {
   tabindex="0"
   onkeydown={e => {
     station.stopFly()
-    if (e.key === '+' || e.key === '=') zoom = Math.min(12, zoom * 1.3)
+    if (e.key === '+' || e.key === '=') zoom = Math.min(MAX_PLAN_ZOOM, zoom * 1.3)
     if (e.key === '-') changeZoom(zoom / 1.3, !e.repeat)
     if (e.key === 'ArrowLeft') {
       e.preventDefault()
@@ -729,7 +734,7 @@ function chooseFloor(id: string): void {
       station.stopFly()
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
       if (pointers.size === 2) {
-        pinchCanExplode = zoom <= MIN_ZOOM
+        pinchCanExplode = zoom <= MIN_PLAN_ZOOM
         const [a, b] = [...pointers.values()]
         pinch = {
           distance: Math.max(1, Math.hypot(b.x - a.x, b.y - a.y)),
@@ -772,7 +777,13 @@ function chooseFloor(id: string): void {
       const level = station.floor || value(levels[0]?.properties ?? {}, 'level_id')
       const orbit =
         mode === 'orbit'
-          ? { point: projection.unproject(center, level), level, center }
+          ? ((station.isBuilding && !galleryCamera
+              ? buildingOrbitAnchor(levels, flatProjection, projection, center)
+              : null) ?? {
+              point: projection.unproject(center, level),
+              level,
+              projected: center,
+            })
           : undefined
       if (orbit) {
         // Freeze the visible frame so rotating bounds cannot recenter or rescale an orbit.

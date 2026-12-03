@@ -3,10 +3,19 @@ import { DEFAULT_IMAGE_INTENTS } from '#lib/images/intents.js'
 // DRIZZLE
 import { eq, sql, type SQL, type SQLWrapper } from 'drizzle-orm'
 // DB
+import { revisionChangeSet } from '#lib/db/schema/featureRevision.js'
+import {
+  acceptedFeatureRevision,
+  lifecycleFeature,
+  lifecycleWriteScope,
+} from '#lib/db/schema/featureLifecycle.target.js'
 import { featureImage } from '#lib/db/schema/image.js'
 import { feature, layer, project } from '#lib/db/schema/index.js'
 // SERVICES
-import { hasFeatureLifecycleStorage } from './featureLifecycle'
+import {
+  featureRevisionRecordState,
+  hasFeatureLifecycleStorage,
+} from './featureLifecycle'
 // TYPES
 import type { BatchItem } from 'drizzle-orm/batch'
 import type { Database, Id } from '#lib/types.js'
@@ -135,7 +144,8 @@ export async function buildDescendantPublication(
       : scope.kind === 'project'
         ? ([layer, feature] as const)
         : ([feature] as const)
-  const statements = tables.map(table => {
+  const lifecycle = await hasFeatureLifecycleStorage(db)
+  const statements = tables.flatMap<BatchItem<'sqlite'>>(table => {
     const scopeColumn =
       scope.kind === 'organisation'
         ? table.organisationId
@@ -143,7 +153,16 @@ export async function buildDescendantPublication(
           ? (table as typeof layer | typeof feature).projectId
           : (table as typeof feature).layerId
     // Explicit bulk publication includes drafts; ordinary restoration keeps local state.
-    return db
+    const saved = params.state
+      ? sql`NULL`
+      : sql`coalesce(${table.localIsPublished}, ${table.isPublished})`
+    const restored = descendantPublicationState(table, params.publishChildren)
+    const effective = !params.state
+      ? sql`0`
+      : table === feature
+        ? sql`(${restored}) AND (${accepted})`
+        : restored
+    const update = db
       .update(table)
       .set({
         ...(params.state && params.publishChildren
@@ -152,16 +171,42 @@ export async function buildDescendantPublication(
               publisherId: params.publisherId,
             }
           : {}),
-        localIsPublished: params.state
-          ? null
-          : sql`coalesce(${table.localIsPublished}, ${table.isPublished})`,
-        isPublished: params.state
-          ? table === feature
-            ? sql`(${descendantPublicationState(table, params.publishChildren)}) AND (${accepted})`
-            : descendantPublicationState(table, params.publishChildren)
-          : sql`0`,
+        localIsPublished: params.state ? null : saved,
+        isPublished: effective,
       })
       .where(eq(scopeColumn, scope.id))
+    if (table !== feature || !lifecycle) return [update]
+
+    // Capture only enrolled descendants whose saved or effective publication state changes.
+    const token = crypto.randomUUID()
+    const changed = sql`SELECT id FROM feature WHERE ${scopeColumn} = ${scope.id} AND currentRevisionId IS NOT NULL
+      AND (isPublished IS NOT (${effective}) OR localIsPublished IS NOT (${saved}))`
+    const scoped = sql`SELECT featureId FROM featureRevisionWriteScope WHERE token=${token}`
+    const nextRevision = sql`${token} || ':' || ${lifecycleFeature.id}`
+    return [
+      db
+        .insert(lifecycleWriteScope)
+        .select(sql`SELECT id, ${token} FROM feature WHERE id IN (${changed})`),
+      update,
+      // Append state-only revisions from the current heads inside the same guarded transaction.
+      db
+        .insert(revisionChangeSet)
+        .select(sql`SELECT ${token}, ${params.publisherId ?? null}, 'user', ${`${scope.kind} publication`}, ${new Date().toISOString()}
+          WHERE EXISTS (${scoped})`),
+      db
+        .insert(acceptedFeatureRevision)
+        .select(sql`SELECT ${nextRevision}, feature.id, r.id, ${token}, r.content,
+          ${featureRevisionRecordState(sql`r.featureId`)}, NULL, NULL, feature.revisionVersion+1
+          FROM feature JOIN featureRevision r ON r.id=feature.currentRevisionId WHERE feature.id IN (${scoped})`),
+      db
+        .update(lifecycleFeature)
+        .set({
+          currentRevisionId: nextRevision,
+          revisionVersion: sql`revisionVersion+1`,
+        })
+        .where(sql`${lifecycleFeature.id} IN (${scoped})`),
+      db.delete(lifecycleWriteScope).where(eq(lifecycleWriteScope.token, token)),
+    ]
   })
   // Image eligibility observes the newly updated descendants within the same transaction.
   return [
@@ -177,7 +222,7 @@ export async function buildDescendantPublication(
  * Constrains hierarchy publication and its previews to an explicitly accepted Feature head.
  * @param db Request database, including pre-migration legacy databases.
  * @returns Predicate for the feature table; never selects or promotes a pending proposal.
- * @remarks Parent visibility may hide or restore accepted content without creating content history.
+ * @remarks Parent visibility changes retain the accepted content in the resulting state revision.
  * Unpublished or retired enrolled identities require their own explicit revision publication.
  */
 export async function featurePublicationEligibility(db: Database): Promise<SQL> {

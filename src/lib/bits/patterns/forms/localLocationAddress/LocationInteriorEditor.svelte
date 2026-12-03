@@ -1,8 +1,14 @@
 <script lang="ts">
+import type { Snippet } from 'svelte'
 import { buildingPartTranslation } from '#lib/indoor/buildingPartVocabulary.js'
 // SVELTE
+import { page } from '$app/state'
 import { onMount, onDestroy } from 'svelte'
 // API
+import {
+  getBuildingPlacements,
+  getConstituentFloors,
+} from '#lib/api/buildingPlacement.remote.js'
 import {
   getLocationInterior,
   createLocationInteriorPart,
@@ -28,14 +34,30 @@ import { StationState } from '#lib/indoor/station.svelte.js'
 // COMPONENTS
 import StationIndexes from '#lib/bits/patterns/station/StationIndexes.svelte'
 import StationScene from '#lib/bits/patterns/station/StationScene.svelte'
+import StationCameraControls from '#lib/bits/patterns/station/StationCameraControls.svelte'
 import InteriorPlanComparison from './InteriorPlanComparison.svelte'
 import LocationPlanCalibration from './LocationPlanCalibration.svelte'
+import BuildingScopeSelector from './BuildingScopeSelector.svelte'
 import InteriorFootprintPicker from './InteriorFootprintPicker.svelte'
 import { Button } from '#lib/bits/core/index.js'
 // ICONS
 import LayersIcon from 'virtual:icons/lucide/layers'
 
-let { locationId, isEditing }: { locationId: string; isEditing: boolean } = $props()
+let {
+  locationId,
+  isEditing,
+  membershipEditor,
+  members = [],
+  organisationId = null,
+  selectedConstituent = $bindable(''),
+}: {
+  locationId: string
+  isEditing: boolean
+  membershipEditor?: import('svelte').Snippet
+  members?: import('#lib/locations/physicalBuilding.js').PhysicalBuildingMember[]
+  organisationId?: string | null
+  selectedConstituent?: string
+} = $props()
 let current = $state<Awaited<ReturnType<typeof getLocationInterior>> | null>(null)
 let extraction = $state<FloorplanExtraction | null>(null)
 let jobId = $state('')
@@ -45,8 +67,15 @@ let partOrganisationId = $state('')
 let creatingPart = $state(false)
 let pages = $state<string[]>([])
 let cleanedPages = $state<string[]>([])
-let showingMap = $state(false)
-let calibrating = $state(false)
+let interiorView = $state<'map' | 'compare' | 'calibration'>('map')
+let blend = $state(2)
+const blendStops = ['Original', 'Cleaned', 'AI polygons']
+const blendStopsId = $props.id()
+const blendLabel = $derived(
+  Number.isInteger(blend)
+    ? blendStops[blend]
+    : blendStops[Math.floor(blend)] + ' to ' + blendStops[Math.ceil(blend)],
+)
 let floorIndex = $state(0)
 let unitIndex = $state(-1)
 let drawing = $state(false)
@@ -91,14 +120,58 @@ const audit = $derived.by(() => {
   }
 })
 const unit = $derived(floor?.units[unitIndex])
-const viewingFloor = $derived(
-  (previewing ? extraction : current?.review?.extraction)?.floors.find(
-    f => f.id === scene?.floor,
-  ),
+const reviewFloors = $derived(
+  (previewing ? extraction : current?.review?.extraction)?.floors ?? [],
 )
+const viewingFloor = $derived(reviewFloors.find(f => f.id === scene?.floor))
 const evidence = $derived(previewing ? { jobId, pages, cleanedPages } : current?.review)
+const comparisonFloorIds = $derived(
+  reviewFloors
+    .filter(floor => evidence?.cleanedPages[floor.page - 1])
+    .map(floor => floor.id),
+)
+const parentFloors = $derived(getConstituentFloors({ locationId, organisationId }))
+const reviewedPlacements = $derived(
+  selectedConstituent ? getBuildingPlacements({ locationId, organisationId }) : null,
+)
+const constituentFloorIds = $derived(
+  selectedConstituent
+    ? (reviewedPlacements?.current ?? []).flatMap(({ placement: p }) =>
+        !previewing &&
+        current &&
+        p.kind === 'floor' &&
+        p.mapId === current?.map?.id &&
+        p.hash ===
+          (current.canEdit
+            ? (current.map?.draftHash ?? current.map?.publishedHash)
+            : current.map?.publishedHash) &&
+        (p.coverage.whole || p.coverage.members.includes(selectedConstituent))
+          ? [p.levelId]
+          : [],
+      )
+    : undefined,
+)
+const selectableFloorIds = $derived(
+  interiorView === 'compare'
+    ? comparisonFloorIds.filter(
+        id => !constituentFloorIds || constituentFloorIds.includes(id),
+      )
+    : constituentFloorIds,
+)
+$effect(() => {
+  const ids = selectableFloorIds
+  if (interiorView === 'calibration' || !scene || !ids?.length) return
+  if (scene.exploded || !ids.includes(scene.floor))
+    scene.selectLevel(ids.includes(scene.floor) ? scene.floor : ids[0])
+})
 const cleanedPage = $derived(
   viewingFloor && evidence?.cleanedPages[viewingFloor.page - 1],
+)
+const calibrationHash = $derived(
+  current?.canEdit ? current.map?.publishedHash : undefined,
+)
+const showingCalibration = $derived(
+  interiorView === 'calibration' && !isEditing && Boolean(calibrationHash),
 )
 const base = $derived(
   '/api/locations/' + encodeURIComponent(locationId) + '/interior/jobs',
@@ -117,9 +190,17 @@ async function refresh(): Promise<void> {
     next.floor = String(
       current.bundle.data.level_polygon.features[0]?.properties.level_id ?? '',
     )
+    const requestedFloor = page.url.searchParams.get('floor')
+    if (
+      requestedFloor &&
+      current.bundle.data.level_polygon.features.some(
+        f => String(f.properties.level_id) === requestedFloor,
+      )
+    )
+      next.floor = requestedFloor
     next.bearing = 0
     next.exploded = false
-    showingMap = Boolean(current.map?.publishedHash)
+    interiorView = current.map?.publishedHash || !current.review ? 'map' : 'compare'
     scene = next
   }
 }
@@ -266,7 +347,8 @@ function preview(): void {
     next.loadDraft(floorplanBundle(reviewedPlan).data)
     next.floor = floor?.id ?? reviewedPlan.floors[0].id
     next.exploded = false
-    showingMap = false
+    blend = 2
+    interiorView = 'compare'
     scene = next
     previewing = true
   })
@@ -349,29 +431,123 @@ async function save(): Promise<void> {
 }
 </script>
 
-<div class="bg-panel text-foreground flex min-h-0 flex-1 flex-col">
-  {#if current?.canEdit && current.map?.publishedHash}
-    <div class="border-b p-4">
+{#snippet comparisonControls(station: StationState)}
+  <fieldset aria-label="Floor plan layers" class="mb-4 w-full max-w-72">
+    <input
+      aria-label="Floor plan blend"
+      aria-valuetext={blendLabel}
+      type="range"
+      min="0"
+      max="2"
+      step="0.01"
+      list={blendStopsId}
+      bind:value={blend}
+      class="accent-primary block w-full cursor-pointer"
+    >
+    <datalist id={blendStopsId}>
+      <option value="0"></option>
+      <option value="1"></option>
+      <option value="2"></option>
+    </datalist>
+    <div class="flex justify-between gap-2">
+      {#each blendStops as label, i (label)}
+        <button
+          type="button"
+          aria-pressed={blend === i}
+          onclick={() => (blend = i)}
+          class="text-muted-foreground aria-pressed:text-foreground py-1 text-xs aria-pressed:font-semibold"
+        >
+          {label}
+        </button>
+      {/each}
+    </div>
+  </fieldset>
+  <StationCameraControls {station} comparison />
+{/snippet}
+
+{#snippet viewerBuildingSelector()}
+  <div class="mb-3 grid gap-1">
+    <BuildingScopeSelector
+      {members}
+      {membershipEditor}
+      bind:value={selectedConstituent}
+    />
+  </div>
+{/snippet}
+
+{#snippet interiorHeader(actions?: Snippet)}
+  {#if scene?.data && (!isEditing || previewing)}
+    <nav
+      aria-label="Interior views"
+      class="border-border flex flex-wrap items-center gap-2 border-b p-3"
+    >
       <button
         type="button"
-        class="rounded border px-3 py-2 text-sm"
-        aria-expanded={calibrating}
-        onclick={() => (calibrating = !calibrating)}
+        class="hover:bg-muted aria-pressed:bg-muted rounded-md px-3 py-2 text-sm"
+        aria-pressed={interiorView === 'map'}
+        onclick={() => (interiorView = 'map')}
       >
-        Calibrate plan and model
+        Indoor Map
       </button>
-    </div>
-    {#if calibrating}
-      {#key current.map.publishedHash}
-        <LocationPlanCalibration
-          {locationId}
-          mapId={current.map.id}
-          hash={current.map.publishedHash}
-        />
-      {/key}
-    {/if}
+      {#if comparisonFloorIds.length}
+        <button
+          type="button"
+          class="hover:bg-muted aria-pressed:bg-muted rounded-md px-3 py-2 text-sm"
+          aria-pressed={interiorView === 'compare'}
+          onclick={() => {
+            if (interiorView !== 'compare') blend = 2
+            interiorView = 'compare'
+          }}
+        >
+          Compare Plans
+        </button>
+      {/if}
+      {#if calibrationHash && !isEditing}
+        <button
+          type="button"
+          class="hover:bg-muted aria-pressed:bg-muted rounded-md px-3 py-2 text-sm"
+          aria-pressed={interiorView === 'calibration'}
+          onclick={() => (interiorView = 'calibration')}
+        >
+          Calibrate Plan and Model
+        </button>
+      {/if}
+      {#if previewing}
+        <Button text="Back to review" onClick={() => (previewing = false)} />
+      {/if}
+      {@render actions?.()}
+    </nav>
   {/if}
-  {#if message}
+{/snippet}
+
+<div class="bg-panel text-foreground flex min-h-0 flex-1 flex-col">
+  {#if !showingCalibration && parentFloors.current?.length}
+    <nav
+      aria-label="Floors in physical buildings"
+      class="flex flex-wrap items-center gap-3 border-b p-3 text-sm"
+    >
+      <strong>Floors in physical buildings</strong>
+      {#each parentFloors.current as floor}
+        <a
+          class="underline"
+          href={'/admin/locations/' +
+            encodeURIComponent(floor.parentId) +
+            '?' +
+            new URLSearchParams({
+              constituent: locationId,
+              floor: floor.levelId,
+              ...(organisationId ? { organisation: organisationId } : {}),
+            }) +
+            '#interior'}
+          >{floor.label}</a
+        >
+      {/each}
+    </nav>
+  {/if}
+  {#if !showingCalibration}
+    {@render interiorHeader()}
+  {/if}
+  {#if message && !showingCalibration}
     <p role="alert" class="text-error px-5 py-3 text-sm">{message}</p>
     {#if failedJob}
       <Button
@@ -395,6 +571,11 @@ async function save(): Promise<void> {
   {/if}
   {#if isEditing && current?.canEdit}
     <div class="border-border flex flex-wrap items-center gap-4 border-b p-4">
+      {#if current.map}
+        <a class="text-sm underline" href={'/admin/premises-maps?map=' + current.map.id}
+          >Map review and publication</a
+        >
+      {/if}
       <label class="text-sm font-medium"
         >Upload floor plans
         <input
@@ -439,7 +620,20 @@ async function save(): Promise<void> {
       >
     </div>
   {/if}
-  {#if busy}
+  {#if showingCalibration && current?.map && calibrationHash}
+    {#key calibrationHash}
+      <LocationPlanCalibration
+        {locationId}
+        mapId={current.map.id}
+        hash={calibrationHash}
+        header={interiorHeader}
+        {membershipEditor}
+        {members}
+        {organisationId}
+        bind:selectedConstituent
+      />
+    {/key}
+  {:else if busy}
     <div
       role="status"
       aria-label="Preparing interior map"
@@ -1014,39 +1208,31 @@ async function save(): Promise<void> {
       </div>
     </div>
   {:else if scene?.data}
-    <div class="border-border flex items-center gap-3 border-b p-3">
-      {#if previewing}
-        <Button text="Back to review" onClick={() => (previewing = false)} />
-      {/if}
-      {#if cleanedPage && !scene.exploded}
-        <Button
-          text={showingMap ? 'Compare plans' : 'Indoor map'}
-          onClick={() => (showingMap = !showingMap)}
-        />
-      {/if}
-      {#if current?.map?.draftHash}
-        <span class="text-muted-foreground text-xs"
-          >{current.map.draftHash === current.map.publishedHash
-            ? 'Published interior'
-            : 'Interior draft'}</span
-        >
-      {/if}
-      {#if current?.canEdit && current.map}
-        <a class="text-sm underline" href={'/admin/premises-maps?map=' + current.map.id}
-          >Map review and publication</a
-        >
-      {/if}
-    </div>
     {@const comparing = Boolean(
-      viewingFloor && evidence && cleanedPage && !showingMap && !scene.exploded,
+      viewingFloor &&
+        evidence &&
+        cleanedPage &&
+        interiorView === 'compare' &&
+        !scene.exploded,
     )}
+    {@const station = scene}
+    {#snippet activeComparisonControls()}
+      {@render comparisonControls(station)}
+    {/snippet}
     <div
-      class="relative grid min-h-96 flex-1 grid-cols-2 grid-rows-[auto_minmax(24rem,1fr)] overflow-auto bg-[var(--station-canvas)] lg:grid-cols-[minmax(7rem,0.6fr)_minmax(0,4fr)_minmax(10rem,1fr)] lg:grid-rows-[minmax(24rem,1fr)]"
+      class={[
+        'relative grid flex-1 grid-cols-2 overflow-auto bg-[var(--station-canvas)]',
+        comparing
+          ? 'min-h-0 grid-rows-[auto_minmax(12rem,1fr)] lg:grid-cols-[minmax(12rem,1fr)_minmax(0,4fr)_minmax(10rem,1fr)] lg:grid-rows-[minmax(0,1fr)]'
+          : 'min-h-96 grid-rows-[auto_minmax(24rem,1fr)] lg:grid-cols-[minmax(7rem,0.6fr)_minmax(0,4fr)_minmax(10rem,1fr)] lg:grid-rows-[minmax(24rem,1fr)]',
+      ]}
     >
       <StationIndexes
         station={scene}
         embedded
-        compare={comparing}
+        compareControls={comparing ? activeComparisonControls : undefined}
+        comparisonFloorIds={selectableFloorIds}
+        buildingSelector={members.length ? viewerBuildingSelector : undefined}
         legend={{
           data: scene.data,
           entries: scene.entries,
@@ -1058,16 +1244,35 @@ async function save(): Promise<void> {
       <div
         class="relative col-span-2 row-start-2 flex min-h-0 min-w-0 flex-col lg:col-span-1 lg:col-start-2 lg:row-start-1"
       >
-        {#if comparing && viewingFloor && evidence && cleanedPage}
-          <InteriorPlanComparison
-            floor={viewingFloor}
-            original={base +
-              '/' +
-              evidence.jobId +
-              '/' +
-              evidence.pages[viewingFloor.page - 1]}
-            cleaned={base + '/' + evidence.jobId + '/' + cleanedPage}
-          />
+        {#if selectedConstituent &&
+          reviewedPlacements &&
+          !reviewedPlacements.current &&
+          !reviewedPlacements.error}
+          <div
+            class="bg-muted min-h-48 flex-1 animate-pulse"
+            role="status"
+            aria-label="Loading floor placements"
+          ></div>
+        {:else if selectedConstituent && !selectableFloorIds?.length}
+          <p class="m-auto p-4 text-sm">
+            {reviewedPlacements?.error
+              ? 'Could not load floor placements.'
+              : 'No published floor placements for this constituent in this view.'}
+          </p>
+        {:else if comparing && viewingFloor && evidence && cleanedPage}
+          {#key viewingFloor.id}
+            <InteriorPlanComparison
+              floor={viewingFloor}
+              {station}
+              {blend}
+              original={base +
+                '/' +
+                evidence.jobId +
+                '/' +
+                evidence.pages[viewingFloor.page - 1]}
+              cleaned={base + '/' + evidence.jobId + '/' + cleanedPage}
+            />
+          {/key}
         {:else}
           <StationScene station={scene} data={scene.data} onSelect={() => {}} />
         {/if}

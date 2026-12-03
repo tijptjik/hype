@@ -2,6 +2,7 @@
 import { openUrl } from '@tauri-apps/plugin-opener'
 // AUTH
 import {
+  recorderDevReturnUrl,
   recorderDigest,
   recorderNonce,
   recorderParameter,
@@ -9,6 +10,7 @@ import {
 } from '../../../../src/lib/auth/recorder-pkce'
 import { recorderOrigin } from './hype'
 
+const useDevCallback = import.meta.env.VITE_RECORDER_DEBUG === 'true'
 const storageKey = 'recorder.sign-in.v1'
 export interface SignInAttempt {
   state: string
@@ -54,6 +56,7 @@ export async function openSignIn(attempt: SignInAttempt): Promise<void> {
   const url = new URL('/recorder/connect/app', recorderOrigin)
   url.searchParams.set('code_challenge', await recorderDigest(attempt.verifier))
   url.searchParams.set('state', attempt.state)
+  if (useDevCallback) url.searchParams.set('callback', 'dev')
   await openUrl(url.href, 'inAppBrowser')
 }
 
@@ -71,7 +74,8 @@ export function signInDecision(
     return null
   }
   if (
-    url.href.split('?')[0] !== recorderReturnUrl ||
+    url.href.split('?')[0] !==
+      (useDevCallback ? recorderDevReturnUrl : recorderReturnUrl) ||
     url.searchParams.get('state') !== attempt.state ||
     Date.now() >= attempt.expires
   )

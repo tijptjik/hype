@@ -1,8 +1,12 @@
+// TYPES
+import type { ExteriorFootprint } from './footprints.server'
+
 // TOC: Source metadata | Static glTF assembly
 export type ExteriorSlice = {
   modelId: string
   sheet: string
   footprintId?: string
+  footprint?: ExteriorFootprint
   label?: string
   sourceVersion?: {
     etag: string

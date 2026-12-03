@@ -249,11 +249,11 @@ projections. Unenrolled Features continue using their existing paths.
   authority. Frozen task evidence exposes no image mutation controls.
 - Revision image transformations use `ASSET_TRANSFORMER`, a private service binding to
   the existing asset Worker's `ImageRevisionTransformer` entrypoint and its jSquash/WASM
-  codecs. The app verifies the retained original's digest and size, sends bytes and
-  pinned rotation, then rechecks visibility before returning the result. This path reads
-  no mutable sidecars and writes no shared derivatives. It uses no Cloudflare Images
-  binding or paid Images fallback. Original-file requests do not require the
-  transformation service.
+  codecs. The app verifies the retained original's digest and size and supplies the
+  pinned rotation. If that Worker exceeds its memory limit, the production app retries
+  through its Cloudflare Images binding with the same bytes and edit. Standard gallery
+  sizes with default modifiers are cached under the immutable revision ID, including
+  rotated edits. Original-file requests bypass both transformers.
 - Merge/split proposals record exact input heads, selected output content and gallery
   order, source ancestry and a relationship snapshot. Acceptance publishes every output
   and retirement in one batch. Retired identities retain history but lose active

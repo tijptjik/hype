@@ -30,10 +30,20 @@ def apply_pending(db, repo, before_migration=None):
         try:
             # The D1 ledger insert is inside the same transaction as the schema/data transformation.
             name=path.name.replace("'","''")
-            db.executescript('BEGIN IMMEDIATE;\n'+path.read_text()+f"\nINSERT INTO d1_migrations(name) VALUES('{name}');\nCOMMIT;")
+            sql = path.read_text()
+            if path.name == '0281_field_research_location_geometry.sql' and db.execute(
+                "SELECT 1 FROM pragma_table_info('feature') WHERE name='currentRevisionId'"
+            ).fetchone():
+                writer = Path(__file__).resolve().parents[2] / 'migrations/pending/feature-lifecycle/0281-accepted-geometry.sql'
+                sql = writer.read_text() + sql
+            db.executescript('BEGIN IMMEDIATE;\n'+sql+f"\nINSERT INTO d1_migrations(name) VALUES('{name}');\nCOMMIT;")
         except Exception:
             db.rollback();raise
-        applied.append({'name':path.name,'sha256':hashlib.sha256(path.read_bytes()).hexdigest()})
+        receipt = {'name': path.name, 'sha256': hashlib.sha256(sql.encode()).hexdigest()}
+        source_hash = hashlib.sha256(path.read_bytes()).hexdigest()
+        if receipt['sha256'] != source_hash:
+            receipt['sourceSha256'] = source_hash
+        applied.append(receipt)
     return applied
 
 

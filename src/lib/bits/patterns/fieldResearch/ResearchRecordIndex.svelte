@@ -1,7 +1,9 @@
 <script lang="ts">
 // SVELTE
-import { untrack } from 'svelte'
+import { onDestroy, untrack } from 'svelte'
 import { toast } from 'svelte-sonner'
+// CONTEXT
+import { getHeaderCtrl } from '#lib/context/header.svelte.js'
 // I18N
 import { getLocale } from '#lib/i18n.js'
 // DOMAIN
@@ -9,17 +11,11 @@ import { getFeatureIdenticonUrl } from '#lib/utils/identicon.js'
 import { recorderPhotoThumbnailTransform } from '#lib/fieldResearch/recorderPhotos.js'
 // BITS COMPONENTS
 import { cx } from '#lib/bits/utils.js'
-import { SectionHeader } from '#lib/bits/custom/form/index.js'
 import { getRowRootClass } from '#lib/bits/custom/rows/row.styles.js'
 import ResourceIndex from '#lib/bits/patterns/resource/resourceIndex/ResourceIndex.svelte'
-import Select from '#lib/bits/core/select/Select.svelte'
-import ResourceBulkEditControl from '#lib/bits/patterns/resource/resourceControlBar/ResourceBulkEditControl.svelte'
-import ResultCount from '#lib/bits/patterns/resource/resourceControlBar/components/ResourceControlBarResultCount.svelte'
-import FilterReset from '#lib/bits/patterns/resource/resourceControlBar/components/ResourceControlBarFilterReset.svelte'
+import ResearchRecordControls from './ResearchRecordControls.svelte'
 // TYPES
 import type { ResourceBulkEditConfig } from '#lib/client/services/bulkEdit.types.js'
-// ICONS
-import RecordsIcon from 'virtual:icons/lucide/list'
 // API
 import {
   getResearchRecords,
@@ -32,14 +28,20 @@ let {
   sessionId,
   isSuperAdmin,
   readOnly,
-}: { sessionId: string; isSuperAdmin: boolean; readOnly: boolean } = $props()
+  filtersVisible,
+}: {
+  sessionId: string
+  isSuperAdmin: boolean
+  readOnly: boolean
+  filtersVisible: boolean
+} = $props()
 type Setting = 'interior' | 'exterior' | 'unspecified'
+const header = getHeaderCtrl()
 type Action = 'archive' | 'restore' | 'delete'
 let setting = $state<Setting | undefined>()
 let search = $state('')
 let archived = $state(false)
 let bulk = $state(false)
-let bulkOpen = $state(false)
 let selecting = $state(false)
 let applying = $state(false)
 let selected = $state(new Set<string>())
@@ -200,66 +202,59 @@ const bulkConfig: ResourceBulkEditConfig = $derived({
   },
   onApply: apply,
 })
+
+/** Search for records by title. @param value Control value. */
+function searchRecords(value: string): void {
+  search = value
+}
+
+/** Filter records by their capture setting. @param value Control value. */
+function filterSetting(value: string): void {
+  setting = value === 'all' ? undefined : (value as Setting)
+}
+
+/** Choose active or archived records. @param value Control value. */
+function filterArchived(value: string): void {
+  archived = value === 'archived'
+}
+
+/** Clear the setting and status filters for this record list. */
+function resetFilters(): void {
+  setting = undefined
+  archived = false
+}
+
+$effect(() => {
+  // Re-register after session metadata refreshes the shared header.
+  header.state.layout.controlBar
+  header.setControlBar(
+    ResearchRecordControls,
+    {
+      filtersVisible,
+      isSuperAdmin,
+      readOnly,
+      search,
+      setting,
+      archived,
+      total,
+      countLoading: !ready && !failure,
+      bulkConfig,
+      onSearch: searchRecords,
+      onSetting: filterSetting,
+      onArchived: filterArchived,
+      onReset: resetFilters,
+    },
+    { height: '8rem' },
+  )
+})
+
+onDestroy(() => {
+  if (header.state.layout.controlBar?.props?.onReset === resetFilters)
+    header.clearControlBar()
+})
 </script>
 
 <section aria-label="Records" class="flex min-h-0 min-w-0 flex-1 flex-col">
-  <SectionHeader title="Records" icon={RecordsIcon} />
-  <fieldset
-    aria-label="Record filters and bulk actions"
-    class="bits-theme bg-base-200 flex flex-wrap items-center gap-3 px-4 py-3"
-  >
-    {#if !bulkOpen}
-      <input
-        type="search"
-        aria-label="Search records"
-        placeholder="Search records"
-        maxlength="200"
-        bind:value={search}
-        class="border-border bg-panel text-foreground h-9 w-48 max-w-full rounded-lg border px-3 text-sm"
-      >
-      <Select
-        placeholder="Setting"
-        value={setting ?? 'all'}
-        items={[
-          { value: 'all', label: 'All settings' },
-          { value: 'interior', label: 'Interior' },
-          { value: 'exterior', label: 'Exterior' },
-          { value: 'unspecified', label: 'Unspecified setting' },
-        ]}
-        triggerClass="h-9 w-max text-sm"
-        onValueChange={value =>
-          (setting = value === 'all' ? undefined : (value as Setting))}
-      />
-      {#if isSuperAdmin}
-        <Select
-          placeholder="Archive status"
-          value={archived ? 'archived' : 'active'}
-          items={[
-            { value: 'active', label: 'Active records' },
-            { value: 'archived', label: 'Archived records' },
-          ]}
-          triggerClass="h-9 w-max text-sm"
-          onValueChange={value => (archived = value === 'archived')}
-        />
-      {/if}
-    {/if}
-    {#if !readOnly}
-      <div class={bulkOpen ? 'min-w-0 flex-1 overflow-x-auto' : 'sm:ml-auto'}>
-        <ResourceBulkEditControl config={bulkConfig} bind:isOpen={bulkOpen} />
-      </div>
-    {/if}
-    {#if !bulkOpen}
-      <ResultCount count={total} countLoading={!ready && !failure} />
-      <FilterReset
-        disabled={!search && !setting && !archived}
-        onClick={() => {
-          search = ''
-          setting = undefined
-          archived = false
-        }}
-      />
-    {/if}
-  </fieldset>
   {#if failure}
     <p role="alert" class="text-error mx-5 my-3">
       {failure}
@@ -273,15 +268,6 @@ const bulkConfig: ResourceBulkEditConfig = $derived({
         : 'No records in this session yet.'}
     </p>
   {:else if !failure || records.length}
-    <div
-      aria-hidden="true"
-      class={cx(
-        columns,
-        'text-muted-foreground mx-5 hidden pt-4 text-xs font-medium sm:grid',
-      )}
-    >
-      <span>Record</span><span>Setting</span><span>Recorded</span>
-    </div>
     <ResourceIndex
       entities={records}
       isInitialised={ready}

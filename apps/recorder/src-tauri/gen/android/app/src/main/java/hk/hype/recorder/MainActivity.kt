@@ -58,7 +58,7 @@ class MainActivity : TauriActivity() {
 
   private fun deliverSignIn() {
     val uri = intent.data ?: return
-    if (intent.action != Intent.ACTION_VIEW || uri.scheme != "hk.hype.recorder" ||
+    if (intent.action != Intent.ACTION_VIEW || uri.scheme != BuildConfig.RECORDER_SIGN_IN_SCHEME ||
       uri.encodedAuthority != "signin" || uri.encodedPath != "/return") return
     val page = signInPage ?: return
     page.postMessage(uri.toString())

@@ -18,6 +18,9 @@ import {
   removeResearchLocation,
 } from '#lib/api/fieldResearchLocations.remote.js'
 import { refreshRemoteQuery } from '#lib/remote/index.js'
+// RECORDER
+import OptionIcon from '../../../../../apps/recorder/src/lib/OptionIcon.svelte'
+import { selectorIcons } from '../../../../../apps/recorder/src/lib/selectorIcons'
 // COMPONENTS
 import BuildingConstituents from '#lib/bits/patterns/forms/locationRelationships/BuildingConstituents.svelte'
 import { SectionHeader } from '#lib/bits/custom/form/index.js'
@@ -27,6 +30,7 @@ import PencilIcon from 'virtual:icons/lucide/pencil'
 import CheckIcon from 'virtual:icons/lucide/check'
 import SearchIcon from 'virtual:icons/lucide/search'
 import MapIcon from 'virtual:icons/lucide/map'
+import ChevronDownIcon from 'virtual:icons/lucide/chevron-down'
 import ChevronRightIcon from 'virtual:icons/lucide/chevron-right'
 import LocationIcon from 'virtual:icons/proicons/location'
 import PremisesIcon from 'virtual:icons/lucide/building'
@@ -100,6 +104,9 @@ let busy = $state(false)
 let loaded = $state(false)
 let failure = $state('')
 const control = 'rounded-lg border border-border/60 bg-transparent px-3 py-2 text-sm'
+const viewControl =
+  'border-border bg-background text-foreground hover:bg-muted focus-visible:ring-primary inline-flex h-10 items-center rounded-lg border text-sm font-medium focus-visible:ring-2 focus-visible:outline-none disabled:opacity-50'
+const viewSelect = `${viewControl} w-full appearance-none py-0 pr-8 pl-9`
 const rowAction =
   'border-border/60 focus-visible:ring-ring inline-flex h-11 items-center justify-center rounded-lg border focus-visible:ring-2 disabled:opacity-50'
 const kinds = [
@@ -206,31 +213,55 @@ onMount(() => void load().catch(error => (failure = String(error))))
         aria-label="Location view controls"
         class="flex w-full min-w-0 flex-wrap items-end gap-2 @min-[44rem]/locations:justify-end"
       >
-        <label class="text-muted-foreground min-w-0 space-y-1 text-xs">
+        <label class="text-muted-foreground grid min-w-0 gap-1 text-xs">
           <span>Group by</span>
-          <select
-            class="border-border bg-background text-foreground block h-9 w-full rounded-md border px-2 text-sm"
-            value={grouping}
-            onchange={event =>
-              void changeGrouping(event.currentTarget.value as LocationGrouping)}
-            disabled={!loaded}
-          >
-            <option value="street">Street</option>
-            <option value="district">District</option>
-            <option value="none">None</option>
-          </select>
+          <span class="relative isolate">
+            <span
+              class="text-foreground pointer-events-none absolute inset-y-0 left-2.5 flex items-center"
+            >
+              <OptionIcon path={selectorIcons.street_name} compact />
+            </span>
+            <select
+              class={viewSelect}
+              value={grouping}
+              onchange={event =>
+                void changeGrouping(event.currentTarget.value as LocationGrouping)}
+              disabled={!loaded}
+            >
+              <option value="street">Street</option>
+              <option value="district">District</option>
+              <option value="none">None</option>
+            </select>
+            <ChevronDownIcon
+              class="text-foreground pointer-events-none absolute top-1/2 right-2.5 size-4 -translate-y-1/2"
+              aria-hidden="true"
+            />
+          </span>
         </label>
-        <label class="text-muted-foreground min-w-0 space-y-1 text-xs">
+        <label class="text-muted-foreground grid min-w-0 gap-1 text-xs">
           <span>Sort by</span>
-          <select
-            class="border-border bg-background text-foreground block h-9 w-full rounded-md border px-2 text-sm"
-            bind:value={sorting}
-          >
-            <option value="number-asc">Street number ↑</option>
-            <option value="number-desc">Street number ↓</option>
-            <option value="name-asc">Name A–Z</option>
-            <option value="name-desc">Name Z–A</option>
-          </select>
+          <span class="relative isolate">
+            <span
+              class="text-foreground pointer-events-none absolute inset-y-0 left-2.5 flex items-center"
+            >
+              <OptionIcon
+                path={sorting.endsWith('-asc')
+                  ? selectorIcons.ascending
+                  : selectorIcons.descending}
+                compact
+              />
+            </span>
+            <select class={viewSelect} bind:value={sorting}>
+              <option value="number-asc">Street number ↑</option>
+              <option value="number-desc">Street number ↓</option>
+              <option value="name-asc">Name A–Z</option>
+              <option value="name-desc">Name Z–A</option>
+            </select>
+            <ChevronDownIcon
+              class="text-foreground pointer-events-none absolute top-1/2 right-2.5 size-4 -translate-y-1/2"
+              aria-hidden="true"
+            />
+          </span>
         </label>
         {#if editing}
           <fieldset
@@ -258,14 +289,14 @@ onMount(() => void load().catch(error => (failure = String(error))))
         {#if !disabled}
           <button
             type="button"
-            class={`${control} hover:bg-muted inline-flex h-10 items-center gap-2 font-medium`}
+            class={`${viewControl} gap-2 px-3`}
             disabled={busy || savingSelection}
             onclick={() => (editRequested = !editRequested)}
           >
             {#if editing}
-              <CheckIcon class="size-4" />Done
+              <CheckIcon class="size-4" aria-hidden="true" />Done
             {:else}
-              <PencilIcon class="size-4" />Edit Locations
+              <PencilIcon class="size-4" aria-hidden="true" />Edit Locations
             {/if}
           </button>
         {/if}

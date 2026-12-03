@@ -730,6 +730,30 @@ const recordFilters = z.object({
 const recordTitle = sql`(SELECT i.title FROM featureI18n i WHERE i.featureId=f.id AND i.title!=''
   ORDER BY i.locale='en' DESC,i.locale LIMIT 1)`
 
+/** Build SQLite GLOB patterns for a literal word and its common one-character typos.
+ * @param term A case-folded search word containing only letters, marks and numbers.
+ * @returns Patterns that match the word within a title.
+ */
+function recordTitlePatterns(term: string): string[] {
+  const characters = Array.from(term)
+  const patterns = new Set([characters.join('')])
+  if (characters.length >= 4) {
+    // Allow one omitted, extra, substituted or transposed character in longer words.
+    for (let index = 0; index < characters.length; index++) {
+      const prefix = characters.slice(0, index).join('')
+      const current = characters[index]
+      const remaining = characters.slice(index + 1)
+      const suffix = remaining.join('')
+      patterns.add(prefix + suffix)
+      patterns.add(`${prefix}?${suffix}`)
+      patterns.add(`${prefix}?${current}${suffix}`)
+      const [next, ...tail] = remaining
+      if (next) patterns.add(`${prefix}${next}${current}${tail.join('')}`)
+    }
+  }
+  return Array.from(patterns, pattern => `*${pattern}*`)
+}
+
 /** Share visibility, title resolution and filters between paging and select-all.
  * @param input Session and record filters. @param ctx Authenticated request.
  * @param showAddresses Include address labels when reading a page.
@@ -763,9 +787,13 @@ async function recordScope(
   const address = sql`coalesce(nullif(json_extract(r.pin,'$.unitAddress'),''), addr.value,
     (SELECT nullif(trim(i.displayAddress),'') FROM featureI18n i WHERE i.featureId=f.id AND trim(i.displayAddress)!=''
      ORDER BY i.locale='en' DESC,i.locale LIMIT 1))`
-  const search = input.search
   const captureTitle = await captureTitleExpression(ctx.db)
-  const sequence = search?.match(/^#(\d+)$/)?.[1]
+  // Match every search word against the address or title shown in the record row.
+  const titlePatterns = input.search
+    ?.match(/[\p{L}\p{M}\p{N}]+/gu)
+    ?.map(term =>
+      recordTitlePatterns(term.replace(/[A-Z]/g, character => character.toLowerCase())),
+    )
   const predicates = and(
     sql`r.sessionId=${input.sessionId}`,
     sql`(s.isArchived=0 OR ${ctx.user.superAdmin ? 1 : 0})`,
@@ -776,10 +804,15 @@ async function recordScope(
       : input.setting
         ? sql`r.spatialRealm=${input.setting}`
         : undefined,
-    search
-      ? sql`(instr(lower(r.id),lower(${search}))>0 OR instr(lower(${recordTitle}),lower(${search}))>0
-          OR instr(lower(${address}),lower(${search}))>0
-          ${sequence ? sql`OR substr(coalesce(${captureTitle},${recordTitle}),-${sequence.length + 1})=${`-${sequence}`}` : sql``})`
+    titlePatterns?.length
+      ? sql`NOT EXISTS (
+          SELECT 1 FROM json_each(${JSON.stringify(titlePatterns)}) term
+          WHERE NOT EXISTS (
+            SELECT 1 FROM json_each(term.value) pattern
+            WHERE lower(${recordTitle}) GLOB pattern.value
+              OR lower(${address}) GLOB pattern.value
+          )
+        )`
       : undefined,
   )
   const scope = sql`FROM fieldResearchRecord r JOIN fieldResearchSession s ON s.id=r.sessionId

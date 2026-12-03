@@ -5,6 +5,7 @@ import {
   planRegistration,
   planToStreet,
   streetToPlan,
+  suggestPlanAlignment,
 } from '#lib/indoor/planCalibration.js'
 import { planNorth } from '../../apps/recorder/src/lib/planOrientation'
 import type { IndoorData, IndoorFeature } from '#lib/indoor/model.js'
@@ -129,5 +130,52 @@ describe('combined calibration footprints', () => {
         registration: { ...input.registration, footprintIds: ['a', 'a'] },
       }).success,
     ).toBe(false)
+  })
+})
+
+describe('suggested plan alignment', () => {
+  const plan = [
+    [
+      [10, 20],
+      [110, 20],
+      [110, 40],
+      [10, 40],
+      [10, 20],
+    ],
+  ]
+  const footprint = [
+    [
+      [2, 3],
+      [2, 13],
+      [4, 13],
+      [4, 3],
+      [2, 3],
+    ],
+  ]
+
+  it('rotates an image-space plan before scaling and centring it', () => {
+    const fit = suggestPlanAlignment(plan, footprint, 85)!
+    expect(fit.rotation).toBeCloseTo(90)
+    expect(fit.metresPerPixel).toBeCloseTo(0.1)
+    expect(fit.sourceCentre[0]).toBeCloseTo(60)
+    expect(fit.sourceCentre[1]).toBeCloseTo(30)
+    expect(fit.offset).toEqual([3, 8])
+    expect(suggestPlanAlignment(plan, footprint, 280)?.rotation).toBeCloseTo(270)
+  })
+
+  it('requires a measurable plan and reference', () => {
+    expect(suggestPlanAlignment(plan, [], 0)).toBeNull()
+    expect(
+      suggestPlanAlignment(
+        [
+          [
+            [0, 0],
+            [0, 0],
+          ],
+        ],
+        footprint,
+        0,
+      ),
+    ).toBeNull()
   })
 })
