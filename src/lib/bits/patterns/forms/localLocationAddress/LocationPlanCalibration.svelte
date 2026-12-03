@@ -139,7 +139,7 @@ const scopedSlices = $derived(
         row =>
           row.modelId === slice.modelId &&
           row.sheet === slice.sheet &&
-          row.coverage.members.includes(selectedConstituent),
+          (row.coverage.whole || row.coverage.members.includes(selectedConstituent)),
       ),
   ),
 )

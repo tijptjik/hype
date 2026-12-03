@@ -131,7 +131,7 @@ const constituentSlices = $derived(
         row =>
           row.sheet === slice.sheet &&
           row.modelId === slice.modelId &&
-          row.coverage.members.includes(selectedConstituent),
+          (row.coverage.whole || row.coverage.members.includes(selectedConstituent)),
       ),
   ),
 )

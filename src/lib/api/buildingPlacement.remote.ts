@@ -131,7 +131,7 @@ export const saveBuildingPlacement = guardedCommand(
   },
 )
 
-/** Find current parent assemblies that explicitly assign source slices to this constituent.
+/** Find current parent assemblies with source slices covering this constituent.
  * @param input Constituent Location and organisation scope.
  * @returns Authorized model URLs filtered to the constituent's current source slices.
  */
@@ -153,7 +153,7 @@ export const getConstituentModels = guardedQuery(scopeSchema, async (input, ctx)
     JOIN location l ON l.id=p.locationId
     WHERE ${effectivePlacementHead(organisationId)} AND p.placement->>'$.kind'='slice'
       AND l.state!='redirect' AND (l.state!='manual' OR l.ownerOrganisationId IS ${organisationId})
-      AND EXISTS(SELECT 1 FROM json_each(p.placement,'$.coverage.members') WHERE value=${locationId})
+      AND (p.placement->>'$.coverage.whole'=1 OR EXISTS(SELECT 1 FROM json_each(p.placement,'$.coverage.members') WHERE value=${locationId}))
       AND EXISTS(SELECT 1 FROM json_each(${physicalBuildingMembers(sql`p.locationId`, organisationId)}) m WHERE m.value->>'$.childLocationId'=${locationId})
     ORDER BY p.locationId,sheet,modelId`)
   const parents = Map.groupBy(rows, row => row.parentId)
