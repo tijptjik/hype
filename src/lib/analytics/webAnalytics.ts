@@ -38,7 +38,7 @@ export function installWebAnalytics(document: Document): boolean {
   // Install after mounting so any edge-injected beacon is already in the document.
   const script = document.createElement('script')
   script.src = 'https://static.cloudflareinsights.com/beacon.min.js'
-  script.type = 'module'
+  script.async = true
   // Hype exposes the zone collector; Ghost Signs currently requires the public collector.
   script.dataset.cfBeacon = JSON.stringify({
     token: site.token,

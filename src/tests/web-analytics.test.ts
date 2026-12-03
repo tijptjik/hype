@@ -25,6 +25,7 @@ describe('production Web Analytics installation', () => {
       expect(installWebAnalytics(doc)).toBe(false)
       const scripts = doc.querySelectorAll('script[data-cf-beacon]')
       expect(scripts).toHaveLength(1)
+      expect(scripts[0].getAttribute('type')).toBeNull()
       expect(
         JSON.parse(scripts[0].getAttribute('data-cf-beacon') ?? '{}').send,
       ).toEqual({
