@@ -15,9 +15,8 @@ import { buildSyncSql } from '../../sync-map-styles'
 // ---
 
 // These data scripts seed or amend specific production collections. A clean local
-// database has no such collection or contributor IDs. Other data repairs require the
-// later Feature lifecycle conversion. Keep both out of the bootstrap ledger.
-const deferredDataMigrations = new Set([
+// database has no such collection or contributor IDs. Keep them out of its applied ledger.
+const productionData = new Set([
   '0028_seed_breadline_layers.sql',
   '0034_seed_eln_project_properties.sql',
   '0035_seed_eln_book_features.sql',
@@ -40,7 +39,6 @@ const deferredDataMigrations = new Set([
   '0207_former_bookstore_occupancy.sql',
   '0223_breadline_mtr_paid_area.sql',
   '0270_unison_building_exterior.sql',
-  '0281_field_research_location_geometry.sql', // Requires feature.currentRevisionId.
 ])
 
 /**
@@ -50,7 +48,7 @@ const deferredDataMigrations = new Set([
  * @returns Input hashes and applied migration names for the private rebuild receipt.
  * @remarks Historical schema and catalogue migrations require the local ownership scope and a temporary user ID.
  * This bootstrap supplies only those references, never old users, credentials or content.
- * Deferred data migrations are recorded separately from applied schema migrations.
+ * Production collection data scripts are recorded separately from applied schema migrations.
  */
 export function bootstrapLocalDatabase(
   db: Database,
@@ -88,8 +86,8 @@ export function bootstrapLocalDatabase(
     .filter(name => name.endsWith('.sql'))
     .sort()) {
     const sql = readFileSync(resolve(root, 'migrations', name), 'utf8')
-    // Keep the original SQL hash in the receipt for each deferred data migration.
-    if (deferredDataMigrations.has(name)) {
+    // Keep the original SQL hash in the receipt for each inapplicable collection update.
+    if (productionData.has(name)) {
       deferred.push({ name, sha256: createHash('sha256').update(sql).digest('hex') })
       continue
     }

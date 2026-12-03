@@ -4,15 +4,84 @@
 // ═══════════════════════
 //
 // 1. MIGRATION PREFLIGHT
+// - prepareConvertedGeometryMigration
 // - pendingMigrations
 // - main
 // ---
 
 // NODE
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import { planD1Export, readSchema } from './export-d1'
+
+/**
+ * Stage the same pending files with the converted Feature writer for migration 0281.
+ * @param stage Private preflight directory.
+ * @param target Original Wrangler D1 arguments.
+ * @param migrations Ordered pending files from the target ledger.
+ * @returns Wrangler arguments and matching files for preflight and apply.
+ */
+function prepareConvertedGeometryMigration(
+  stage: string,
+  target: string[],
+  migrations: string[],
+): { target: string[]; migrations: string[] } {
+  const directory = join(stage, 'migrations')
+  mkdirSync(directory)
+  const files = migrations.map(source => {
+    const name = basename(source)
+    const destination = join(directory, name)
+    if (name === '0281_field_research_location_geometry.sql') {
+      const writer = readFileSync(
+        'migrations/pending/feature-lifecycle/0281-accepted-geometry.sql',
+        'utf8',
+      )
+      writeFileSync(destination, writer + readFileSync(source, 'utf8'))
+    } else copyFileSync(source, destination)
+    return destination
+  })
+  // Copy the selected binding so Wrangler uses the original database identity and ledger.
+  const config = Bun.TOML.parse(
+    readFileSync(target[target.indexOf('--config') + 1], 'utf8'),
+  ) as {
+    name: string
+    account_id: string
+    d1_databases: { database_name: string }[]
+    env?: Record<string, { d1_databases: { database_name: string }[] }>
+  }
+  const local = target.includes('--local')
+  const environment = local ? config : config.env?.[target[target.indexOf('--env') + 1]]
+  const binding = environment?.d1_databases.find(row => row.database_name === target[0])
+  if (!binding)
+    throw new Error('Missing target D1 binding for converted geometry migration')
+  const path = join(stage, 'wrangler.json')
+  writeFileSync(
+    path,
+    JSON.stringify({
+      name: config.name,
+      account_id: config.account_id,
+      d1_databases: [{ ...binding, migrations_dir: 'migrations' }],
+    }),
+  )
+  return {
+    migrations: files,
+    target: [
+      target[0],
+      local ? '--local' : '--remote',
+      '--config',
+      path,
+      ...(local ? ['--persist-to', resolve('.wrangler/state')] : []),
+    ],
+  }
+}
 
 /**
  * Ask Wrangler for pending filenames in the exact order it will apply them.
@@ -86,14 +155,28 @@ async function main(): Promise<void> {
   try {
     // D1 export rejects virtual tables. Read their definitions and recreate the FTS shadows locally.
     const metadata = await readSchema(target, join(stage, 'schema.json'))
-    writeFileSync(schema, planD1Export(metadata).schemaOnlySql, { mode: 0o600 })
+    const plan = planD1Export(metadata)
+    writeFileSync(schema, plan.schemaOnlySql, { mode: 0o600 })
+    const converted = plan.objects.some(
+      object =>
+        object.type === 'table' &&
+        object.name === 'feature' &&
+        /\bcurrentRevisionId\b/i.test(object.sql),
+    )
+    const prepared =
+      converted &&
+      migrations.includes(
+        resolve('migrations/0281_field_research_location_geometry.sql'),
+      )
+        ? prepareConvertedGeometryMigration(stage, target, migrations)
+        : { target, migrations }
 
     const check = Bun.spawn(
       [
         'python3',
         join(import.meta.dir, 'check-migration-cascades.py'),
         schema,
-        ...migrations,
+        ...prepared.migrations,
       ],
       { stdout: 'inherit', stderr: 'inherit' },
     )
@@ -111,7 +194,7 @@ async function main(): Promise<void> {
       )
 
     const apply = Bun.spawn(
-      ['bun', 'wrangler', 'd1', 'migrations', 'apply', ...target],
+      ['bun', 'wrangler', 'd1', 'migrations', 'apply', ...prepared.target],
       {
         stdin: 'inherit',
         stdout: 'inherit',

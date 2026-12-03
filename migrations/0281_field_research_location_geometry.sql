@@ -1,3 +1,35 @@
+-- Resolve accepted revisions using the publication and private capture ledgers from the numbered migrations.
+CREATE VIEW IF NOT EXISTS _0281AcceptedGeometry(featureId,revisionId,geometry) AS
+SELECT h.featureId,coalesce(h.publishedRevisionId,
+  (SELECT revisionId FROM featurePrivateCapture WHERE featureId=h.featureId AND generation=h.generation ORDER BY sequence DESC LIMIT 1),
+  (SELECT previousRevisionId FROM featureRevisionPublication WHERE featureId=h.featureId AND generation=h.generation),
+  (SELECT r.id FROM featureRevision r JOIN featureRevisionPublication p ON p.featureId=r.featureId AND p.changeSetId=r.changeSetId
+   WHERE r.featureId=h.featureId AND p.generation=0 AND r.previousRevisionId IS NULL)),NULL
+FROM featureRevisionHead h WHERE h.state='active'
+  AND NOT EXISTS (SELECT 1 FROM featureInitialRevision i WHERE i.featureId=h.featureId AND i.mode='contribution'
+    AND NOT EXISTS (SELECT 1 FROM featureRevisionProposal p WHERE p.id=i.proposalId AND p.status='accepted'))
+  AND NOT EXISTS (SELECT 1 FROM featureIdentityReservation r WHERE r.featureId=h.featureId
+    AND NOT EXISTS (SELECT 1 FROM featureIdentityProposalDecision d WHERE d.proposalId=r.proposalId AND d.outcome='accepted'));
+
+CREATE TRIGGER IF NOT EXISTS _0281AppendGeometry INSTEAD OF INSERT ON _0281AcceptedGeometry
+BEGIN
+  INSERT INTO featureRevision(id,featureId,previousRevisionId,changeSetId,schemaVersion,content)
+  SELECT '0281:'||id,featureId,id,'0281-field-research-location-geometry',schemaVersion,
+    json_set(content,'$.placement.geometry',json(NEW.geometry))
+  FROM featureRevision WHERE id=NEW.revisionId AND featureId=NEW.featureId;
+
+  -- Private edits retain the publication generation. Published edits advance it with a receipt.
+  INSERT INTO featurePrivateCapture(featureId,revisionId,generation)
+  SELECT featureId,'0281:'||NEW.revisionId,generation FROM featureRevisionHead
+  WHERE featureId=NEW.featureId AND publishedRevisionId IS NULL;
+  UPDATE featureRevisionHead SET publishedRevisionId='0281:'||NEW.revisionId,generation=generation+1
+  WHERE featureId=NEW.featureId AND publishedRevisionId=NEW.revisionId;
+  INSERT INTO featureRevisionPublication(id,featureId,previousRevisionId,revisionId,generation,changeSetId)
+  SELECT '0281:'||NEW.revisionId,featureId,NEW.revisionId,publishedRevisionId,generation,'0281-field-research-location-geometry'
+  FROM featureRevisionHead WHERE featureId=NEW.featureId AND publishedRevisionId='0281:'||NEW.revisionId;
+  UPDATE feature SET geometry=NEW.geometry,modifiedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=NEW.featureId;
+END;
+
 -- Resolve the selected Location as Recorder does, including redirects and scoped corrections.
 CREATE TABLE _recordLocationPoint (
   featureId TEXT PRIMARY KEY,
@@ -17,7 +49,8 @@ WITH RECURSIVE selected(featureId, locationId) AS (
   JOIN feature f ON f.id=s.featureId
   JOIN fieldResearchRecord receipt ON receipt.featureId=f.id
   JOIN fieldResearchSession session ON session.id=receipt.sessionId AND session.organisationId=f.organisationId
-  JOIN featureRevision r ON r.id=f.currentRevisionId AND r.featureId=f.id
+  JOIN _0281AcceptedGeometry accepted ON accepted.featureId=f.id
+  JOIN featureRevision r ON r.id=accepted.revisionId AND r.featureId=f.id
   LEFT JOIN locationRevisionContent lc ON lc.id=(
     SELECT id FROM locationRevision WHERE locationId=l.id AND (l.state!='linked' OR origin='saanseoi') ORDER BY version DESC LIMIT 1
   )
@@ -65,14 +98,9 @@ INSERT INTO revisionChangeSet(id,actorId,origin,reason,createdAt)
 SELECT '0281-field-research-location-geometry','migration:0281','migration','Inherit selected field session Location coordinates',
   strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE EXISTS (SELECT 1 FROM _recordLocationPoint);
 INSERT INTO featureRevisionWriteScope(featureId,token) SELECT featureId,'migration:0281' FROM _recordLocationPoint;
-INSERT INTO featureRevision(id,featureId,previousRevisionId,changeSetId,schemaVersion,content,recordState,sequence)
-SELECT '0281:'||p.previousId,p.featureId,p.previousId,'0281-field-research-location-geometry',r.schemaVersion,
-  json_set(r.content,'$.placement.geometry',json(p.geometry)),r.recordState,r.sequence+1
-FROM _recordLocationPoint p JOIN featureRevision r ON r.id=p.previousId;
-UPDATE feature SET geometry=p.geometry,currentRevisionId='0281:'||p.previousId,
-  revisionVersion=revisionVersion+1,modifiedAt=strftime('%Y-%m-%dT%H:%M:%fZ','now')
-FROM _recordLocationPoint p WHERE feature.id=p.featureId;
+INSERT INTO _0281AcceptedGeometry(featureId,revisionId,geometry) SELECT featureId,previousId,geometry FROM _recordLocationPoint;
 UPDATE revisionEditWindow SET closedAt=CAST(strftime('%s','now') AS INTEGER)*1000
 WHERE resource='feature' AND closedAt IS NULL AND revisionId IN (SELECT previousId FROM _recordLocationPoint);
 DELETE FROM featureRevisionWriteScope WHERE token='migration:0281';
 DROP TABLE _recordLocationPoint;
+DROP VIEW _0281AcceptedGeometry;
