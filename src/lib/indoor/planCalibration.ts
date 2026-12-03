@@ -91,3 +91,80 @@ export function combinePlanFootprints(
     coordinates: polygonClipping.union(polygons[0], ...polygons.slice(1)),
   }
 }
+
+/**
+ * Suggest a uniform fit by aligning the longest edges and scaling the rotated plan.
+ * @param planRings Plan rings in image pixels, with Y increasing down.
+ * @param footprintRings Reference rings in local metres, with Y increasing north.
+ * @param currentRotation Current heading in degrees, used to resolve the 180° ambiguity.
+ * @returns A starting alignment, or null for degenerate geometry.
+ */
+export function suggestPlanAlignment(
+  planRings: number[][][],
+  footprintRings: number[][][],
+  currentRotation: number,
+): Pick<
+  PlanRegistration,
+  'rotation' | 'sourceCentre' | 'metresPerPixel' | 'offset'
+> | null {
+  const planEdge = longestEdge(planRings, -1)
+  const footprintEdge = longestEdge(footprintRings, 1)
+  if (planEdge === null || footprintEdge === null) return null
+  const difference = ((footprintEdge - planEdge) * 180) / Math.PI
+  const nearest =
+    difference + 180 * Math.round(((currentRotation || 0) - difference) / 180)
+  const rotation = ((nearest % 360) + 360) % 360
+  const radians = (rotation * Math.PI) / 180
+  const cos = Math.cos(radians)
+  const sin = Math.sin(radians)
+  const plan = extent(
+    planRings.flat().map(([x, y]) => [x * cos + y * sin, x * sin - y * cos]),
+  )
+  const footprint = extent(footprintRings.flat())
+  const metresPerPixel = footprint.span / plan.span
+  if (!Number.isFinite(metresPerPixel) || metresPerPixel <= 0 || metresPerPixel > 1000)
+    return null
+  const [x, y] = plan.centre
+  return {
+    rotation,
+    sourceCentre: [x * cos + y * sin, x * sin - y * cos],
+    metresPerPixel,
+    offset: footprint.centre,
+  }
+}
+
+/** Find the direction of the longest boundary edge. @param rings Boundary rings. @param ySign Sign to convert Y to up. @returns Edge angle in radians. */
+function longestEdge(rings: number[][][], ySign: number): number | null {
+  let longest = 0
+  let angle = null
+  for (const ring of rings) {
+    for (let i = 1; i < ring.length; i++) {
+      const dx = ring[i][0] - ring[i - 1][0]
+      const dy = (ring[i][1] - ring[i - 1][1]) * ySign
+      const length = dx * dx + dy * dy
+      if (length > longest) {
+        longest = length
+        angle = Math.atan2(dy, dx)
+      }
+    }
+  }
+  return angle
+}
+
+/** Measure an axis-aligned extent. @param points Points in the measurement frame. @returns Centre and longest span. */
+function extent(points: number[][]): { centre: [number, number]; span: number } {
+  let left = Infinity
+  let right = -Infinity
+  let bottom = Infinity
+  let top = -Infinity
+  for (const [x, y] of points) {
+    left = Math.min(left, x)
+    right = Math.max(right, x)
+    bottom = Math.min(bottom, y)
+    top = Math.max(top, y)
+  }
+  return {
+    centre: [(left + right) / 2, (bottom + top) / 2],
+    span: Math.max(right - left, top - bottom),
+  }
+}
