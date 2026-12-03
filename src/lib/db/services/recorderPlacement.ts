@@ -22,7 +22,7 @@ export type RecorderPlacementStorage = MapObjectReader & Partial<Pick<R2Bucket, 
 /** Verify the selected place and floor against this session before the capture transaction.
  * @param ctx Authenticated recorder context. @param sessionId Owning session.
  * @param placement Device selection. @param bucket Published drawing storage.
- * @returns Geographic feature coordinates, when the verified drawing supplies them.
+ * @returns Geographic feature coordinates, from the verified pin or the selected Location.
  */
 export async function resolveRecorderPoint(
   ctx: Parameters<typeof listRecorderLocations>[0],
@@ -43,7 +43,16 @@ export async function resolveRecorderPoint(
       .flatMap(row => [row.building, row.premises])
       .find(row => row?.id === locationId)
   if (!place) error(409, 'This location is no longer available to the session.')
-  if (!pin) return null
+  const coordinates = place.point
+  const locationPoint =
+    coordinates?.length === 2 &&
+    Number.isFinite(coordinates[0]) &&
+    Math.abs(coordinates[0]) <= 180 &&
+    Number.isFinite(coordinates[1]) &&
+    Math.abs(coordinates[1]) <= 90
+      ? coordinates
+      : null
+  if (!pin) return locationPoint
   if (pin.realm === 'exterior') {
     if ('point' in pin) return pin.point
     const owner = place.exteriorUrl ? place : assignedPlace?.building
@@ -71,10 +80,10 @@ export async function resolveRecorderPoint(
     } else if (pin.floorId || pin.floorLabel)
       error(400, 'A facade floor needs a reviewed alignment.')
     // Facade percentages belong to a vertical surface, never to geographic Feature geometry.
-    return null
+    return locationPoint
   }
 
-  // Keep a pixel drawing in its own coordinate space. Only geographic releases can populate Feature geometry.
+  // Keep a pixel drawing in its own coordinate space. Use the Location point when the drawing has no geographic pin.
   const children = places.filter(row => (row.building ?? row.premises)?.id === place.id)
   const links = [...recorderMaps(place), ...children.flatMap(recorderMaps)].filter(
     map => map.id === pin.mapId && map.hash === pin.hash,
@@ -119,7 +128,7 @@ export async function resolveRecorderPoint(
     )
       error(400, 'Marker percentages do not match the drawing position.')
   }
-  if (!point) return null
+  if (!point) return locationPoint
   if (
     units.length &&
     !data.unit_polygon.features.some(
@@ -130,5 +139,5 @@ export async function resolveRecorderPoint(
     )
   )
     error(400, 'Place the pin inside the selected building part.')
-  return data.coordinateSpace === 'image-pixels' ? null : pin.point
+  return data.coordinateSpace === 'image-pixels' ? locationPoint : point
 }

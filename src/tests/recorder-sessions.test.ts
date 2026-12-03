@@ -312,7 +312,17 @@ describe('Android shared field sessions', () => {
       blend: 0,
       alignmentRevision: 0,
     }
-    expect(await exterior(facade)).toBeNull()
+    sqlite.exec(
+      `UPDATE locationRevision SET facts='{"location":{"geometry":{"type":"Point","coordinates":[114.1,22.3]}}}' WHERE id='building:tower'`,
+    )
+    expect(
+      await resolveRecorderPoint(maintainer, 'a', {
+        spatialRealm: 'interior',
+        locationId: 'building:tower',
+        pin: null,
+      }),
+    ).toEqual([114.1, 22.3])
+    expect(await exterior(facade)).toEqual([114.1, 22.3])
     expect(await exterior({ realm: 'exterior', point: [114, 22] })).toEqual([114, 22])
     await expect(exterior({ ...facade, assetId: 'wrong' })).rejects.toMatchObject({
       status: 409,
@@ -323,7 +333,7 @@ describe('Android shared field sessions', () => {
     )
     expect(
       await exterior({ ...facade, alignmentRevision: 1, floorId: 'ground' }),
-    ).toBeNull()
+    ).toEqual([114.1, 22.3])
     await expect(
       exterior({ ...facade, alignmentRevision: 1, floorId: 'missing' }),
     ).rejects.toMatchObject({ status: 409 })
@@ -334,7 +344,7 @@ describe('Android shared field sessions', () => {
     sqlite.exec(
       "INSERT INTO fieldResearchSessionLocation VALUES ('a','building:tower')",
     )
-    expect(await exterior(placed)).toBeNull()
+    expect(await exterior(placed)).toEqual([114.1, 22.3])
 
     const outer = [
       [0, 0],
@@ -401,7 +411,7 @@ describe('Android shared field sessions', () => {
         bucket,
       )
     expect(await interior(pin)).toBeNull()
-    expect(await interior(pin, 'building:tower')).toBeNull()
+    expect(await interior(pin, 'building:tower')).toEqual([114.1, 22.3])
     await expect(
       interior({ ...pin, point: [5, 5], percent: [50, 50] }),
     ).rejects.toMatchObject({ status: 400 })
