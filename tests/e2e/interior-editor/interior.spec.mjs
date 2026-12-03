@@ -215,6 +215,24 @@ test('service compartments remain distinct and uncovered space is flagged', asyn
       return [point.x, point.y]
     })
   const [centreX, centreY] = await centre()
+  // Start with descendant capture, as touch input does, then let the SVG take over.
+  await diagram.evaluate(svg => {
+    svg.addEventListener(
+      'pointerdown',
+      event => event.target.setPointerCapture(event.pointerId),
+      {
+        once: true,
+      },
+    )
+  })
+  await page.mouse.move(centreX, centreY)
+  await page.mouse.down()
+  await page.mouse.move(centreX + 12, centreY)
+  const firstPan = await diagram.getAttribute('viewBox')
+  await page.mouse.move(centreX + 24, centreY)
+  await expect(diagram).not.toHaveAttribute('viewBox', firstPan)
+  await page.mouse.up()
+  await controls.getByRole('button', { name: 'Fit', exact: true }).click()
   await rotation.press('ArrowRight')
   await tilt.press('End')
   await expect(rotation).toHaveValue('1')

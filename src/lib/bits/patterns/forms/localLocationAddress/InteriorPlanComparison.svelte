@@ -258,7 +258,9 @@ const units = $derived(
       onpointermove={move}
       onpointerup={release}
       onpointercancel={release}
-      onlostpointercapture={release}
+      onlostpointercapture={event => {
+        if (event.target === event.currentTarget) release(event)
+      }}
       onpointerleave={event => {
         if (!event.currentTarget.hasPointerCapture(event.pointerId)) release(event)
       }}
