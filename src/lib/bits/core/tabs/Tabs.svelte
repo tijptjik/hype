@@ -10,6 +10,7 @@ let {
   label,
   children,
   showList = true,
+  orientation = 'horizontal',
   class: rootClass = '',
   contentClass = '',
   panelClass = '',
@@ -18,6 +19,7 @@ let {
   items: { value: string; label: string }[]
   label: string
   showList?: boolean
+  orientation?: 'horizontal' | 'vertical'
   class?: string
   contentClass?: string
   panelClass?: string
@@ -30,16 +32,23 @@ $effect(() => {
 })
 </script>
 
-<Tabs.Root bind:value class={rootClass}>
+<Tabs.Root bind:value {orientation} class={rootClass}>
   {#if showList}
     <Tabs.List
       aria-label={label}
-      class="border-border flex gap-1 overflow-x-auto border-b px-6"
+      class={orientation === 'vertical'
+        ? 'border-border bg-muted/20 flex w-10 shrink-0 flex-col gap-1 overflow-y-auto border-r p-1 @min-[52rem]:w-48 @min-[52rem]:p-2'
+        : 'border-border flex gap-1 overflow-x-auto border-b px-6'}
     >
       {#each items as item (item.value)}
         <Tabs.Trigger
           value={item.value}
-          class="text-muted-foreground hover:text-foreground data-[state=active]:text-primary data-[state=active]:border-primary shrink-0 border-b-2 border-transparent px-3 py-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-[-2px]"
+          class={[
+            'text-muted-foreground hover:text-foreground data-[state=active]:text-primary shrink-0 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-[-2px]',
+            orientation === 'vertical'
+              ? 'hover:bg-muted data-[state=active]:bg-muted rounded-md px-1 py-3 text-left [writing-mode:vertical-rl] @min-[52rem]:px-3 @min-[52rem]:[writing-mode:horizontal-tb]'
+              : 'data-[state=active]:border-primary border-b-2 border-transparent px-3 py-3',
+          ]}
           >{item.label}</Tabs.Trigger
         >
       {/each}

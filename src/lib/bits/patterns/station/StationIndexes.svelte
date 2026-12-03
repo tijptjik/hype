@@ -25,6 +25,8 @@ let {
   disabled = false,
   embedded = false,
   compareControls,
+  comparisonFloorIds,
+  buildingSelector,
 }: {
   station: StationState
   legend: {
@@ -38,6 +40,8 @@ let {
   disabled?: boolean
   embedded?: boolean
   compareControls?: Snippet
+  comparisonFloorIds?: string[]
+  buildingSelector?: Snippet
 } = $props()
 const responsive = getResponsiveCtx()
 const reviewedBuilding = $derived(legend?.data.sourceDataset?.startsWith('gbp:'))
@@ -84,6 +88,7 @@ function animateEntriesHeight(node: HTMLDivElement): { destroy: () => void } {
         !embedded && reviewedBuilding && 'max-sm:top-36 max-sm:translate-y-0',
       ]}
     >
+      {@render buildingSelector?.()}
       <details
         class="group flex min-h-0 flex-col [interpolate-size:allow-keywords] [&::details-content]:h-0 [&::details-content]:min-h-0 [&::details-content]:[scrollbar-width:thin] [&::details-content]:[scrollbar-color:color-mix(in_srgb,var(--station-legend-ink)_16%,var(--station-canvas))_transparent] [&::details-content]:overflow-y-auto [&::details-content]:overscroll-contain [&::details-content]:opacity-0 [&::details-content]:[direction:rtl] [&::details-content]:[transition:height_240ms_ease,opacity_240ms_ease,content-visibility_240ms_allow-discrete] motion-reduce:[&::details-content]:transition-none [&[open]::details-content]:h-auto [&[open]::details-content]:opacity-100"
         open={!responsive.isMobile}
@@ -101,8 +106,9 @@ function animateEntriesHeight(node: HTMLDivElement): { destroy: () => void } {
             class="flex flex-col items-start gap-2 pt-3 pb-1 [direction:ltr]"
             data-station-level-entries
           >
-            {#each stationLevelOptions(
-              legend.data.level_polygon.features,
+            {#each stationLevelOptions(legend.data.level_polygon.features).filter(
+              option =>
+                !comparisonFloorIds || comparisonFloorIds.includes(option.value),
             ) as option (option.value)}
               <button
                 animate:flip={{ duration: prefersReducedMotion.current ? 0 : 220 }}
