@@ -19,7 +19,7 @@ jobs:
       status: ${{ steps.test.outputs.status }}
     steps:
       - name: "GIT :: Checkout"
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: "INSTALL :: Bun"
         uses: oven-sh/setup-bun@v2
@@ -27,7 +27,7 @@ jobs:
           bun-version: "1.4.0"
 
       - name: "CACHE :: Restore Dependencies"
-        uses: actions/cache@v3
+        uses: actions/cache@v5
         id: cache-deps
         with:
           path: node_modules
@@ -45,7 +45,7 @@ jobs:
         run: bun run lint
 
       - name: "CACHE :: Restore Build"
-        uses: actions/cache@v3
+        uses: actions/cache@v5
         with:
           path: |
             .svelte-kit
@@ -96,7 +96,7 @@ jobs:
           bun run test:run
 
       - name: "CACHE :: Test results"
-        uses: actions/cache@v3
+        uses: actions/cache@v5
         with:
           path: test-results
           key: ${{ runner.os }}-test-${{ github.sha }}
