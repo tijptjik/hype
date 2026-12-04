@@ -3,7 +3,7 @@ import { error } from '@sveltejs/kit'
 // VALIDATION
 import { z } from 'zod'
 // DRIZZLE
-import { and, asc, desc, eq, sql, type SQL } from 'drizzle-orm'
+import { and, asc, desc, eq, or, sql, type SQL } from 'drizzle-orm'
 // API
 import { guardedCommand, guardedQuery } from './server/guarded.js'
 // SCHEMA
@@ -788,6 +788,7 @@ async function recordScope(
     (SELECT nullif(trim(i.displayAddress),'') FROM featureI18n i WHERE i.featureId=f.id AND trim(i.displayAddress)!=''
      ORDER BY i.locale='en' DESC,i.locale LIMIT 1))`
   const captureTitle = await captureTitleExpression(ctx.db)
+  const sequence = input.search?.match(/^#(\d+)$/)?.[1]
   // Match every search word against the address or title shown in the record row.
   const titlePatterns = input.search
     ?.match(/[\p{L}\p{M}\p{N}]+/gu)
@@ -804,16 +805,22 @@ async function recordScope(
       : input.setting
         ? sql`r.spatialRealm=${input.setting}`
         : undefined,
-    titlePatterns?.length
-      ? sql`NOT EXISTS (
-          SELECT 1 FROM json_each(${JSON.stringify(titlePatterns)}) term
-          WHERE NOT EXISTS (
-            SELECT 1 FROM json_each(term.value) pattern
-            WHERE lower(${recordTitle}) GLOB pattern.value
-              OR lower(${address}) GLOB pattern.value
-          )
-        )`
-      : undefined,
+    or(
+      input.search ? sql`instr(lower(r.id),lower(${input.search}))>0` : undefined,
+      sequence
+        ? sql`substr(coalesce(${captureTitle},${recordTitle}),-${sequence.length + 1})=${`-${sequence}`}`
+        : undefined,
+      titlePatterns?.length
+        ? sql`NOT EXISTS (
+            SELECT 1 FROM json_each(${JSON.stringify(titlePatterns)}) term
+            WHERE NOT EXISTS (
+              SELECT 1 FROM json_each(term.value) pattern
+              WHERE lower(${recordTitle}) GLOB pattern.value
+                OR lower(${address}) GLOB pattern.value
+            )
+          )`
+        : undefined,
+    ),
   )
   const scope = sql`FROM fieldResearchRecord r JOIN fieldResearchSession s ON s.id=r.sessionId
     LEFT JOIN feature f ON f.id=r.featureId AND f.projectId=s.projectId AND f.organisationId=s.organisationId
