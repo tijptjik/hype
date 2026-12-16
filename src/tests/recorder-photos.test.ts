@@ -37,12 +37,12 @@ beforeAll(async () => {
   })
   bucket = worker.env.ASSET_RAW_DEV
   store.sqlite.exec(`CREATE TABLE fieldResearchSession(id TEXT,projectId TEXT,organisationId TEXT,configuration TEXT,code TEXT,status TEXT,isArchived INTEGER,revision INTEGER);
-    CREATE TABLE fieldResearchRecord(id TEXT,sessionId TEXT,featureId TEXT,archivedAt TEXT);
+    CREATE TABLE fieldResearchRecord(id TEXT,sessionId TEXT,featureId TEXT,archivedAt TEXT,annotation TEXT);
     CREATE TABLE fieldResearchSessionLayer(sessionId TEXT,layerId TEXT,overrides TEXT);
     CREATE TABLE featureIntentPolicy(scopeType TEXT,scopeId TEXT,definition TEXT,namingRules TEXT,version INTEGER);
     INSERT INTO fieldResearchSession VALUES ('s','project','org','{"properties":{}}','survey','uploading',0,1);
     INSERT INTO fieldResearchSessionLayer VALUES ('s','layer','{}');
-    INSERT INTO fieldResearchRecord VALUES ('r','s','f',NULL);`)
+    INSERT INTO fieldResearchRecord VALUES ('r','s','f',NULL,NULL);`)
   await store.initialize(false)
   context.mockResolvedValue(actor)
 })

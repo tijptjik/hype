@@ -52,6 +52,7 @@ import {
 
 type Context = Parameters<typeof researchProjectAccess>[0] & { db: Database }
 type Receipt = {
+  annotation: string | null
   featureId: string
   sessionId: string
   projectId: string
@@ -85,7 +86,7 @@ async function recordContext(
     ? researchProjectReadAccess(ctx, sql`s.projectId`)
     : researchProjectAccess(ctx, sql`s.projectId`)
   const receipt =
-    await ctx.db.get<Receipt>(sql`SELECT r.archivedAt IS NOT NULL archived,r.featureId,r.sessionId,s.projectId,coalesce(l.historicalSourceLayerId,l.id) layerId,f.layerId actualLayerId,s.code,s.configuration,sl.overrides,f.isDraft,f.isPendingReview,f.modifiedAt,s.status='completed' completed,s.revision sessionRevision
+    await ctx.db.get<Receipt>(sql`SELECT r.annotation,r.archivedAt IS NOT NULL archived,r.featureId,r.sessionId,s.projectId,coalesce(l.historicalSourceLayerId,l.id) layerId,f.layerId actualLayerId,s.code,s.configuration,sl.overrides,f.isDraft,f.isPendingReview,f.modifiedAt,s.status='completed' completed,s.revision sessionRevision
     FROM fieldResearchRecord r JOIN fieldResearchSession s ON s.id=r.sessionId
     JOIN feature f ON f.id=r.featureId AND f.projectId=s.projectId AND f.organisationId=s.organisationId
     JOIN project p ON p.id=s.projectId AND p.isArchived=0
@@ -286,7 +287,12 @@ function editorSnapshot(
   id: string,
   receipt: Pick<
     Receipt,
-    'completed' | 'archived' | 'modifiedAt' | 'isDraft' | 'isPendingReview'
+    | 'annotation'
+    | 'completed'
+    | 'archived'
+    | 'modifiedAt'
+    | 'isDraft'
+    | 'isPendingReview'
   >,
   current: Parameters<typeof editableRecord>[1] & {
     revisionId: string
@@ -295,6 +301,7 @@ function editorSnapshot(
   fields: Property[],
 ): Omit<RecorderEditor, 'types' | 'fields'> {
   return {
+    annotation: receipt.annotation ?? '',
     ...filterRow(id, receipt, current.content, fields),
     revisionId: current.revisionId,
     version: current.version,
@@ -341,6 +348,7 @@ export async function readRecorderFilters(
   const rows = await ctx.db.all<
     Pick<
       Receipt,
+      | 'annotation'
       | 'projectId'
       | 'layerId'
       | 'code'
@@ -361,7 +369,7 @@ export async function readRecorderFilters(
       canContribute: number
     }
   >(sql`
-    SELECT r.id,s.projectId,sl.layerId,s.code,s.configuration,sl.overrides,${researchProjectAccess(ctx, sql`s.projectId`)} canContribute,
+    SELECT r.id,r.annotation,s.projectId,sl.layerId,s.code,s.configuration,sl.overrides,${researchProjectAccess(ctx, sql`s.projectId`)} canContribute,
       f.isDraft,f.isPendingReview,rev.content,f.modifiedAt,r.archivedAt IS NOT NULL archived,s.status='completed' completed,
       f.currentRevisionId revisionId,f.revisionVersion version,f.isPublished published,
       EXISTS (SELECT 1 FROM featureIdentityOperationMember i WHERE i.featureId=f.id AND i.role='input'
@@ -562,12 +570,56 @@ export async function saveRecorderEditor(
   const guard = sql`(${scope}) AND EXISTS(SELECT 1 FROM feature WHERE id=${receipt.featureId} AND modifiedAt=${input.modifiedAt} AND isPublished=0 AND isArchived=0 AND layerId=${receipt.actualLayerId})
     AND EXISTS(SELECT 1 FROM fieldResearchSession WHERE id=${receipt.sessionId} AND status!='completed')
     AND NOT EXISTS(SELECT 1 FROM json_each(${JSON.stringify(policy.lineage)}) entry WHERE coalesce((SELECT version FROM featureIntentPolicy WHERE scopeType=json_extract(entry.value,'$.scope.type') AND scopeId=json_extract(entry.value,'$.scope.id')),0)!=json_extract(entry.value,'$.version'))`
+  // Compare the observed annotation inside the transaction, including for mixed edits.
+  const annotation = input.annotationEdit
+  const editGuard = annotation
+    ? sql`(${guard}) AND EXISTS(SELECT 1 FROM fieldResearchRecord WHERE id=${input.id}
+        AND coalesce(annotation,'')=${annotation.previous})`
+    : guard
+  const recordWrites = [
+    ...(annotation
+      ? [
+          ctx.db
+            .update(fieldResearchRecord)
+            .set({ annotation: annotation.value || null })
+            .where(eq(fieldResearchRecord.id, input.id)),
+        ]
+      : []),
+    ctx.db
+      .update(fieldResearchSession)
+      .set({ updatedAt: new Date().toISOString() })
+      .where(eq(fieldResearchSession.id, receipt.sessionId)),
+  ]
+  // An annotation-only save belongs entirely to the receipt and session.
+  if (
+    annotation &&
+    !input.placement &&
+    input.title === undefined &&
+    input.description === undefined
+  ) {
+    const saved = filterRow(input.id, receipt, current.content, fields)
+    const statusUnchanged = Object.entries(input.status).every(
+      ([key, value]) => saved.status[key as keyof RecorderEdit['status']] === value,
+    )
+    if (
+      statusUnchanged &&
+      Object.entries(input.values).every(
+        ([id, value]) => JSON.stringify(value) === JSON.stringify(saved.values[id]),
+      )
+    ) {
+      const fence = sql`(${editGuard}) AND EXISTS(SELECT 1 FROM feature WHERE id=${receipt.featureId}
+        AND currentRevisionId=${input.revisionId} AND revisionVersion=${input.version})`
+      if (!(await executeRevisionBatch(ctx.db, fence, recordWrites)))
+        error(409, 'This record changed. Reopen it before saving.')
+      return readRecorderEditor(ctx, input.id)
+    }
+  }
   const plan = await prepareFeatureEdit(ctx.db, {
     featureId: receipt.featureId,
     expectedRevisionId: input.revisionId,
     expectedVersion: input.version,
     actorId: ctx.user.id,
-    guard,
+    guard: editGuard,
     reason: 'Field research record edited',
     validate: () => [],
     derive: async previous => {
@@ -665,10 +717,7 @@ export async function saveRecorderEditor(
     !plan ||
     !(await executeRevisionBatch(ctx.db, plan.guard, [
       ...plan.statements,
-      ctx.db
-        .update(fieldResearchSession)
-        .set({ updatedAt: new Date().toISOString() })
-        .where(eq(fieldResearchSession.id, receipt.sessionId)),
+      ...recordWrites,
     ]))
   )
     error(409, 'This record changed. Reopen it before saving.')

@@ -76,6 +76,7 @@ export const en = {
   record_action_rolled_back:
     'Could not update “{record}”. Check your connection and try again.',
   record_title: 'Title',
+  annotation: 'Annotation',
   description: 'Description',
   gallery: 'Gallery',
   photos: 'Photos',

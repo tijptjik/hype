@@ -56,6 +56,9 @@ export const saveRecorder = command(
     version: z.number().int().nonnegative(),
     modifiedAt: z.string().min(1).max(100),
     title: z.string().max(128).optional(),
+    annotationEdit: z
+      .object({ previous: z.string().max(8192), value: z.string().max(8192) })
+      .optional(),
     description: z.string().max(8192).optional(),
     status: researchFeatureDefaultsSchema,
     placement: recorderPlacementSchema.optional(),

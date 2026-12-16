@@ -74,6 +74,7 @@ export const zhHant = {
   choose_from_gallery: '從相簿選取',
   record_action_rolled_back: '無法更新「{record}」。請檢查連線後再試。',
   record_title: '標題',
+  annotation: '註記',
   description: '描述',
   gallery: '相簿',
   photos: '相片',
