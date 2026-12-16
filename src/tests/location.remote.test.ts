@@ -354,6 +354,7 @@ describe('Location remote boundaries', () => {
     mocks.linkLocation.mockResolvedValue({ status: 'linked', revision: 'new' })
     expect(await getFeatureLocation({ featureId: 'f' })).toEqual({
       locationId: 'location',
+      parentLocation: null,
     })
     expect(mocks.readLocation).toHaveBeenCalledWith(mocks.context.db, 'f', 'p')
   })
