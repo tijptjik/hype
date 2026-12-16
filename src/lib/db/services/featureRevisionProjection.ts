@@ -266,31 +266,32 @@ export function prepareFeatureEditorialProjection(
     gallery?: { actorId: string; attachmentGuard?: SQL }
     /** Trusted identity-review writer, after source selection and scope validation. */
     identity?: { actorId: string; preserveDraft?: boolean }
-    /** Trusted policy-validated recorder edits may reclassify unpublished, unlinked captures. */
-    reclassifyUnlinkedCapture?: boolean
+    /** Trusted policy-validated recorder edits may reclassify unpublished Recorder-managed captures. */
+    reclassifyRecorderCapture?: boolean
   },
 ): RevisionProjection {
   const previous = FeatureRevisionContentSchema.parse(input.previous)
   const content = FeatureRevisionContentSchema.parse(input.content)
   const source = parseFeatureRevisionSource(input.source.snapshot)
   if (
-    input.reclassifyUnlinkedCapture &&
+    input.reclassifyRecorderCapture &&
     (source.record.isPublished ||
-      previous.placement.location ||
-      content.placement.location)
+      [previous.placement.location, content.placement.location].some(
+        link => link && !link.associationVersion.startsWith('recorder:'),
+      ))
   )
     throw new Error(
-      'Recorder reclassification requires an unpublished, unlinked Feature',
+      'Recorder reclassification requires an unpublished Recorder-managed Feature',
     )
   // Ordinary revision edits cannot bypass subject validation through a profile patch.
   if (
-    !input.reclassifyUnlinkedCapture &&
+    !input.reclassifyRecorderCapture &&
     (previous.profile.featureType ?? null) !== (content.profile.featureType ?? null)
   )
     throw new Error('Feature type changes require explicit reclassification')
   for (const key of ['kind', 'targetContext', 'associationRelation'] as const)
     if (
-      !input.reclassifyUnlinkedCapture &&
+      !input.reclassifyRecorderCapture &&
       (previous.profile[key] ?? null) !== (content.profile[key] ?? null)
     )
       throw new Error(
@@ -451,7 +452,7 @@ export function prepareFeatureEditorialProjection(
   const recordChanges: Partial<typeof feature.$inferInsert> = {
     modifiedAt: new Date(Math.max(Date.now(), (modifiedAt || 0) + 1)).toISOString(),
   }
-  if (input.reclassifyUnlinkedCapture) {
+  if (input.reclassifyRecorderCapture) {
     recordChanges.featureType = content.profile.featureType
     recordChanges.kind = content.profile.kind
     recordChanges.targetContext = content.profile.targetContext

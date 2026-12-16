@@ -4,11 +4,7 @@ import { error } from '@sveltejs/kit'
 import { eq, sql } from 'drizzle-orm'
 import { sqliteTable, text } from 'drizzle-orm/sqlite-core'
 // SCHEMA
-import {
-  fieldResearchRecord,
-  fieldResearchSession,
-  featureOrigin,
-} from '../schema/fieldResearch'
+import { fieldResearchRecord, fieldResearchSession } from '../schema/fieldResearch'
 // DOMAIN
 import { researchProjectAccess } from '#lib/fieldResearch/access.js'
 import {
@@ -33,10 +29,11 @@ import { normalizeLinkValue, displayLinkValue } from '#lib/properties/value.js'
 import { encodePropertySelection } from '#lib/properties/selection.js'
 // SERVICES
 import {
-  resolveRecorderPoint,
+  resolveRecorderPlacement,
   type RecorderPlacementStorage,
 } from './recorderPlacement'
 import type { RecorderPlacement } from '#lib/fieldResearch/recorder.js'
+import { recorderAssociation } from './recorderAssociation'
 import { prepareFeatureCreationContent } from './featureCreationRevision'
 import { readCurrentFeatureRevision } from './featureLifecycle'
 import { recorderCaptureTitle } from './recorderSessions'
@@ -280,9 +277,11 @@ export async function createRecorderRecord(
       409,
       'Save the session settings and choose a configured layer before recording.',
     )
-  const point = source
-    ? null
-    : await resolveRecorderPoint(ctx, sessionId, placement, bucket)
+  const resolved = source
+    ? { point: null, placement }
+    : await resolveRecorderPlacement(ctx, sessionId, placement, bucket)
+  const { point } = resolved
+  placement = resolved.placement
   const settings = resolveResearchConfiguration(
     researchConfigurationSchema.parse({
       ...JSON.parse(session.configuration),
@@ -334,6 +333,15 @@ export async function createRecorderRecord(
         properties,
         i18n: { en: { title, baseName: title, titleGen: false, description: '' } },
       })
+  if (!source)
+    content.placement.location = await recorderAssociation(
+      ctx.db,
+      session.organisationId,
+      placement,
+      content.placement.geometry,
+      type,
+      content.profile.targetContext,
+    )
   const translation = content.translations.en
   if (source && translation && translation.title.value === source.captureTitle)
     translation.title = { value: title, generated: false }
@@ -350,6 +358,7 @@ export async function createRecorderRecord(
     guard,
     actorId: ctx.user.id,
     contributorId: ctx.user.id,
+    recorderSessionId: sessionId,
     isDraft: source ? Boolean(source.isDraft) : settings.defaults.isDraft,
     isPendingReview: source
       ? Boolean(source.isPendingReview)
@@ -359,13 +368,6 @@ export async function createRecorderRecord(
   const committed = await executeRevisionBatch(ctx.db, guard, [
     ...checks,
     ...plan.statements,
-    ctx.db.insert(featureOrigin).values({
-      featureId,
-      origin: 'field_research',
-      originId: sessionId,
-      recordedAt: new Date().toISOString(),
-      recordedBy: ctx.user.id,
-    }),
     existing
       ? ctx.db
           .update(fieldResearchRecord)

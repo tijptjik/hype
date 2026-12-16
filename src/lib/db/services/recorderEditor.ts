@@ -25,9 +25,10 @@ import { feature } from '../schema/feature'
 import { fieldResearchRecord, fieldResearchSession } from '../schema/fieldResearch'
 // SERVICES
 import {
-  resolveRecorderPoint,
+  resolveRecorderPlacement,
   type RecorderPlacementStorage,
 } from './recorderPlacement'
+import { assertRecorderLocationKind, recorderAssociation } from './recorderAssociation'
 import { readCurrentFeatureRevision, prepareFeatureEdit } from './featureLifecycle'
 import { prepareFeatureEditorialProjection } from './featureRevisionProjection'
 import { readFeatureIntentPolicy } from './featureIntentPolicy'
@@ -144,7 +145,8 @@ function editableRecord(
     !receipt.completed &&
     !current.state.isPublished &&
     !current.retired &&
-    !current.content.placement.location
+    (!current.content.placement.location ||
+      current.content.placement.location.associationVersion.startsWith('recorder:'))
   )
 }
 
@@ -538,15 +540,21 @@ export async function saveRecorderEditor(
     error(403, 'This record is read-only in Recorder')
   if (receipt.modifiedAt !== input.modifiedAt)
     error(409, 'This record changed. Reopen it before saving.')
-  const point = input.placement
-    ? await resolveRecorderPoint(ctx, receipt.sessionId, input.placement, bucket)
-    : null
+  const { point, placement } = input.placement
+    ? await resolveRecorderPlacement(ctx, receipt.sessionId, input.placement, bucket)
+    : { point: null, placement: undefined }
   const type = requireFeatureType(policy.types, input.status.featureType)
-  if (
-    current.content.placement.location &&
-    type.id !== current.content.profile.featureType
-  )
-    error(409, 'Change the type of a linked Feature in HYPE.')
+  const previousLink = current.content.placement.location
+  if (previousLink && !placement && type.id !== current.content.profile.featureType) {
+    const location = await ctx.db.get<{ kind: string }>(
+      sql`SELECT matchingType kind FROM location WHERE id=${previousLink.locationId}`,
+    )
+    assertRecorderLocationKind(
+      location?.kind,
+      type,
+      current.content.profile.targetContext,
+    )
+  }
   const catalogue = new Map(fields.map(field => [field.id, field]))
   for (const id of Object.keys(input.values))
     if (!catalogue.has(id)) error(400, 'Field is not included in this session')
@@ -562,7 +570,7 @@ export async function saveRecorderEditor(
     guard,
     reason: 'Field research record edited',
     validate: () => [],
-    derive: previous => {
+    derive: async previous => {
       // Edit the same locale shown on the device and preserve untouched generation flags.
       const translation =
         previous.translations.en ?? Object.values(previous.translations)[0]
@@ -579,10 +587,25 @@ export async function saveRecorderEditor(
             generated: false,
           }
       }
-      if (input.placement) {
+      if (placement) {
         previous.placement.geometry = point
           ? { type: 'Point', coordinates: point }
           : { type: 'GeometryCollection', geometries: [] }
+        const link = await recorderAssociation(
+          ctx.db,
+          current.state.organisationId,
+          placement,
+          previous.placement.geometry,
+          type,
+          previous.profile.targetContext,
+        )
+        // Retain the accepted evidence and version for a repeated placement.
+        if (
+          link?.locationId !== previous.placement.location?.locationId ||
+          JSON.stringify(link?.acceptedGeometry) !==
+            JSON.stringify(previous.placement.location?.acceptedGeometry)
+        )
+          previous.placement.location = link
       }
       previous.profile.featureType = type.id
       previous.profile.kind = type.kind ?? (type.id === 'business' ? 'place' : 'object')
@@ -612,14 +635,14 @@ export async function saveRecorderEditor(
         previous,
         content,
         source,
-        reclassifyUnlinkedCapture: type.id !== previous.profile.featureType,
+        reclassifyRecorderCapture: type.id !== previous.profile.featureType,
         identity: { actorId: ctx.user.id, preserveDraft: input.status.isDraft },
       })
-      if (input.placement) {
+      if (placement) {
         projection.statements.push(
           ctx.db
             .update(fieldResearchRecord)
-            .set(input.placement)
+            .set(placement)
             .where(eq(fieldResearchRecord.id, input.id)),
         )
       }
