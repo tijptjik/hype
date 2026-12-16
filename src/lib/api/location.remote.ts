@@ -12,6 +12,7 @@ import {
   authorizeFeatureUpdateForSubmission,
 } from '#lib/api/services/authz/index.js'
 // DB
+import { locationBuildingPartParent } from '#lib/db/services/locationBuildingPart.js'
 import { getFeatureSyncPolicy } from '#lib/db/services/featureSyncPolicy.js'
 import { readFeaturePresentationPolicy } from '#lib/db/services/featurePresentationPolicy.js'
 import { rejectedFeatureLocationSourceIds } from '#lib/db/services/locationIdentityRejection.js'
@@ -154,7 +155,27 @@ export const getFeatureLocation = guardedQuery(
       probe,
     })
     if (!decision.allowed) error(403, decision.code ?? 'INSUFFICIENT_ROLE')
-    return getAcceptedFeatureLocation(ctx.db, input.featureId, probe.projectId)
+    const accepted = await getAcceptedFeatureLocation(
+      ctx.db,
+      input.featureId,
+      probe.projectId,
+    )
+    if (!accepted) return null
+    if (accepted.kind !== 'building_part') return { ...accepted, parentLocation: null }
+    // The Feature grants access to its accepted evidence. Current parent facts use directory permissions.
+    let parentScope: string | undefined
+    try {
+      await requireLocationOrganisationManager(ctx, probe.organisationId)
+      parentScope = probe.organisationId
+    } catch (cause) {
+      if (!isHttpError(cause, 403)) throw cause
+    }
+    const parentLocation = await locationBuildingPartParent(
+      ctx.db,
+      accepted.locationId,
+      parentScope,
+    )
+    return { ...accepted, parentLocation }
   },
 )
 
