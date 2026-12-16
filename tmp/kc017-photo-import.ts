@@ -11,7 +11,6 @@ const mode = process.argv[2] ?? 'inspect'
 if (!['inspect', 'apply', 'verify'].includes(mode)) throw new Error('Invalid mode')
 const plan = JSON.parse(await readFile(`${directory}/plan.json`, 'utf8'))
 const sessionId = '5e856112-1f64-457a-8c64-3170e874688b'
-const actorId = 'system:kc017-photo-import-2026-12-16'
 const env: Record<string, string> = {}
 for (const filename of ['.dev.vars', '.env.drizzle.prod.local']) {
   for (const line of (await readFile(filename, 'utf8')).split('\n')) {
@@ -21,6 +20,9 @@ for (const filename of ['.dev.vars', '.env.drizzle.prod.local']) {
 }
 if (env.CLOUDFLARE_DATABASE_ID !== '7786af0e-3782-47f8-b70d-de645ba836ad')
   throw new Error('Wrong database')
+const actorId = env.SUPERADMIN_USERID
+if (actorId !== 'qJpgD5f5wBMvvvLFbUOPnFfSpRiUXdaM')
+  throw new Error('Configured upload attribution changed')
 const endpoint = `https://api.cloudflare.com/client/v4/accounts/${env.CLOUDFLARE_ACCOUNT_ID}/d1/database/${env.CLOUDFLARE_DATABASE_ID}`
 type Query = { sql: string; params: unknown[] }
 function sqlLiteral(value: unknown): string {
