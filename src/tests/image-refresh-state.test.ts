@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { ImageCtx } from '#lib/context/image.svelte.js'
 import { getTaskImageBadgeLabel } from '#lib/client/services/task.js'
 import {
@@ -21,6 +21,29 @@ import {
 } from '#lib/context/feature-query.svelte.js'
 import { CacheCtx } from '#lib/context/cache.svelte.js'
 import { resourceProviders } from '#lib/resources/providers.js'
+
+/** Assert deliberately simulated upload failures without printing their stack traces.
+ * @param stage Upload stage that reports the failures. @param messages Expected error messages in order.
+ * @returns Nothing. The console spy is restored after each test, including failed tests.
+ */
+function expectUploadErrors(
+  stage: 'upload' | 'upload finalize',
+  messages: string[],
+): void {
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+  onTestFinished(() => {
+    try {
+      expect(logged.mock.calls).toEqual(
+        messages.map(message => [
+          `[ImageCtx] ${stage} failed`,
+          expect.objectContaining({ error: expect.objectContaining({ message }) }),
+        ]),
+      )
+    } finally {
+      logged.mockRestore()
+    }
+  })
+}
 
 function createImageResources() {
   const cacheCtx = new CacheCtx(resourceProviders)
@@ -516,6 +539,7 @@ describe('image refresh ownership', () => {
   it.each([false, true])(
     'suppresses retry clicks while active and releases ownership after failure=%s',
     async fail => {
+      expectUploadErrors('upload', fail ? ['Upload failed'] : [])
       const ctx = new ImageCtx({}, createImageResources())
       await ctx.setContext({
         context: { ctxType: ImageContextResource.feature, ctxId: 'feature' },
@@ -557,6 +581,7 @@ describe('image refresh ownership', () => {
   )
 
   it('replays a batch upload confirmation when the user retries a lost acknowledgment', async () => {
+    expectUploadErrors('upload finalize', ['Failed to fetch'])
     const ctx = new ImageCtx({}, createImageResources())
     await ctx.setContext({
       context: { ctxType: ImageContextResource.feature, ctxId: 'feature' },
@@ -596,6 +621,7 @@ describe('image refresh ownership', () => {
   it.each(['unchanged', 'scope', 'file', 'removed', 'options'] as const)(
     'retains single-upload confirmation only for compatible intent: %s',
     async change => {
+      expectUploadErrors('upload', ['Failed to fetch'])
       const app = createImageResources()
       let scope = 'first'
       vi.spyOn(app.resources, 'scopeKey', 'get').mockImplementation(() => scope)
@@ -658,6 +684,11 @@ describe('image refresh ownership', () => {
   )
 
   it('keeps an expired retained confirmation from silently becoming a new upload', async () => {
+    expectUploadErrors('upload', [
+      'Failed to fetch',
+      'Invalid upload token',
+      'Invalid upload token',
+    ])
     const ctx = new ImageCtx({}, createImageResources())
     await ctx.setContext({
       context: { ctxType: ImageContextResource.feature, ctxId: 'feature' },
@@ -691,6 +722,7 @@ describe('image refresh ownership', () => {
   })
 
   it('does not restore retained credentials when an entry is removed during its PUT', async () => {
+    expectUploadErrors('upload finalize', ['Failed to fetch'])
     const ctx = new ImageCtx({}, createImageResources())
     await ctx.setContext({
       context: { ctxType: ImageContextResource.feature, ctxId: 'feature' },
@@ -793,6 +825,10 @@ describe('image refresh ownership', () => {
   ] as const)(
     'preserves committed batch status when completion callbacks fail: %s',
     async scenario => {
+      expectUploadErrors(
+        'upload finalize',
+        scenario === 'finalize-callback' ? ['Finalize failed'] : [],
+      )
       const failedEntry =
         scenario === 'prepare-callback' || scenario === 'finalize-callback'
       const ctx = new ImageCtx({}, createImageResources())
