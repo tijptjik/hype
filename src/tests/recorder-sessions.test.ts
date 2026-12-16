@@ -6,12 +6,18 @@ import {
   listRecorderRecords,
   listRecorderSessions,
 } from '#lib/db/services/recorderSessions.js'
-import { resolveRecorderPoint } from '#lib/db/services/recorderPlacement.js'
+import { resolveRecorderPlacement } from '#lib/db/services/recorderPlacement.js'
 import { recorderIdentifierTags } from '#lib/fieldResearch/recorderIdentifier.js'
 import { mapHash } from '#lib/indoor/releases.js'
 import type { FacadePin, InteriorPin } from '#lib/fieldResearch/recorder.js'
 import { publicationSqlite } from './fixtures/publicationSqlite'
 import type { Database, UserRoleDisco } from '#lib/types.js'
+
+async function resolveRecorderPoint(
+  ...args: Parameters<typeof resolveRecorderPlacement>
+) {
+  return (await resolveRecorderPlacement(...args)).point
+}
 
 const stores: ReturnType<typeof publicationSqlite>[] = []
 afterEach(() => {
@@ -184,6 +190,13 @@ describe('Android shared field sessions', () => {
       description: 'Broken shutter',
       updatedAt: '2026-11-26T10:00:00Z',
       actionRevision: { revisionId: 'revision', version: 3 },
+    })
+    sqlite.exec(
+      `UPDATE featureRevision SET content='{"placement":{"location":{"associationVersion":"recorder:captured"}}}'`,
+    )
+    expect((await listRecorderRecords(maintainer, 'a'))[0].actionRevision).toEqual({
+      revisionId: 'revision',
+      version: 3,
     })
     for (const change of [
       'UPDATE feature SET isPublished=1',
@@ -381,7 +394,10 @@ describe('Android shared field sessions', () => {
         connections: [],
         venue_polygon: layer({}),
         level_polygon: layer({ level_id: 'g' }),
-        unit_polygon: layer({ level_id: 'g', unit_id: 'unit-one' }, [outer, hole]),
+        unit_polygon: layer(
+          { level_id: 'g', unit_id: 'unit-one', canonical_location_id: 'lift' },
+          [outer, hole],
+        ),
         opening_line: layer(),
         amenity_point: layer(),
         occupant_point: layer(),
@@ -410,6 +426,19 @@ describe('Android shared field sessions', () => {
         { spatialRealm: 'interior', locationId, pin },
         bucket,
       )
+    const resolved = await resolveRecorderPlacement(
+      maintainer,
+      'a',
+      { spatialRealm: 'interior', locationId: 'building:tower', pin },
+      bucket,
+    )
+    expect(resolved.placement?.pin).toMatchObject({
+      unitId: 'unit-one',
+      unitLocationId: 'lift',
+    })
+    await expect(interior({ ...pin, unitLocationId: 'wrong' })).rejects.toMatchObject({
+      status: 400,
+    })
     expect(await interior(pin)).toBeNull()
     expect(await interior(pin, 'building:tower')).toEqual([114.1, 22.3])
     await expect(

@@ -4,6 +4,7 @@ import { prepareFeatureDisplayTemplate } from './featureDisplayTemplate'
 import { eq, sql } from 'drizzle-orm'
 // SCHEMA
 import { feature, featureProperty, featurePropertyI18n } from '../schema/feature'
+import { featureOrigin } from '../schema/fieldResearch'
 import { featureImage } from '../schema/image'
 import { featureLocation } from '../schema/location'
 import { featureLocationMembership } from '../schema/locationRelationships'
@@ -47,6 +48,7 @@ export async function prepareNewLifecycleFeature(
   input: RevisionCommand & {
     featureId: string
     isDraft?: boolean
+    recorderSessionId?: string
     isPendingReview?: boolean
     contributorId?: string
     content: FeatureRevisionContent
@@ -60,7 +62,11 @@ export async function prepareNewLifecycleFeature(
   const content = FeatureRevisionContentSchema.parse(input.content)
   // Associations and membership bindings belong to the new identity, not its predecessor.
   if (content.placement.location) {
-    content.placement.location.associationVersion = crypto.randomUUID()
+    const recorderOwned =
+      input.recorderSessionId &&
+      content.placement.location.associationVersion.startsWith('recorder:')
+    content.placement.location.associationVersion =
+      (recorderOwned ? 'recorder:' : '') + crypto.randomUUID()
     for (const member of content.placement.location.memberships)
       member.bindingVersion = crypto.randomUUID()
   }
@@ -148,6 +154,17 @@ export async function prepareNewLifecycleFeature(
     statements: [
       db.insert(feature).values(record as typeof feature.$inferInsert),
       db.insert(lifecycleWriteScope).values({ featureId: input.featureId, token }),
+      ...(input.recorderSessionId
+        ? [
+            db.insert(featureOrigin).values({
+              featureId: input.featureId,
+              origin: 'field_research',
+              originId: input.recorderSessionId,
+              recordedAt: createdAt,
+              recordedBy: input.actorId,
+            }),
+          ]
+        : []),
       ...projection.statements,
       ...displayTemplate,
       prepareRevisionCheck(db, projection.verify),

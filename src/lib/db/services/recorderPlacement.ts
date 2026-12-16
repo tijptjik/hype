@@ -22,19 +22,19 @@ export type RecorderPlacementStorage = MapObjectReader & Partial<Pick<R2Bucket, 
 /** Verify the selected place and floor against this session before the capture transaction.
  * @param ctx Authenticated recorder context. @param sessionId Owning session.
  * @param placement Device selection. @param bucket Published drawing storage.
- * @returns Geographic feature coordinates, from the verified pin or the selected Location.
+ * @returns Verified capture coordinates and placement with the mapped unit identity.
  */
-export async function resolveRecorderPoint(
+export async function resolveRecorderPlacement(
   ctx: Parameters<typeof listRecorderLocations>[0],
   sessionId: string,
   placement?: RecorderPlacement,
   bucket?: RecorderPlacementStorage,
-): Promise<MapPoint | null> {
-  if (!placement) return null
+): Promise<{ point: MapPoint | null; placement: RecorderPlacement | undefined }> {
+  if (!placement) return { point: null, placement }
   const { locationId, spatialRealm, pin } = placement
   if (pin && (pin.realm !== spatialRealm || !locationId))
     error(400, 'Choose a location for this pin.')
-  if (!locationId) return null
+  if (!locationId) return { point: null, placement }
   const places = await listRecorderLocations(ctx, sessionId)
   const assignedPlace = places.find(row => row.id === locationId)
   const place =
@@ -52,9 +52,9 @@ export async function resolveRecorderPoint(
     Math.abs(coordinates[1]) <= 90
       ? coordinates
       : null
-  if (!pin) return locationPoint
+  if (!pin) return { point: locationPoint, placement }
   if (pin.realm === 'exterior') {
-    if ('point' in pin) return pin.point
+    if ('point' in pin) return { point: pin.point, placement }
     const owner = place.exteriorUrl ? place : assignedPlace?.building
     if (!owner || owner.exteriorUrl?.split('/').at(-2) !== pin.assetId)
       error(409, 'Reopen the current exterior model before placing a marker.')
@@ -80,7 +80,7 @@ export async function resolveRecorderPoint(
     } else if (pin.floorId || pin.floorLabel)
       error(400, 'A facade floor needs a reviewed alignment.')
     // Facade percentages belong to a vertical surface, never to geographic Feature geometry.
-    return locationPoint
+    return { point: locationPoint, placement }
   }
 
   // Keep a pixel drawing in its own coordinate space. Use the Location point when the drawing has no geographic pin.
@@ -128,7 +128,11 @@ export async function resolveRecorderPoint(
     )
       error(400, 'Marker percentages do not match the drawing position.')
   }
-  if (!point) return locationPoint
+  // Older clients can select a mapped room without sending its canonical Location ID.
+  const unitLocationId = polygon.properties.canonical_location_id
+  if (pin.unitId && typeof unitLocationId === 'string' && unitLocationId)
+    placement = { ...placement, pin: { ...pin, unitLocationId } }
+  if (!point) return { point: locationPoint, placement }
   if (
     units.length &&
     !data.unit_polygon.features.some(
@@ -139,5 +143,8 @@ export async function resolveRecorderPoint(
     )
   )
     error(400, 'Place the pin inside the selected building part.')
-  return data.coordinateSpace === 'image-pixels' ? locationPoint : point
+  return {
+    point: data.coordinateSpace === 'image-pixels' ? locationPoint : point,
+    placement,
+  }
 }

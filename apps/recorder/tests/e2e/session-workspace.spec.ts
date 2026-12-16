@@ -232,6 +232,7 @@ async function useLocationFixture(
   const editor = {
     id: '',
     title: 'Survey 1',
+    annotation: '',
     description: '',
     photoRevisions: [] as string[],
     revisionId: 'revision-1',
@@ -633,7 +634,12 @@ async function useLocationFixture(
       expect(payload.id).toBe(editor.id)
       if (payload.placement)
         Object.assign(records.find(row => row.id === payload.id)!, payload.placement)
-      Object.assign(editor, payload, { version: editor.version + 1 })
+      const { annotationEdit: annotation, ...edits } = payload
+      if (annotation) {
+        expect(annotation.previous).toBe(editor.annotation)
+        editor.annotation = annotation.value
+      }
+      Object.assign(editor, edits, { version: editor.version + 1 })
       data.saveRecorder = editor
     }
     if (!method || !Object.hasOwn(data, method))
@@ -2057,6 +2063,29 @@ test('edits and reopens single and multiple fixed-choice properties', async ({
     await fields.screenshot({
       path: join(process.env.DEV_RUNNER_ARTIFACTS, 'collapsed-options.png'),
     })
+  }
+})
+
+test('saves and clears a record annotation independently of Description', async ({
+  page,
+}) => {
+  await useLocationFixture(page, true)
+  await openNativeRecorder(page)
+  await page.getByRole('button', { name: 'North tower survey' }).click()
+  const entry = page.getByRole('button', { name: 'Survey 1', exact: true })
+  const description = page.getByLabel('Description', { exact: true })
+  const annotation = page.getByLabel('Annotation', { exact: true })
+  for (const value of ['Inspect again after closing.', '', null]) {
+    await entry.click()
+    await page.getByRole('button', { name: /^Details/ }).click()
+    await expect(description).toHaveValue('')
+    await expect(annotation).toHaveValue(
+      value === '' ? 'Inspect again after closing.' : '',
+    )
+    if (value === null) break
+    await annotation.fill(value)
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(entry).toBeVisible()
   }
 })
 

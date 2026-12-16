@@ -253,6 +253,7 @@ import {
   resolveMapAddressChange,
   type MapAddressChange,
 } from '#lib/locations/resolveMapAddressChange.js'
+import { buildingPartAddress } from '#lib/locations/buildingPartDisplay.js'
 import { locationDistance } from '#lib/locations/searchPresentation.js'
 import { mapAddressDisagreements } from '#lib/addresses/mapAddressDisagreement.js'
 import { exactAddressChangeMatch } from '#lib/addresses/mapAddressChange.js'
@@ -3287,6 +3288,20 @@ const editorAddress = $derived.by((): FeatureAddress => {
     return {
       ...currentFeatureData.addressMeta.address,
     }
+  // A capture can have an accepted Location without an independently authored Feature address.
+  const accepted = acceptedNameSource?.current
+  const position = accepted?.effective.location
+  if (accepted && position && !draftReplacementLocationId && !draftResolutionPending) {
+    const address: FeatureAddress = {
+      ...emptyFeatureAddress(),
+      source: position.address,
+      coordinates: position.geometry.coordinates,
+      matchStatus: position.address.status,
+    }
+    return accepted.parentLocation
+      ? buildingPartAddress(address, accepted.effective.names, accepted.parentLocation)
+      : address
+  }
   // Unsaved and not-yet-migrated records retain their original labels as evidence.
   const fallback = Object.fromEntries(
     Object.entries(ADDRESS_LOCALES).map(([locale, tag]) => [

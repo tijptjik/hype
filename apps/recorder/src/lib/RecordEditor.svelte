@@ -84,13 +84,19 @@ let accessDenied = false
 function snapshot(record: RecorderEditor): string {
   return JSON.stringify({
     title: record.title,
+    annotation: record.annotation ?? '',
     description: record.description ?? '',
     status: record.status,
     values: record.values,
   })
 }
 let savedText = $derived(
-  saved ? (JSON.parse(saved) as Pick<RecorderEditor, 'title' | 'description'>) : null,
+  saved
+    ? (JSON.parse(saved) as Pick<
+        RecorderEditor,
+        'title' | 'description' | 'annotation'
+      >)
+    : null,
 )
 let fieldsDirty = $derived(record !== null && snapshot(record) !== saved)
 let dirty = $derived(fieldsDirty || photos.length > 0)
@@ -270,6 +276,12 @@ async function save(event: SubmitEvent): Promise<void> {
         revisionId: record.revisionId,
         version: record.version,
         modifiedAt: record.modifiedAt,
+        ...((record.annotation ?? '') !== savedText?.annotation && {
+          annotationEdit: {
+            previous: savedText?.annotation ?? '',
+            value: record.annotation ?? '',
+          },
+        }),
         ...(record.title !== savedText?.title && { title: record.title }),
         ...(record.description !== savedText?.description && {
           description: record.description,
@@ -596,6 +608,16 @@ function summary(field: RecorderEditor['fields'][number]): string {
           {t('description')}
           <textarea
             bind:value={record.description}
+            rows="3"
+            maxlength="8192"
+            disabled={busy || !record.editable}
+            class="bg-surface border-line min-w-0 rounded-lg border px-3 py-2 text-base font-normal"
+          ></textarea>
+        </label>
+        <label class="grid gap-1 text-sm font-medium">
+          {t('annotation')}
+          <textarea
+            bind:value={record.annotation}
             rows="3"
             maxlength="8192"
             disabled={busy || !record.editable}

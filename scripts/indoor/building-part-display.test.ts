@@ -1,5 +1,10 @@
 import { expect, test } from 'bun:test'
-import { buildingPartDisplay } from '../../src/lib/locations/buildingPartDisplay'
+import { emptyFeatureAddress } from '../../src/lib/addresses/featureAddress'
+import { createLocalLocationAddress } from '../../src/lib/addresses/localLocationAddress'
+import {
+  buildingPartAddress,
+  buildingPartDisplay,
+} from '../../src/lib/locations/buildingPartDisplay'
 import type { LocationResource } from '../../src/lib/locations/resource'
 
 const part = {
@@ -29,4 +34,19 @@ test('parent display address is preferred and existing part display text wins', 
   expect(buildingPartDisplay(p).en).toBe('KOT 17, Kowloon Tong Station, Suffolk Road')
   p.facts!.location.address.fallbackDisplay = { en: 'Authored location' }
   expect(buildingPartDisplay(p).en).toBe('Authored location')
+})
+
+test('a room inherits building components only in the absence of its own source', () => {
+  const source = emptyFeatureAddress()
+  const addressContent = createLocalLocationAddress({ en: '30 Nga Tsin Wai Road' })
+  addressContent.i18n.en.streetName = 'Nga Tsin Wai Road'
+  const parent = { ...part.parentLocation!, addressContent }
+  const inherited = buildingPartAddress(source, { en: 'Flat B' }, parent)
+  expect(inherited.source.authored?.i18n.en.streetName).toBe('Nga Tsin Wai Road')
+  expect(source.source.authored).toBeUndefined()
+
+  source.source.authored = createLocalLocationAddress({ en: 'Side entrance' })
+  expect(buildingPartAddress(source, { en: 'Flat B' }, parent).source.authored).toEqual(
+    source.source.authored,
+  )
 })

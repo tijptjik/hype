@@ -74,6 +74,7 @@ export const zhHans = {
   choose_from_gallery: '从相册选取',
   record_action_rolled_back: '无法更新「{record}」。请检查连接后再试。',
   record_title: '标题',
+  annotation: '注记',
   description: '描述',
   gallery: '相册',
   photos: '照片',

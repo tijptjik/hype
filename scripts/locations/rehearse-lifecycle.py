@@ -31,10 +31,12 @@ def apply_pending(db, repo, before_migration=None):
             # The D1 ledger insert is inside the same transaction as the schema/data transformation.
             name=path.name.replace("'","''")
             sql = path.read_text()
-            if path.name == '0281_field_research_location_geometry.sql' and db.execute(
+            writers = {'0281_field_research_location_geometry.sql': '0281-accepted-geometry.sql',
+                       '0282_field_research_location_association.sql': '0282-accepted-location.sql'}
+            if path.name in writers and db.execute(
                 "SELECT 1 FROM pragma_table_info('feature') WHERE name='currentRevisionId'"
             ).fetchone():
-                writer = Path(__file__).resolve().parents[2] / 'migrations/pending/feature-lifecycle/0281-accepted-geometry.sql'
+                writer = Path(__file__).resolve().parents[2] / 'migrations/pending/feature-lifecycle' / writers[path.name]
                 sql = writer.read_text() + sql
             db.executescript('BEGIN IMMEDIATE;\n'+sql+f"\nINSERT INTO d1_migrations(name) VALUES('{name}');\nCOMMIT;")
         except Exception:

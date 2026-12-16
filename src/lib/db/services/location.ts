@@ -237,7 +237,10 @@ export async function getAcceptedFeatureLocation(
       and(
         eq(feature.id, featureLocation.featureId),
         eq(feature.projectId, projectId),
-        eq(feature.isDraft, false),
+        or(
+          eq(feature.isDraft, false),
+          sql`${featureLocation.version} GLOB 'recorder:*'`,
+        ),
       ),
     )
     .innerJoin(locationTable, eq(locationTable.id, featureLocation.locationId))

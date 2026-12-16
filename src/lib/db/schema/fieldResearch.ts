@@ -52,6 +52,7 @@ export const fieldResearchRecord = sqliteTable(
   {
     id: text('id').primaryKey(),
     featureId: text('featureId').references(() => feature.id),
+    annotation: text('annotation'),
     captureTitle: text('captureTitle'),
     archivedAt: text('archivedAt'),
     archivedBy: text('archivedBy'),

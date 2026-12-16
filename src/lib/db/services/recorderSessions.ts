@@ -452,7 +452,8 @@ export async function listRecorderRecords(
         AND l.projectId=s.projectId AND l.isArchived=0 AND sl.sessionId IS NOT NULL
         AND EXISTS(SELECT 1 FROM project p JOIN organisation o ON o.id=s.organisationId
           WHERE p.id=s.projectId AND p.isArchived=0 AND o.isArchived=0)
-        AND rev.id IS NOT NULL AND json_extract(rev.content,'$.placement.location') IS NULL
+        AND rev.id IS NOT NULL AND (json_extract(rev.content,'$.placement.location') IS NULL
+          OR json_extract(rev.content,'$.placement.location.associationVersion') GLOB 'recorder:*')
         AND NOT EXISTS(SELECT 1 FROM featureIdentityOperationMember i WHERE i.featureId=f.id AND i.role='input'
           AND NOT EXISTS(SELECT 1 FROM featureIdentityOperationMember o WHERE o.operationId=i.operationId AND o.featureId=f.id AND o.role='output'))
       THEN f.currentRevisionId END actionRevisionId, f.revisionVersion,

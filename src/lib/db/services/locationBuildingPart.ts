@@ -28,18 +28,15 @@ import type { LocationResource } from '#lib/locations/resource.js'
  ************/
 // +++ Building Part Identity
 
-/** Read explicit current containment and retained indoor polygon identity.
- * @param db Authorized request database.
- * @param id Authorized building-part Location ID.
- * @param organisationId Readable organisation scope.
- * @returns Public profile context, without source geometry or private parent facts.
- * @remarks Ambiguous parent assertions are not resolved by proximity or arbitrary ordering.
+/** Resolve a unique readable parent and its structured address for building-part presentation.
+ * @param db Request database. @param id Authorized part. @param organisationId Readable organisation scope.
+ * @returns Parent presentation evidence, or null for ambiguous or missing containment.
  */
-export async function locationBuildingPartContext(
+export async function locationBuildingPartParent(
   db: Database,
   id: string,
   organisationId?: string,
-): Promise<Pick<LocationResource, 'parentLocation' | 'indoorSource'>> {
+): Promise<LocationResource['parentLocation']> {
   const parents = await retryBusyRead(() =>
     db.all<{ id: string; facts: string; physical: number; class: string }>(sql`
     SELECT DISTINCT p.id, content.facts, p.matchingType class, (p.matchingType='building') physical FROM locationMembershipHead r
@@ -107,6 +104,22 @@ export async function locationBuildingPartContext(
       displayAddress,
     }
   }
+  return parentLocation
+}
+
+/** Read explicit current containment and retained indoor polygon identity.
+ * @param db Authorized request database.
+ * @param id Authorized building-part Location ID.
+ * @param organisationId Readable organisation scope.
+ * @returns Public profile context, without source geometry or private parent facts.
+ * @remarks Ambiguous parent assertions are not resolved by proximity or arbitrary ordering.
+ */
+export async function locationBuildingPartContext(
+  db: Database,
+  id: string,
+  organisationId?: string,
+): Promise<Pick<LocationResource, 'parentLocation' | 'indoorSource'>> {
+  const parentLocation = await locationBuildingPartParent(db, id, organisationId)
   // Stable unit IDs survive source refreshes; only published maps receive public deep links.
   const sources = await retryBusyRead(() =>
     db.all<{

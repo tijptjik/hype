@@ -4,7 +4,7 @@
 // ═══════════════════════
 //
 // 1. MIGRATION PREFLIGHT
-// - prepareConvertedGeometryMigration
+// - prepareConvertedFeatureMigrations
 // - pendingMigrations
 // - main
 // ---
@@ -22,14 +22,19 @@ import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { planD1Export, readSchema } from './export-d1'
 
+const convertedWriters = new Map([
+  ['0281_field_research_location_geometry.sql', '0281-accepted-geometry.sql'],
+  ['0282_field_research_location_association.sql', '0282-accepted-location.sql'],
+])
+
 /**
- * Stage the same pending files with the converted Feature writer for migration 0281.
+ * Stage the pending files with the writers for the converted Feature schema.
  * @param stage Private preflight directory.
  * @param target Original Wrangler D1 arguments.
  * @param migrations Ordered pending files from the target ledger.
  * @returns Wrangler arguments and matching files for preflight and apply.
  */
-function prepareConvertedGeometryMigration(
+function prepareConvertedFeatureMigrations(
   stage: string,
   target: string[],
   migrations: string[],
@@ -39,9 +44,10 @@ function prepareConvertedGeometryMigration(
   const files = migrations.map(source => {
     const name = basename(source)
     const destination = join(directory, name)
-    if (name === '0281_field_research_location_geometry.sql') {
+    const file = convertedWriters.get(name)
+    if (file) {
       const writer = readFileSync(
-        'migrations/pending/feature-lifecycle/0281-accepted-geometry.sql',
+        join('migrations/pending/feature-lifecycle', file),
         'utf8',
       )
       writeFileSync(destination, writer + readFileSync(source, 'utf8'))
@@ -164,11 +170,8 @@ async function main(): Promise<void> {
         /\bcurrentRevisionId\b/i.test(object.sql),
     )
     const prepared =
-      converted &&
-      migrations.includes(
-        resolve('migrations/0281_field_research_location_geometry.sql'),
-      )
-        ? prepareConvertedGeometryMigration(stage, target, migrations)
+      converted && migrations.some(file => convertedWriters.has(basename(file)))
+        ? prepareConvertedFeatureMigrations(stage, target, migrations)
         : { target, migrations }
 
     const check = Bun.spawn(

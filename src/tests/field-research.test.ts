@@ -96,6 +96,9 @@ async function fixture(legacyRecords = 0) {
   f.sqlite.exec(
     readFileSync('migrations/0277_field_research_capture_title.sql', 'utf8'),
   )
+  f.sqlite.exec(
+    readFileSync('migrations/0283_field_research_record_annotation.sql', 'utf8'),
+  )
   await f.db.insert(fieldResearchSession).values({
     id: 'session',
     name: 'Internal outing',
@@ -411,8 +414,27 @@ describe('mobile provisional Feature creation', () => {
       '#lib/db/services/recorderEditor.js'
     )
     const original = await readRecorderEditor(ctx, 'original')
+    const note = {
+      id: original.id,
+      version: original.version,
+      revisionId: original.revisionId,
+      modifiedAt: original.modifiedAt,
+      status: original.status,
+      values: original.values,
+      annotationEdit: { previous: '', value: 'Follow up' },
+    }
+    const annotated = await saveRecorderEditor(ctx, note)
+    expect(annotated).toMatchObject({
+      revisionId: original.revisionId,
+      version: original.version,
+      modifiedAt: original.modifiedAt,
+      description: original.description,
+      annotation: 'Follow up',
+    })
+    await expect(saveRecorderEditor(ctx, note)).rejects.toMatchObject({ status: 409 })
     const changed = await saveRecorderEditor(ctx, {
       ...original,
+      annotationEdit: { previous: 'Follow up', value: 'Survey complete' },
       title: 'Market stall',
       description: 'Blue door',
       status: { ...original.status, isDraft: false },
@@ -431,7 +453,9 @@ describe('mobile provisional Feature creation', () => {
     await copy()
     await copy()
     const copied = await readRecorderEditor(ctx, 'copy')
+    expect(changed.annotation).toBe('Survey complete')
     expect(copied).toMatchObject({
+      annotation: '',
       title: changed.title,
       description: changed.description,
       status: changed.status,

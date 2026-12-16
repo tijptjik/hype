@@ -75,7 +75,10 @@ import {
   buildingProfileNames,
 } from '#lib/locations/addressIdentity.js'
 import { buildingPreviewTerms } from '#lib/locations/buildingPreview.js'
-import { buildingPartDisplay } from '#lib/locations/buildingPartDisplay.js'
+import {
+  buildingPartAddress,
+  buildingPartDisplay,
+} from '#lib/locations/buildingPartDisplay.js'
 import {
   emptyFeatureAddress,
   getAddressDisplay,
@@ -248,28 +251,11 @@ const retainedAddress = $derived<FeatureAddress>({
 const presentationAddress = $derived.by(() => {
   // Containment provides display text, not a street-address parsing candidate.
   if (place.kind === 'building_part' && place.parentLocation) {
-    const source = retainedAddress.source
-    const inherited =
-      !source.authored &&
-      !source.canonical &&
-      !source.rawSource.data &&
-      source.status === 'unresolved'
-        ? place.parentLocation.addressContent
-        : undefined
-    const display = buildingPartDisplay(place)
-    return {
-      ...retainedAddress,
-      source: {
-        ...retainedAddress.source,
-        ...(inherited
-          ? {
-              authored: inherited,
-              displayOverrides: { ...display, ...source.displayOverrides },
-            }
-          : {}),
-        fallbackDisplay: display,
-      },
-    }
+    return buildingPartAddress(
+      retainedAddress,
+      place.facts?.names ?? {},
+      place.parentLocation,
+    )
   }
   if (retainedAddress.source.authored || retainedAddress.source.rawSource.data)
     return retainedAddress

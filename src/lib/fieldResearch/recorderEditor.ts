@@ -31,6 +31,7 @@ export type RecorderStatus = {
 }
 export type RecorderEditor = {
   id: string
+  annotation: string
   description: string
   title: string
   revisionId: string
@@ -49,6 +50,7 @@ export type RecorderEdit = Pick<
   'id' | 'revisionId' | 'version' | 'modifiedAt' | 'status' | 'values'
 > &
   Partial<Pick<RecorderEditor, 'title' | 'description'>> & {
+    annotationEdit?: { previous: string; value: string }
     placement?: RecorderPlacement
   }
 
