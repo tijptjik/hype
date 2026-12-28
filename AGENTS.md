@@ -77,14 +77,34 @@
 
 - Use the installed `playwright` package directly with Bun for manual UI checks; do not
   add a dependency solely for this.
-- Run application browser checks on Li using `dev-remote --port 4173 chrome` and its
-  managed Chrome runner. For interaction tests, use
-  `dev-remote --port 4173 chrome bun x   playwright test --config .dotjik-runner/playwright.config.mjs`.
-  Never silently fall back to a local browser when Li is unavailable.
+- Run application interactions on Li through `bun run e2e` or `bun run e2e:recorder`.
+  Both use `dev-remote --port 4173 chrome`, the managed Playwright config and one
+  worker. Pass `--port N` for an existing server on another port. Never fall back to
+  local browsers. The default `dev-remote --port 4173 chrome` smoke still checks admin
+  access and identity. A tagged interaction alone does not replace it.
+- During iteration, select the smallest relevant case. Examples include
+  `bun run e2e station/startup -g '390px'`,
+  `bun run e2e system-tasks/queue -g 'system filters'` and
+  `bun run e2e:recorder session-workspace -g 'saves and clears'`. The first failure
+  stops the batch. Titles and tags are Playwright regexes. Tags such as `@mobile`,
+  `@station`, `@recorder` and `@smoke` cover selected cases only.
+- For a feature, batch relevant directories or specs with the same persona and fixtures,
+  e.g. `bun run e2e forms/phone-validation omnibar/keyboard --max-failures 0`. Paths are
+  relative to the suite root. Recorder builds once per batch. Use `--list` for uncertain
+  selections only. This runs discovery without a browser or build and provides no
+  interaction evidence.
+- For integration, broaden coverage to all affected consumers, run managed lint and
+  typecheck as appropriate and retain existing release gates. Use `--all` only for
+  compatible fixtures and personas. Keep special setup such as
+  `scripts/floorplans/integration.sh` and explicit fixture environment variables in the
+  corresponding dedicated jobs. For stalls, inspect `dev-remote status` and
+  `bun run e2e:timings JOB_ID` before resubmitting.
 - Reuse the checkout's existing development server through `dev-server`; stop owned
   unused instances after verification. For admin checks, the supported local persona is
   `bun run dev:agent admin --port 4173`. Assert the admin identity and access in custom
-  tests; screenshots alone do not establish interaction correctness.
+  tests; screenshots alone do not establish interaction correctness. For fixture-only
+  checks that need no remote bindings, start a fresh server with
+  `HYPE_REMOTE_BINDINGS=0 bun run dev:agent admin --port 4173` if none is running.
 - Launch Chromium with `args: ['--disable-web-security']` for local map verification:
   the development origin otherwise cannot load the external map tiles because of CORS.
 
