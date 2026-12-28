@@ -1,7 +1,7 @@
 // NODE
 import { spawn } from 'node:child_process'
 // CLOUDFLARE
-import { getPlatformProxy } from 'wrangler'
+import { openLocal } from '../cloud/local'
 // LOCAL DEVELOPMENT
 import { getDevPersona } from './config'
 import { seedDevPersonas } from './seed'
@@ -20,10 +20,8 @@ const env: NodeJS.ProcessEnv = {
 }
 getDevPersona(env)
 // Open the same persisted binding as the adapter, with every remote binding disabled.
-const proxy = await getPlatformProxy<{ DB: D1Database }>({
-  configPath: './wrangler.local.toml',
-  remoteBindings: false,
-  ...(env.HYPE_DEV_STATE ? { persist: { path: env.HYPE_DEV_STATE } } : {}),
+const proxy = await openLocal<{ DB: D1Database }>({
+  state: env.HYPE_DEV_STATE,
 })
 try {
   await seedDevPersonas(proxy.env.DB)

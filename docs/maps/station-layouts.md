@@ -517,8 +517,9 @@ The local experiment imports six publication-pinned SaanSeoi Locations and six c
 Brands: Circle K (L1-007), Oliver’s Super Sandwiches (L1-003), Chateraise (L1-141),
 TamJai (L1-096–100), Tei Mou Koon (L1-036), and Chicken Factory (L2-072).
 `scripts/catalogue/import-tko-local.ts` previews by default; `--apply` uses only
-`wrangler.local.toml` with remote bindings disabled. Source documents, downloaded
-artwork, hashes and import receipts are retained in `.research/catalogue/tko/`.
+`cloudflare.resources.local.jsonc` with remote bindings disabled. Source documents,
+downloaded artwork, hashes and import receipts are retained in
+`.research/catalogue/tko/`.
 
 Indoor addresses are separate community corrections with SaanSeoi Organisation
 provenance and the local administrator as actor. Chicken Factory's exact bilingual

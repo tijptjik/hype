@@ -42,7 +42,7 @@ export function localCloudflareResources(outDir: string, state?: string): Plugin
         resolve(directory, '.dev.vars'),
         existsSync(vars) ? resolve(vars) : undefined,
       )
-      // The adapter appends v3, whereas getPlatformProxy takes the final directory.
+      // The adapter appends v3, whereas openLocal takes the final directory.
       if (state) {
         const parent = resolve(outDir, 'persona-state')
         mkdirSync(parent, { recursive: true })

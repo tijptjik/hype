@@ -1,12 +1,13 @@
 // TESTS
 import { afterAll, beforeAll, expect, test } from 'bun:test'
 // NODE
-import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
+// CLOUDFLARE
+import { Miniflare, convertV4MiniflareOptions } from 'miniflare'
 // DRIZZLE
 import { drizzle } from 'drizzle-orm/d1'
 import { eq } from 'drizzle-orm'
@@ -32,9 +33,6 @@ import { parseTarget } from './cli'
 import type { Database } from '../../../src/lib/types'
 import type { R2Bucket } from '@cloudflare/workers-types'
 
-const { Miniflare, convertV4MiniflareOptions } = createRequire(
-  import.meta.resolve('wrangler/package.json'),
-)('miniflare')
 const mf = new Miniflare(
   convertV4MiniflareOptions({
     modules: true,

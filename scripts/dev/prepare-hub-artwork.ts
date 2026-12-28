@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 // CLOUDFLARE
-import { getPlatformProxy } from 'wrangler'
+import { openLocal } from '../cloud/local'
 // TYPES
 import type { R2Bucket } from '@cloudflare/workers-types'
 
@@ -44,11 +44,10 @@ async function main(): Promise<void> {
       return { card, bytes }
     }),
   )
-  const proxy = await getPlatformProxy<{ ASSET_RAW_PRODUCTION: R2Bucket }>({
-    configPath: resolve(root, 'workers/asset-service/wrangler.local.toml'),
-    remoteBindings: false,
-    // The CLI appends v3 to --persist-to; getPlatformProxy expects that final path.
-    persist: { path: resolve(root, '.wrangler/state/asset-service/v3') },
+  const proxy = await openLocal<{ ASSET_RAW_PRODUCTION: R2Bucket }>({
+    assets: true,
+    // The CLI appends v3 to --persist-to; openLocal expects that final path.
+    state: resolve(root, '.wrangler/state/asset-service/v3'),
   })
   try {
     const bucket = proxy.env.ASSET_RAW_PRODUCTION

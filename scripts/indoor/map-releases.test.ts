@@ -3,11 +3,8 @@ import { afterAll, beforeAll, expect, test } from 'bun:test'
 // NODE
 import { readFileSync } from 'node:fs'
 // CLOUDFLARE
-import { createRequire } from 'node:module'
-// Resolve Wrangler's pinned emulator rather than relying on a hoisted transitive package.
-const { Miniflare, convertV4MiniflareOptions } = createRequire(
-  import.meta.resolve('wrangler/package.json'),
-)('miniflare')
+// Use the same directly pinned emulator as the local scripts.
+import { Miniflare, convertV4MiniflareOptions } from 'miniflare'
 // DRIZZLE
 import { drizzle } from 'drizzle-orm/d1'
 import { eq } from 'drizzle-orm'

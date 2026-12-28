@@ -80,12 +80,13 @@ dev-check bun scripts/catalogue/import-mtr-local.ts --apply --refresh-candidates
 dev-check bun scripts/catalogue/import-mtr-local.ts --apply --activate-artwork
 ```
 
-The importer accepts no remote target. It opens `wrangler.local.toml` with remote
-bindings disabled and writes to local D1 and `ASSET_PUBLIC_DEV`. Existing identities are
-matched by exact kind/code; new identities use deterministic IDs. Writes use the normal
-revision service and expected-version guards. Existing logos, reviewed artwork,
-translations and curated categories are preserved. Assets have deterministic immutable
-UUIDs and conflicting bytes are rejected. A rerun resumes an interrupted import.
+The importer accepts no remote target. It opens `cloudflare.resources.local.jsonc` with
+remote bindings disabled and writes to local D1 and `ASSET_PUBLIC_DEV`. Existing
+identities are matched by exact kind/code; new identities use deterministic IDs. Writes
+use the normal revision service and expected-version guards. Existing logos, reviewed
+artwork, translations and curated categories are preserved. Assets have deterministic
+immutable UUIDs and conflicting bytes are rejected. A rerun resumes an interrupted
+import.
 
 Review the ignored `prepared-artwork.json`, `import-receipt.json` and `coverage.json`
 for exact asset coverage and unresolved research. Do not infer corporate ownership from

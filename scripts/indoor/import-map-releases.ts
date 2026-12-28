@@ -2,7 +2,7 @@
 import { resolve } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 // CLOUDFLARE
-import { getPlatformProxy } from 'wrangler'
+import { openLocal } from '../cloud/local'
 // DRIZZLE
 import { drizzle } from 'drizzle-orm/d1'
 import { and, eq, sql } from 'drizzle-orm'
@@ -44,10 +44,10 @@ const entries: {
   sourceDirectory: string
   bundle: string
 }[] = await Bun.file(input).json()
-const proxy = await getPlatformProxy<{
+const proxy = await openLocal<{
   DB: D1Database
   ASSET_RAW_DEV: R2Bucket
-}>({ configPath: './wrangler.local.toml', remoteBindings: false })
+}>()
 try {
   const db = drizzle(proxy.env.DB) as Database
   const bindings = await retryBusyRead(() =>

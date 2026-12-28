@@ -7,7 +7,7 @@
  * Remote mode requires the R2 API environment and an allowed loopback origin (localhost:5173).
  */
 import { chromium } from 'playwright'
-import { getPlatformProxy } from 'wrangler'
+import { openLocal } from '../cloud/local'
 import sharp from 'sharp'
 import { Database } from 'bun:sqlite'
 import { createContributionUploadTransport } from './lib/contribution-upload-transport'
@@ -29,10 +29,8 @@ for (const origin of [userOrigin, adminOrigin])
     throw Error('Only loopback test servers are allowed')
 const artifacts = process.env.HYPE_BROWSER_ARTIFACTS ?? '/tmp/hype-contribution-browser'
 await Bun.$`mkdir -p ${artifacts}`
-const proxy = await getPlatformProxy({
-  configPath: 'wrangler.local.toml',
-  remoteBindings: false,
-  persist: { path: fixture.state },
+const proxy = await openLocal({
+  state: fixture.state,
 })
 const mode = process.env.HYPE_R2_TRANSPORT ?? 'local'
 if (mode !== 'local' && mode !== 'remote') throw Error('Unknown R2 test transport')

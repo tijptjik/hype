@@ -1,5 +1,5 @@
 // CLOUDFLARE
-import { getPlatformProxy } from 'wrangler'
+import { openLocal } from '../cloud/local'
 // DRIZZLE
 import { eq, sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/d1'
@@ -19,10 +19,7 @@ import { executeRevisionBatch } from '../../src/lib/db/services/revisionBatch'
 // TYPES
 import type { Database } from '../../src/lib/types'
 
-const proxy = await getPlatformProxy<{ DB: D1Database }>({
-  configPath: './wrangler.local.toml',
-  remoteBindings: false,
-})
+const proxy = await openLocal<{ DB: D1Database }>()
 try {
   const db = drizzle(proxy.env.DB) as Database
   const owners = await db.all<{ org: string; project: string; code: string }>(sql`

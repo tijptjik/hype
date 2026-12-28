@@ -2,7 +2,7 @@
 import { readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { resolve, sep } from 'node:path'
 // DATABASE
-import { getPlatformProxy } from 'wrangler'
+import { openLocal } from '../cloud/local'
 import { drizzle } from 'drizzle-orm/d1'
 // DOMAIN
 import { applyUnresolvedFeatureSplit } from '../../src/lib/db/services/locationSplit'
@@ -45,10 +45,8 @@ async function main(): Promise<void> {
   if (new Set(plans.map(plan => plan.featureId)).size !== plans.length)
     throw new Error('Duplicate Feature in split manifest')
   process.umask(0o077)
-  const platform = await getPlatformProxy<{ DB: D1Database }>({
-    configPath: './wrangler.local.toml',
-    remoteBindings: false,
-    persist: { path: state },
+  const platform = await openLocal<{ DB: D1Database }>({
+    state,
   })
   const counts: Record<string, number> = {}
   const outcomes: Array<{ featureId: string; status: string }> = []

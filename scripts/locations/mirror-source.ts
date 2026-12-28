@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync } from '
 import { dirname } from 'node:path'
 import { parseArgs } from 'node:util'
 // DATABASE
-import { getPlatformProxy } from 'wrangler'
+import { openLocal } from '../cloud/local'
 import { drizzle } from 'drizzle-orm/d1'
 // SOURCE
 import { mirrorSourceSubset } from './lib/mirror-source-subset'
@@ -54,19 +54,14 @@ async function main(): Promise<void> {
   let source:
     | ReturnType<typeof import('./lib/local-source-api').openLocalSourceApi>
     | undefined
-  let proxy:
-    | Awaited<ReturnType<typeof getPlatformProxy<{ DB: D1Database }>>>
-    | undefined
+  let proxy: Awaited<ReturnType<typeof openLocal<{ DB: D1Database }>>> | undefined
   try {
     // Load the sibling API only when explicit sealed local source exports are supplied.
     if (values['source-export'] && values['current-export']) {
       const { openLocalSourceApi } = await import('./lib/local-source-api')
       source = openLocalSourceApi(values['source-export'], values['current-export'])
     }
-    proxy = await getPlatformProxy<{ DB: D1Database }>({
-      configPath: './wrangler.local.toml',
-      remoteBindings: false,
-    })
+    proxy = await openLocal<{ DB: D1Database }>()
     const db = drizzle(proxy.env.DB) as Database
     await mirrorSourceSubset({
       db,
