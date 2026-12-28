@@ -633,8 +633,8 @@ afterward. The authenticated admin route was not exercised end to end. Repositor
 checking still reports ten unrelated errors; the changed analytics files have no
 diagnostics.
 
-Local configuration correction: `wrangler.local.toml` also supplies the production
-analytics database and queue IDs. This is the configuration selected by
+Local configuration correction: `cloudflare.resources.local.jsonc` also supplies the
+production analytics database and queue IDs. This is the configuration selected by
 `HYPE_LOCAL_R2=1` / `dev:agent`; omitting these variables produced the Data tab's
 "analytics database is not configured" error. A read through this configuration's actual
 platform proxy now returns D1 metrics. The same credentials return page views for

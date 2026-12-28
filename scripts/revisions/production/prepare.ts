@@ -86,7 +86,7 @@ export function releaseSourceFiles(): string[] {
         [
           'package.json',
           'bun.lock',
-          'wrangler.toml',
+          'cloudflare.resources.jsonc',
           'vite.config.ts',
           'svelte.config.js',
           'tsconfig.json',

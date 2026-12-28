@@ -1,9 +1,7 @@
-// NODE
-import { readFileSync } from 'node:fs'
 // CLOUDFLARE
 import { bindings, type WorkerConfig } from 'cf/config'
 // CONFIGURATION
-import { parse } from 'smol-toml'
+import { readResources } from './resources.ts'
 import { z } from 'zod'
 
 const resource = z.object({ binding: z.string(), remote: z.boolean().optional() })
@@ -77,8 +75,8 @@ export function hypeConfig(
   ) {
     throw new Error('Development personas require local bindings')
   }
-  const path = local ? 'wrangler.local.toml' : 'wrangler.toml'
-  const root = inventory.parse(parse(readFileSync(path, 'utf8')))
+  const path = local ? 'cloudflare.resources.local.jsonc' : 'cloudflare.resources.jsonc'
+  const root = inventory.parse(readResources(path))
   const selected =
     target === 'preview' || target === 'production' ? root.env?.[target] : root
   if (!selected || selected.vars.ENVIRONMENT !== (target || 'local')) {

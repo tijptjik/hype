@@ -4,17 +4,20 @@ import { describe, expect, it } from 'bun:test'
 import { readFileSync } from 'node:fs'
 // CONFIGURATION
 import { parse } from 'smol-toml'
+import { parse as parseJsonc } from 'jsonc-parser'
 import { services, standaloneConfig } from './standalone'
 import { deployStandalone, verifyStandaloneBuild } from './deploy-standalone'
 
 describe('standalone CF deployments', () => {
   for (const service of services) {
-    const json = service.endsWith('-refresh')
+    const json = service.endsWith('-refresh') || service === 'asset-service'
     const text = readFileSync(
-      `workers/${service}/wrangler.${json ? 'jsonc' : 'toml'}`,
+      service === 'asset-service'
+        ? 'workers/asset-service/cloudflare.resources.jsonc'
+        : `workers/${service}/wrangler.${json ? 'jsonc' : 'toml'}`,
       'utf8',
     )
-    const root = json ? JSON.parse(text) : parse(text)
+    const root = json ? parseJsonc(text) : parse(text)
     for (const mode of ['preview', 'production']) {
       const target = root.env[mode]
       if (!target) continue

@@ -38,9 +38,9 @@ bun run ...
   derived assets in \`hype-assets-dev\`)`
 - `dev:local`: `local compute + local queues + local R2 simulation`
 - `dev:asset-service:local`:
-  `local asset worker code + remote R2 bindings from \`workers/asset-service/wrangler.toml\``
+  `local asset worker code + remote R2 bindings from \`workers/asset-service/cloudflare.resources.jsonc\``
 - `dev:asset-service:simulated`:
-  `local asset worker code + local R2 simulation from \`workers/asset-service/wrangler.local.toml\``
+  `local asset worker code + local R2 simulation from \`workers/asset-service/cloudflare.resources.local.jsonc\``
 - `dev:cf:preview`:
   `local compute + preview remote D1/R2 + local preview queue simulation`
 - `dev:cf:prod`: `local compute + prod remote D1/R2 + local prod queue simulation`

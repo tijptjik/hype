@@ -144,7 +144,7 @@
       }
     },
     {
-      "includes": ["**/tsconfig*.json"],
+      "includes": ["**/tsconfig*.json", "**/cloudflare.resources*.jsonc"],
       "json": {
         "parser": {
           "allowComments": true

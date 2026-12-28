@@ -132,6 +132,8 @@
         "husky": "^9.1.7",
         "inquirer": "^16.0.3",
         "jsdom": "^31.3.0",
+        "jsonc-parser": "3.3.1",
+        "miniflare": "5.20261217.1",
         "node-gyp": "^13.2.0",
         "postcss": "^8.5.35",
         "smol-toml": "^1.4.2",

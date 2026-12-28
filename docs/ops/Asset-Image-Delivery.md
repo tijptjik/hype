@@ -93,7 +93,7 @@ investigating missing coverage.
 
 ## Production Configuration
 
-`workers/asset-service/wrangler.toml` currently configures production as:
+`workers/asset-service/cloudflare.resources.jsonc` currently configures production as:
 
 | Setting                                | Value | Effect                                                                 |
 | -------------------------------------- | ----- | ---------------------------------------------------------------------- |

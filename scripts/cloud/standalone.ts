@@ -1,5 +1,3 @@
-// NODE
-import { readFileSync } from 'node:fs'
 // CLOUDFLARE
 import {
   bindings,
@@ -9,7 +7,7 @@ import {
   type WorkerConfig,
 } from 'cf/config'
 // CONFIGURATION
-import { parse } from 'smol-toml'
+import { readResources } from './resources.ts'
 import { z } from 'zod'
 
 export const services = [
@@ -63,16 +61,18 @@ const assetStage = z.object({
 
 /** Keep the asset operator scripts and CF on the same bucket inventory. */
 function assets(stage: Stage | 'development' | 'simulated'): WorkerConfig {
-  const file = stage === 'simulated' ? 'wrangler.local.toml' : 'wrangler.toml'
-  const root = parse(
-    readFileSync(
-      new URL('../../workers/asset-service/' + file, import.meta.url),
-      'utf8',
-    ),
+  const file =
+    stage === 'simulated'
+      ? 'cloudflare.resources.local.jsonc'
+      : 'cloudflare.resources.jsonc'
+  const root = readResources(
+    new URL('../../workers/asset-service/' + file, import.meta.url),
   )
   const local = stage === 'development' || stage === 'simulated'
   const selected = assetStage.parse(
-    local ? root : z.record(z.string(), z.unknown()).parse(root.env)[stage],
+    local
+      ? root
+      : z.object({ env: z.record(z.string(), z.unknown()) }).parse(root).env[stage],
   )
   const env: NonNullable<WorkerConfig['env']> = {}
   for (const [key, value] of Object.entries(selected.vars))
@@ -119,7 +119,7 @@ export function standaloneConfig(
   mode: string | undefined,
 ): { accountId: string; worker: WorkerConfig } {
   const root = inventory.parse(
-    parse(readFileSync(new URL('../../wrangler.toml', import.meta.url), 'utf8')),
+    readResources(new URL('../../cloudflare.resources.jsonc', import.meta.url)),
   )
   const base = {
     entrypoint: './src/index.ts',
