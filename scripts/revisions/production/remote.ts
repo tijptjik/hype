@@ -1,7 +1,7 @@
 // NODE
 import { readFileSync, writeFileSync } from 'node:fs'
 // CLOUDFLARE
-import { getPlatformProxy } from 'wrangler'
+import { openRemote } from '../../cloud/remote.ts'
 // ROLLOUT
 import {
   abortBeforeMigration,
@@ -56,11 +56,8 @@ async function main(): Promise<void> {
       `hype-db-${config.vars.ENVIRONMENT === 'production' ? 'prod' : 'preview'}`
   )
     throw new Error('Rollout binding/target differs')
-  const proxy = await getPlatformProxy<{ DB: D1Database }>({
+  const proxy = await openRemote<{ DB: D1Database }>({
     configPath,
-    envFiles: [],
-    persist: false,
-    remoteBindings: true,
   })
   try {
     const db = proxy.env.DB

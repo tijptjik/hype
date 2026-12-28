@@ -3,7 +3,9 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { resolve, join } from 'node:path'
 // CLOUDFLARE
-import { getPlatformProxy } from 'wrangler'
+import { openRemote } from '../../cloud/remote.ts'
+import { openLocal } from '../../cloud/local.ts'
+import { d1Target } from '../../cloud/d1.ts'
 // DRIZZLE
 import { drizzle } from 'drizzle-orm/d1'
 // TYPES
@@ -26,43 +28,42 @@ export async function openStorage(
   publish: boolean,
 ): Promise<{ db: Database; bucket: R2Bucket; dispose: () => Promise<void> }> {
   const root = resolve(import.meta.dir, '../../..')
-  type Binding = {
-    binding: string
-    database_name: string
-    database_id: string
-    migrations_dir?: string
-  }
-  type Environment = { d1_databases: Binding[] }
-  const config = Bun.TOML.parse(
-    await Bun.file(join(root, 'wrangler.toml')).text(),
-  ) as Environment & { account_id: string; env: { production: Environment } }
-  const environment = target === 'prod' ? config.env.production : config
-  const database = environment.d1_databases.find(
-    (binding: Binding) => binding.binding === 'DB',
-  )
-  if (!database?.database_id) throw new Error('Missing target D1 configuration')
   const bucketName = target === 'prod' ? 'hype-assets-raw-prod' : 'hype-assets-raw-dev'
   const temporary = await mkdtemp(join(tmpdir(), 'hype-indoor-bindings-'))
-  const configPath = join(temporary, 'wrangler.json')
-  await Bun.write(
-    configPath,
-    JSON.stringify({
-      name: 'hype-indoor-dataops',
-      account_id: config.account_id,
-      compatibility_date: '2026-11-01',
-      d1_databases: [
-        { ...database, migrations_dir: undefined, remote: target === 'prod' },
-      ],
-      r2_buckets: [
-        { binding: 'MAPS', bucket_name: bucketName, remote: target === 'prod' },
-      ],
-    }),
-  )
-  const proxy = await getPlatformProxy<{ DB: D1Database; MAPS: R2Bucket }>({
-    configPath,
-    persist: { path: join(root, '.wrangler/state/v3') },
-    remoteBindings: target === 'prod',
-    envFiles: [],
+  const proxy = await (async () => {
+    if (target === 'local') {
+      const local = await openLocal<{ DB: D1Database; ASSET_RAW_DEV: R2Bucket }>({
+        state: join(root, '.wrangler/state/v3'),
+      })
+      return {
+        env: { DB: local.env.DB, MAPS: local.env.ASSET_RAW_DEV },
+        dispose: local.dispose,
+      }
+    }
+    if (target !== 'prod') throw new Error('Unknown indoor database target')
+    const database = d1Target('prod')
+    const configPath = join(temporary, 'wrangler.json')
+    await Bun.write(
+      configPath,
+      JSON.stringify({
+        name: 'hype-indoor-dataops',
+        account_id: database.accountId,
+        compatibility_date: '2026-11-01',
+        d1_databases: [
+          {
+            binding: 'DB',
+            database_name: 'hype-db-prod',
+            database_id: database.id,
+            remote: true,
+          },
+        ],
+        r2_buckets: [{ binding: 'MAPS', bucket_name: bucketName, remote: true }],
+      }),
+    )
+    return openRemote<{ DB: D1Database; MAPS: R2Bucket }>({ configPath })
+  })().catch(async error => {
+    await rm(temporary, { recursive: true, force: true })
+    throw error
   })
   const original = proxy.env.MAPS
   const bucket =

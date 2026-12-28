@@ -1,10 +1,11 @@
 // NODE
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 // CLOUDFLARE
-import { getPlatformProxy } from 'wrangler'
+import { openRemote } from './remote.ts'
+import { standaloneConfig } from './standalone.ts'
 // SERVICES
 import { prepareDivisions } from '../dev/prepare-divisions'
 import { apiRead, geocodeSchema } from '../../workers/division-refresh/src/api'
@@ -30,12 +31,14 @@ export async function prepareRemoteDivisions(args: string[]): Promise<void> {
       'Usage: node --import tsx scripts/cloud/prepare-divisions.ts <production|preview> [--apply]',
     )
   }
-  const config = JSON.parse(
-    await readFile('workers/division-refresh/wrangler.jsonc', 'utf8'),
-  )
-  const environment = config.env[target]
+  const { accountId, worker } = standaloneConfig('division-refresh', target)
+  const database = worker.env?.DB
+  const base = worker.env?.SAANSEOI_BASE_URL
+  if (!database || !base) throw new Error('Missing division bindings')
+  if (database.type !== 'd1' || !database.id || base.type !== 'text')
+    throw new Error('Invalid division bindings')
   const api = {
-    baseUrl: environment.vars.SAANSEOI_BASE_URL as string,
+    baseUrl: base.value,
     token: process.env.SAANSEOI_API_KEY,
   }
   if (mode === '--apply') {
@@ -64,31 +67,21 @@ export async function prepareRemoteDivisions(args: string[]): Promise<void> {
       configPath,
       JSON.stringify({
         name: 'hype-division-operator',
-        compatibility_date: config.compatibility_date,
-        compatibility_flags: config.compatibility_flags,
-        env: {
-          [target]: {
-            d1_databases: environment.d1_databases.map(
-              (binding: {
-                binding: string
-                database_name: string
-                database_id: string
-              }) => ({
-                binding: binding.binding,
-                database_name: binding.database_name,
-                database_id: binding.database_id,
-                remote: true,
-              }),
-            ),
+        account_id: accountId,
+        compatibility_date: worker.compatibilityDate,
+        compatibility_flags: worker.compatibilityFlags,
+        d1_databases: [
+          {
+            binding: 'DB',
+            database_name: database.name,
+            database_id: database.id,
+            remote: true,
           },
-        },
+        ],
       }),
     )
-    const proxy = await getPlatformProxy<{ DB: D1Database }>({
+    const proxy = await openRemote<{ DB: D1Database }>({
       configPath,
-      environment: target,
-      remoteBindings: true,
-      persist: false,
     })
     try {
       const db = proxy.env.DB.withSession('first-primary')

@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto'
 import { pathToFileURL } from 'node:url'
 // CLOUDFLARE
-import { getPlatformProxy } from 'wrangler'
+import { openRemote } from '../../cloud/remote.ts'
 // RELEASE
 import manifest from './unison-assets.json' with { type: 'json' }
 // TYPES
@@ -84,14 +84,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       'Usage: node scripts/locations/exterior/stage-unison-assets.ts [--apply]',
     )
   const apply = args[0] === '--apply'
-  const proxy = await getPlatformProxy<{
+  const proxy = await openRemote<{
     ASSET_RAW_DEV: R2Bucket
     ASSET_RAW_PRODUCTION: R2Bucket
   }>({
-    configPath: 'wrangler.toml',
+    configPath: 'cloudflare.resources.jsonc',
     environment: 'production',
-    remoteBindings: true,
-    persist: false,
   })
   try {
     const count = await stageUnisonAssets(
