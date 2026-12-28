@@ -1,5 +1,7 @@
 #!/bin/bash
 
+set -eo pipefail
+
 # Check FK violations step by step
 # Usage: ./check_fk_step_by_step.sh
 
@@ -15,15 +17,14 @@ check_fk() {
     echo "📋 $description"
     echo "SQL: $sql"
     
-    result=$(bunx wrangler d1 execute hype-db-local --local --command="$sql" 2>/dev/null | tail -n +7 | head -n -1 | grep -E '^│' | wc -l)
-    
-    if [ "$result" -gt 1 ]; then
-        violations=$((result - 2))  # Subtract header and separator lines
+    result=$(bun scripts/cloud/d1.ts inspect local "$sql")
+    violations=$(jq -er 'length' <<< "$result")
+    if [ "$violations" -gt 0 ]; then
         echo "❌ Found $violations violations"
         
         # Show actual violations
         echo "Violations:"
-        bunx wrangler d1 execute hype-db-local --local --command="$sql" 2>/dev/null
+        jq . <<< "$result"
     else
         echo "✅ No violations found"
     fi

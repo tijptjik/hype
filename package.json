@@ -50,7 +50,7 @@
     "db:migration:new:empty": "drizzle-kit generate --custom --name",
     "db:migration:run:local": "bun run scripts/dev/check-migration-cascades.ts local",
     "db:migration:run:cf:prod": "bun run scripts/dev/check-migration-cascades.ts prod",
-    "db:check:cf:preview": "bunx wrangler d1 execute hype-db-preview --remote --config wrangler.toml --env preview --command 'SELECT currentRevisionId FROM feature LIMIT 0'",
+    "db:check:cf:preview": "bun run scripts/cloud/d1.ts check-preview",
     "db:migration:run:cf:preview": "bun run scripts/dev/check-migration-cascades.ts preview",
     "db:sync:map:styles:local": "bun run scripts/sync-map-styles.ts local",
     "db:sync:map:styles:preview": "bun run scripts/sync-map-styles.ts preview",

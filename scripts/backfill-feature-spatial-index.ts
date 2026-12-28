@@ -1,7 +1,7 @@
 // NODE
-import { execFile } from 'node:child_process'
-import { promisify } from 'node:util'
 import { setTimeout as delay } from 'node:timers/promises'
+// CLOUDFLARE
+import { batchD1, d1Target } from './cloud/d1'
 // ZOD
 import { z } from 'zod'
 // BACKFILL
@@ -35,7 +35,6 @@ type FeatureSpatialBackfillOptions = {
 // - runFeatureSpatialBackfill
 // ---
 
-const execFileAsync = promisify(execFile)
 const queryResult = z.array(
   z.object({
     success: z.boolean(),
@@ -110,57 +109,24 @@ export function parseFeatureSpatialBackfillOptions(
 }
 
 /**
- * Executes explicit-target SQL through Wrangler's existing authentication setup.
+ * Executes explicit-target SQL through CF's configured authentication.
  * @param options Validated target.
  * @param sql SQL text built from stored values with SQL quoting.
  * @returns Parsed successful D1 statement results.
  */
 async function executeSql(
   options: FeatureSpatialBackfillOptions,
-  sql: string,
+  sql: string | string[],
 ): Promise<z.infer<typeof queryResult>> {
-  const databaseName =
-    options.stage === 'production' ? 'hype-db-prod' : `hype-db-${options.stage}`
-  const args = [
-    'wrangler',
-    'd1',
-    'execute',
-    databaseName,
-    options.remote ? '--remote' : '--local',
-    '--json',
-    '--command',
-    sql,
-  ]
-  if (options.remote) args.push('--env', options.stage)
-  // argv preserves SQL as data; no shell interprets stored geometry or feature IDs.
+  const target = d1Target(options.stage === 'production' ? 'prod' : options.stage)
+  // SQL stays in a private batch file. No shell interprets stored geometry or feature IDs.
   // Conditional writes are idempotent, so short local D1 lock retries cannot overwrite edits.
   for (let attempt = 0; ; attempt++) {
     try {
-      const { stdout } = await execFileAsync('bun', args, {
-        maxBuffer: 8 * 1024 * 1024,
-        env: { ...process.env, WRANGLER_SEND_METRICS: 'false' },
-      })
-      const results = queryResult.parse(JSON.parse(stdout))
-      if (results.some(result => !result.success))
-        throw new Error('D1 spatial backfill statement failed')
-      return results
+      return queryResult.parse(await batchD1(target, Array.isArray(sql) ? sql : [sql]))
     } catch (error) {
-      let message = 'D1 spatial backfill command failed'
-      if (
-        error &&
-        typeof error === 'object' &&
-        'stdout' in error &&
-        typeof error.stdout === 'string'
-      ) {
-        try {
-          const output = z
-            .object({ error: z.object({ text: z.string() }) })
-            .parse(JSON.parse(error.stdout))
-          message = output.error.text
-        } catch {
-          /* Keep the concise error; subprocess arguments contain the full SQL payload. */
-        }
-      } else if (error instanceof Error) message = error.message
+      const message =
+        error instanceof Error ? error.message : 'D1 spatial backfill command failed'
       if (attempt < 3 && /SQLITE_BUSY|database is locked/.test(message)) {
         await delay(200 * (attempt + 1))
         continue
@@ -229,7 +195,7 @@ export async function runFeatureSpatialBackfill(
     const statements = featureSpatialBackfillStatements(rows)
     skipped += rows.length - statements.length
     if (!options.dryRun && statements.length) {
-      const written = await executeSql(options, statements.join('\n'))
+      const written = await executeSql(options, statements)
       indexed += written.reduce(
         (count, statement) => count + statement.results.length,
         0,
