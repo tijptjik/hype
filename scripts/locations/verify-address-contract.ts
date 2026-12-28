@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 // TYPESCRIPT
-import ts from 'typescript'
+import ts from 'typescript-legacy'
 // DOMAIN
 import {
   LocalAddressI18nSchema,

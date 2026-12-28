@@ -15,6 +15,7 @@
     "check": "cargo check --locked --no-default-features --features wasm --target wasm32-unknown-unknown"
   },
   "devDependencies": {
-    "typescript": "^5.9.3"
+    "typescript": "7.1.2",
+    "typescript-legacy": "npm:typescript@6.0.3"
   }
 }

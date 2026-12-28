@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
-import ts from 'typescript'
+import ts from 'typescript-legacy'
 import { and, eq, ne, sql } from 'drizzle-orm'
 import { sqliteTable, text, SQLiteSyncDialect } from 'drizzle-orm/sqlite-core'
 import { z } from 'zod'

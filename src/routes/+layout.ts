@@ -1,6 +1,7 @@
 import { getLocaleKey } from '#lib/i18n.js'
 import { getTitleEnvironmentLabel, resolveTitle } from '#lib/navigation/title.js'
 // TYPES
+import type { LayoutLoadEvent } from './$types'
 import type { HubOptsExtended } from '#lib/db/zod/schema/hub.types.js'
 import type { TitleEnvironmentLabel } from '#lib/bits/patterns/panels/panel.types.js'
 
@@ -14,7 +15,7 @@ export const trailingSlash = 'never'
  * @param event - Universal layout event with server-provided data.
  * @returns Localized hub metadata and the active local development persona.
  */
-export async function load({ data }) {
+export async function load({ data }: LayoutLoadEvent) {
   const hub = data.hub as HubOptsExtended
   const localeKey = getLocaleKey()
   const localizedHubI18n = hub.i18n?.[localeKey]

@@ -70,7 +70,7 @@ describe('floor visibility before camera travel', () => {
 })
 
 describe('building orbit anchor', () => {
-  const flat = { ...projection, unproject: (p: number[]) => p } as StationProjection
+  const flat: StationProjection = { ...projection, unproject: p => p }
 
   test('anchors on a floor when the viewport centre falls in a courtyard', () => {
     const courtyard = floor([rectangle(-10, -10, 20, 20), rectangle(-4, -4, 8, 8)])

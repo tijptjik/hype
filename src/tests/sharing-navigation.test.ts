@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs'
 // TESTS
 import { expect, it, vi } from 'vitest'
-import ts from 'typescript'
+import ts from 'typescript-legacy'
 
 // Execute the actual layout function and effect so navigation cleanup remains under test.
 const component = readFileSync('src/routes/(public)/+layout.svelte', 'utf8')

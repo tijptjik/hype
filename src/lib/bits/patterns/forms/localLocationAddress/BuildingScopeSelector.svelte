@@ -13,7 +13,7 @@ let {
   value?: string
   disabled?: boolean
 } = $props()
-let dialog: HTMLDialogElement
+let dialog = $state<HTMLDialogElement>()
 let managing = $state(false)
 </script>
 <label class="grid min-w-0 gap-1 text-sm font-medium">
@@ -37,7 +37,7 @@ let managing = $state(false)
     class="text-primary text-left text-xs underline"
     onclick={() => {
       managing = true
-      dialog.showModal()
+      dialog?.showModal()
     }}
   >
     Edit building relationships

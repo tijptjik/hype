@@ -40,6 +40,11 @@ jobs:
       - name: "GIT :: Checkout"
         uses: actions/checkout@v4
 
+      - name: "INSTALL :: Node for Cloudflare tooling"
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
       - name: "INSTALL :: Bun"
         uses: oven-sh/setup-bun@v2
         with:
@@ -77,6 +82,11 @@ jobs:
         with:
           # The change check below compares the complete pushed range, not just HEAD^.
           fetch-depth: 0
+
+      - name: "INSTALL :: Node for Cloudflare tooling"
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
 
       - name: "INSTALL :: Bun"
         uses: oven-sh/setup-bun@v2

@@ -1,11 +1,16 @@
-import { error } from '@sveltejs/kit'
+import { error, type RequestHandler } from '@sveltejs/kit'
 import {
   getOriginalsBucketForStage,
   readManifestVersion,
   toImageStage,
 } from '#lib/images/storage.js'
 
-export const GET = async ({ params, locals }) => {
+/**
+ * Serve the requested image resource for the selected stage.
+ * @param event - Image path and request-local platform bindings.
+ * @returns The requested image resource.
+ */
+export const GET: RequestHandler = async ({ params, locals }) => {
   const { platform } = locals
   const segments = (params.path ?? '').split('/').filter(Boolean)
   if (segments.length === 0) throw error(400, 'Invalid image path')

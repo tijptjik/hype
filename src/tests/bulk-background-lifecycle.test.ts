@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs'
 // TESTS
 import { expect, it, vi } from 'vitest'
-import ts from 'typescript'
+import ts from 'typescript-legacy'
 // SERVICES
 import { BackgroundJobs } from '#lib/context/backgroundJobs.svelte.js'
 import { runBulkCommands } from '#lib/client/services/bulkCommands.js'

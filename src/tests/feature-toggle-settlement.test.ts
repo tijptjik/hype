@@ -4,7 +4,7 @@ import { submissionErrorMessage } from '#lib/forms/submissionError.js'
 import { readFileSync } from 'node:fs'
 // TESTS
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import ts from 'typescript'
+import ts from 'typescript-legacy'
 // SVELTE
 import { flushSync, untrack } from 'svelte'
 import { compileModule } from 'svelte/compiler'

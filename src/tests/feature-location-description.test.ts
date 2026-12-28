@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import ts from 'typescript'
+import ts from 'typescript-legacy'
 import { describe, expect, it } from 'vitest'
 import { addressLocationNames } from '#lib/locations/addressIdentity.js'
 import { emptyFeatureAddress } from '#lib/addresses/featureAddress.js'

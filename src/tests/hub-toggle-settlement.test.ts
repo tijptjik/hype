@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs'
 // TESTS
 import { describe, expect, it, vi } from 'vitest'
-import ts from 'typescript'
+import ts from 'typescript-legacy'
 
 /** Runs the Hub route handler with controllable transport and route ownership. */
 function setup() {

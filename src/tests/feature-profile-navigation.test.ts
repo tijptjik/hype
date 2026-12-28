@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import ts from 'typescript'
+import ts from 'typescript-legacy'
 import { describe, expect, it, vi } from 'vitest'
 
 // Exercise the route's real loader without mounting its map, header, and remote-form contexts.

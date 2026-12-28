@@ -20,26 +20,22 @@
 
 ## Overview
 
-This application uses a **build promotion architecture** designed for:
-
-- **Consistency**: Same build artifacts across environments
-- **Speed**: No rebuilding for production deployments
-- **Reliability**: Tested builds promoted to production
-- **Efficiency**: Optimized CI/CD with intelligent caching
+The SvelteKit app uses Cloudflare adapter 10 and the CF CLI. D1 operations, the asset
+service, and the separate queue consumers still use Wrangler.
 
 ## Build Promotion Strategy
 
-### Core Principle
+Build each target separately with `bun run build:cf:preview` or `bun run build:cf:prod`.
+These commands set both the Vite mode and `CLOUDFLARE_ENV`. A plain build has local
+bindings. The generated `.cloudflare/output/v1` tree includes environment-specific
+resources.
 
-Instead of building separately for each environment, we build once for preview and
-promote the same artifacts to production with different runtime configuration.
-
-### Benefits
-
-- **Faster Deployments**: Production deploys in ~30s vs ~3min
-- **Identical Artifacts**: What you test is what you deploy
-- **Reduced Risk**: No build-time differences between environments
-- **Cost Efficiency**: Less compute time and resources
+The release scripts apply D1 migrations and deploy the asset service. Then
+`scripts/cloud/deploy-worker.ts` copies the build into a private temporary directory,
+checks the account, mode, Worker, database, entrypoint, assets and configured domains,
+and adds current hub domains to the copy. It deploys both refresh consumers before
+calling `cf deploy --prebuilt` there. Use the release scripts for live deployments.
+Running CF directly skips the domain inventory and consumer checks.
 
 ## SvelteKit 3 Runtime
 
@@ -51,17 +47,18 @@ explicit file extensions.
 
 The Cloudflare adapter no longer provides `event.platform`. The first server hook reads
 native `env` and `waitUntil` from `cloudflare:workers` and exposes the existing service
-binding bundle through `event.locals.platform`. Adapter 8 owns the development binding
-proxy: `HYPE_LOCAL_R2=1` selects `wrangler.local.toml`, and `CLOUDFLARE_ENV` selects the
-named environment through `platformProxy.environment`. The separate Cloudflare Vite
-plugin is no longer used for this application. This bundle is app-owned; its
-`context.waitUntil` member preserves the service API. Remote queries receive
-route-dependent filters as validated arguments rather than reading `event.url`. Custom
-remote form controls must obtain their names from their owning field's `.as(...)`
-method, including generated hidden inputs.
+binding bundle through `event.locals.platform`. Adapter 10 uses the Cloudflare Vite
+plugin and `cloudflare.config.ts`. The typed configuration reads the shared
+`wrangler.toml` inventory or `wrangler.local.toml` with `HYPE_LOCAL_R2=1`. The dev proxy
+shares `.wrangler/state/v3` with the migration tools. Per-server links let the proxy
+read the selected root `.dev.vars` file and an optional exact `HYPE_DEV_STATE` directory
+without copying their contents. This bundle is app-owned; its `context.waitUntil` member
+preserves the service API. Remote queries receive route-dependent filters as validated
+arguments rather than reading `event.url`. Custom remote form controls must obtain their
+names from their owning field's `.as(...)` method, including generated hidden inputs.
 
-Bun applies `patches/@sveltejs%2Fkit@3.1.1.patch` to restore missing client-side
-remote-query return values. SvelteKit 3.1.1 still requires this patch. Remote entry
+Bun applies `patches/@sveltejs%2Fkit@3.7.0.patch` to restore missing client-side
+remote-query return values. SvelteKit 3.7.0 still requires this patch. Remote entry
 points live in `src/lib/api/*.remote.ts`, outside directories named `server`, as
 required by
 [SvelteKit's remote-function rules](https://svelte.dev/docs/kit/remote-functions).
@@ -230,7 +227,7 @@ preview → main
 
 - **Preview branch**: Shared local development, integration testing and staging. The
   primary `/home/io/code/hype` checkout stays on `preview`.
-- **Main branch**: Production deployment (promotes preview builds).
+- **Main branch**: Build and deploy the approved revision for production.
 - Temporary isolated worktrees may be used for verification and reconciliation;
   completed work returns to `preview`. Feature branches require an explicit request.
 - Local consolidation does not push or deploy. Remote changes still follow the
@@ -253,20 +250,18 @@ The pipeline follows a strict promotion strategy:
 1. **Development**: Work locally on `preview`; use isolated worktrees when needed
 2. **PR Validation**: Build + Test on PR to preview
 3. **Preview Deployment**: Build + Test + Deploy to staging
-4. **Production Promotion**: Deploy cached build to production
+4. **Production Promotion**: Build and deploy the approved revision for production
 
 #### **Preview Deployment** (`preview` branch):
 
 1. **Build** → **Test** → **Deploy Preview**
-2. Caches build artifacts for later promotion
+2. Caches stage-specific build artifacts for validation
 3. Runs full CI/CD pipeline
 
 #### **Production Deployment** (`main` branch):
 
-1. **Deploy Production** (promotes preview build)
-2. Reuses cached build artifacts from preview
-3. Applies production environment variables at runtime
-4. **No rebuilding** - faster and more reliable
+1. Run the production tests on the approved revision.
+2. Build with production bindings and deploy through `bun run deploy:prod`.
 
 #### **Pull Request Validation**:
 
@@ -302,8 +297,10 @@ key: ${{ runner.os }}-deps-${{ hashFiles('package.json', 'bun.lock', 'patches/**
 #### **Build Artifacts Cache**
 
 ```yaml
-path: .svelte-kit
-key: ${{ runner.os }}-build-${{ github.sha }}
+path: |
+  .svelte-kit
+  .cloudflare/output
+key: ${{ runner.os }}-build-${{ inputs.environment }}-${{ github.sha }}
 ```
 
 #### **Test Results Cache**

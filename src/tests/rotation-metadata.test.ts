@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { expect, it } from 'vitest'
-import ts from 'typescript'
+import ts from 'typescript-legacy'
 const source = readFileSync('src/lib/api/image.remote.ts', 'utf8')
 const section = source.slice(
   source.indexOf('const rotateDimensionsForRotation'),

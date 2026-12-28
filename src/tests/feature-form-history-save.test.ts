@@ -1,7 +1,7 @@
 // NODE
 import { readFileSync } from 'node:fs'
 // TESTS
-import ts from 'typescript'
+import ts from 'typescript-legacy'
 import { expect, it, vi } from 'vitest'
 // CLIENT
 import {
