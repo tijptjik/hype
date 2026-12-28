@@ -1,6 +1,8 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { readResources } from './resources'
+import { z } from 'zod'
 
 type Stage = 'local' | 'preview' | 'production'
 type BucketKind = 'public' | 'raw'
@@ -17,7 +19,7 @@ type CliOptions = {
   targetStage: Stage
 }
 
-const DEFAULT_CONFIG_PATH = 'workers/asset-service/wrangler.toml'
+const DEFAULT_CONFIG_PATH = 'cloudflare.resources.jsonc'
 const DEFAULT_PERSIST_TO = '.wrangler/state'
 
 const BUCKETS: Record<BucketKind, Record<Stage, string>> = {
@@ -151,31 +153,48 @@ const getBucketName = (bucketKind: BucketKind, stage: Stage): string =>
   BUCKETS[bucketKind][stage]
 
 /**
- * Builds a wrangler r2 object spec string.
- *
- * @param bucket Bucket name.
- * @param key Object key.
- * @returns Wrangler object spec.
+ * Stream the object without decoding binary data or buffering it in the shell.
+ * @param action Download or upload.
+ * @param bucket Selected bucket.
+ * @param location Local emulator or hosted R2.
+ * @param file Private transfer file.
+ * @param options Validated command options.
+ * @returns Completion after CF exits successfully.
  */
-const toObjectSpec = (bucket: string, key: string): string => `${bucket}/${key}`
-
-/**
- * Runs a wrangler command and throws on failure.
- *
- * @param args Wrangler CLI args.
- * @returns Nothing.
- */
-const runWrangler = async (args: string[]): Promise<void> => {
-  const proc = Bun.spawn({
-    cmd: ['bunx', 'wrangler', ...args],
-    stdout: 'inherit',
-    stderr: 'inherit',
-  })
-
-  const exitCode = await proc.exited
-  if (exitCode !== 0) {
-    throw new Error(`wrangler exited with code ${exitCode}`)
-  }
+async function transfer(
+  action: 'get' | 'put',
+  bucket: string,
+  location: StorageLocation,
+  file: string,
+  options: CliOptions,
+): Promise<void> {
+  const { account_id } = z
+    .object({ account_id: z.string().min(1) })
+    .parse(readResources(options.configPath))
+  if (
+    process.env.CLOUDFLARE_ACCOUNT_ID &&
+    process.env.CLOUDFLARE_ACCOUNT_ID !== account_id
+  )
+    throw new Error('Unexpected R2 account')
+  const proc = Bun.spawn(
+    [
+      'node_modules/.bin/cf',
+      'r2',
+      'objects',
+      action,
+      options.key,
+      '--bucket-name',
+      bucket,
+      ...(location === 'local' ? ['--local', '--persist-to', options.persistTo] : []),
+      ...(action === 'put' ? ['--file', file] : []),
+    ],
+    {
+      env: { ...process.env, CLOUDFLARE_ACCOUNT_ID: account_id },
+      stdout: action === 'get' ? Bun.file(file) : 'inherit',
+      stderr: 'inherit',
+    },
+  )
+  if ((await proc.exited) !== 0) throw new Error('CF R2 transfer failed')
 }
 
 /**
@@ -188,7 +207,7 @@ const main = async (): Promise<void> => {
   const sourceBucket = getBucketName(options.bucketKind, options.sourceStage)
   const targetBucket = getBucketName(options.bucketKind, options.targetStage)
   const tempDir = await mkdtemp(path.join(tmpdir(), 'hype-r2-sync-'))
-  const tempFile = path.join(tempDir, path.basename(options.key) || 'object.bin')
+  const tempFile = path.join(tempDir, 'object.bin')
 
   try {
     console.log(
@@ -196,33 +215,8 @@ const main = async (): Promise<void> => {
     )
     console.log(`[r2:sync] key=${options.key}`)
 
-    await runWrangler([
-      'r2',
-      'object',
-      'get',
-      toObjectSpec(sourceBucket, options.key),
-      `--${options.sourceLocation}`,
-      '--persist-to',
-      options.persistTo,
-      '--file',
-      tempFile,
-      '-c',
-      options.configPath,
-    ])
-
-    await runWrangler([
-      'r2',
-      'object',
-      'put',
-      toObjectSpec(targetBucket, options.key),
-      `--${options.targetLocation}`,
-      '--persist-to',
-      options.persistTo,
-      '--file',
-      tempFile,
-      '-c',
-      options.configPath,
-    ])
+    await transfer('get', sourceBucket, options.sourceLocation, tempFile, options)
+    await transfer('put', targetBucket, options.targetLocation, tempFile, options)
 
     console.log(
       `[r2:sync] complete ${sourceBucket}/${options.key} -> ${targetBucket}/${options.key}`,

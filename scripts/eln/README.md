@@ -151,10 +151,10 @@ python scripts/eln/upload-covers.py --stage preview --remote \
 
 Add `--write` only for the intended upload destination. The script validates every
 bundled hash before writing, reads each uploaded object back, and emits
-environment-specific SQL only after all uploads pass. `--local` explicitly selects
-Wrangler's simulated storage, with `.wrangler/state/asset-service` as its default
-persistence directory. Production requires a separate explicitly targeted upload and
-application; the development SQL is not a production asset migration.
+environment-specific SQL only after all uploads pass. `--local` explicitly selects CF's
+simulated storage, with `.wrangler/state/asset-service` as its default persistence
+directory. Production requires a separate explicitly targeted upload and application;
+the development SQL is not a production asset migration.
 
 ## Main event sources
 

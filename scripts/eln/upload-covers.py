@@ -53,10 +53,13 @@ def main():
             # Content-addressed keys make retries non-destructive and independent of later covers.
             for suffix in ['', '.raw']:
                 object_path = bucket+'/'+key+suffix
-                common = [location,'--persist-to',args.persist_to,'-c','workers/asset-service/wrangler.local.toml']
-                subprocess.run(['bun','wrangler','r2','object','put',object_path,*common,'--file',a['file'],'--content-type','image/jpeg'],check=True,stdout=subprocess.DEVNULL)
+                common = [key+suffix, '--bucket-name', bucket]
+                if args.local:
+                    common.extend(['--local', '--persist-to', args.persist_to])
+                subprocess.run(['node_modules/.bin/cf','r2','objects','put',*common,'--file',a['file'],'--content-type','image/jpeg'],check=True,stdout=subprocess.DEVNULL)
                 downloaded=Path(temp)/'readback.jpg'
-                subprocess.run(['bun','wrangler','r2','object','get',object_path,*common,'--file',str(downloaded)],check=True,stdout=subprocess.DEVNULL)
+                with downloaded.open('wb') as output:
+                    subprocess.run(['node_modules/.bin/cf','r2','objects','get',*common],check=True,stdout=output)
                 assert hashlib.sha256(downloaded.read_bytes()).hexdigest()==a['sha256'], object_path
             image_id='elnCover_'+a['key']+'_'+args.stage
             out.append(f"INSERT INTO _eln_image_guard SELECT NOT EXISTS(SELECT 1 FROM image WHERE id={quote(image_id)} AND (publicId<>{quote(key)} OR env<>{quote(args.stage)} OR contentHash IS NOT {quote(a['sha256'])}));")

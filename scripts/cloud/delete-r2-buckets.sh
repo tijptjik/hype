@@ -30,5 +30,5 @@ bun run scripts/cloud/delete-r2-buckets.ts "$@"
 
 for bucket in "$@"; do
   printf "Deleting bucket %s\n" "$bucket"
-  printf 'y\n' | bunx wrangler r2 bucket delete "$bucket"
+  node_modules/.bin/cf r2 buckets delete "$bucket" --force
 done
