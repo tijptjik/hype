@@ -18,11 +18,7 @@ export type MapCorrection = {
   reason: string
 }
 export type CorrectionResult =
-  | 'applied'
-  | 'upstream-adopted'
-  | 'missing'
-  | 'changed'
-  | 'baseline-unavailable'
+  'applied' | 'upstream-adopted' | 'missing' | 'changed' | 'baseline-unavailable'
 
 /** Find a source polygon by its publisher identity, never by geometry or display name.
  * @param bundle Source snapshot. @param correction Exact source selector. @returns Unique matching polygon.

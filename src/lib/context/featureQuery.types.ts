@@ -5,13 +5,7 @@ import type { FeatureQueryFilters } from '#lib/api/services/featureQuery.types.j
 
 /** Independent views share retained entities without replacing each other's membership. */
 export type FeatureQueryChannel =
-  | 'map'
-  | 'search'
-  | 'searchWishlist'
-  | 'collection'
-  | 'facets'
-  | 'wishlist'
-  | 'visited'
+  'map' | 'search' | 'searchWishlist' | 'collection' | 'facets' | 'wishlist' | 'visited'
 
 /** Known local membership facts used for immediate previews of a new query. */
 export type FeatureQueryMatchContext = {

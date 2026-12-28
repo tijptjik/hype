@@ -128,9 +128,10 @@ const brandNames = $derived(
   {#if place.facts}
     {#if !isEditing}
       <div class="space-y-2">
-        {#each Object.entries(place.facts.names).filter(
-          ([, name]) => name,
-        ) as [locale, name]}
+        {#each Object.entries(place.facts.names).filter(([, name]) => name) as [
+          locale,
+          name,
+        ]}
           <p lang={locale} class="flex flex-wrap items-baseline gap-x-2">
             <span class="text-muted-foreground text-xs"
               >{locale === 'en'

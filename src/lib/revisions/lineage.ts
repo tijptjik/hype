@@ -9,8 +9,7 @@ export type FeatureLineageOperation = Readonly<{
 }>
 
 export type FeatureLineageValidation =
-  | { valid: true }
-  | { valid: false; reason: string }
+  { valid: true } | { valid: false; reason: string }
 
 /**
  * Validates the identity shape of a proposed feature operation.

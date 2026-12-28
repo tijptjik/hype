@@ -75,7 +75,7 @@ const sections: OmnibarResultSection[] = $derived(
 )
 </script>
 
-<div class="mx-4 mt-4" style="--omni-available-height: 100dvh">
+<div class="mx-4 mt-4" style="--omni-available-height: 100dvh;">
   <OmnibarSearchBar
     hasElevatedChrome={false}
     effectiveAppMainWidth={responsive.visibleWindowWidth}

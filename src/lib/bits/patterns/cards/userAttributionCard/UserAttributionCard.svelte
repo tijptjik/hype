@@ -107,7 +107,7 @@ const getDisplayName = (user: UserHydrationResult): string => {
     {@const displayName = getDisplayName(attribution.user)}
     <div class="bits-feature-attribution__body">
       <span class="bits-feature-attribution__title">{displayName}</span>
-      <span class="bits-feature-attribution__subtitle" style="line-height:1.15">
+      <span class="bits-feature-attribution__subtitle" style="line-height: 1.15;">
         {#if appCtx.isAdmin() && attribution.user?.username}
           <a
             class="text-xs underline-offset-4 hover:underline"

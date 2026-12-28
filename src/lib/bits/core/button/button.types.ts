@@ -14,13 +14,7 @@ export type ButtonColor =
   | 'error'
 
 export type ButtonStyle =
-  | 'none'
-  | 'outline'
-  | 'dash'
-  | 'soft'
-  | 'ghost'
-  | 'transparent'
-  | 'link'
+  'none' | 'outline' | 'dash' | 'soft' | 'ghost' | 'transparent' | 'link'
 
 export type ButtonSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl'
 

@@ -144,7 +144,7 @@
     "dataops": "bash scripts/dataops/run.sh"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.8",
+    "@biomejs/biome": "2.6.12",
     "@changesets/cli": "^3.0.3",
     "@cloudflare/vite-plugin": "^1.70.1",
     "@cloudflare/workers-types": "^5.20261124.1",

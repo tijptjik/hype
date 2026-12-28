@@ -8,12 +8,7 @@ export type GalleryCenterAction = 'none' | 'fullscreen' | 'custom'
 export type GalleryUploadSelectionMode = 'single' | 'multiple'
 
 export type GalleryImageStatus =
-  | 'idle'
-  | 'loading'
-  | 'loaded'
-  | 'uploading'
-  | 'deleting'
-  | 'error'
+  'idle' | 'loading' | 'loaded' | 'uploading' | 'deleting' | 'error'
 
 export type ViewerRenderable = {
   id: string

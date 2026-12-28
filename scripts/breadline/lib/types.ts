@@ -1,8 +1,7 @@
 export type SyncMode = 'auto' | 'full'
 
 export type SyncStrategy =
-  | 'incremental-upsert-with-key-reconciliation'
-  | 'snapshot-replace'
+  'incremental-upsert-with-key-reconciliation' | 'snapshot-replace'
 
 /** Describes one PostgreSQL source column. */
 export interface SourceColumn {

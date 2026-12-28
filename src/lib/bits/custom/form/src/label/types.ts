@@ -1,7 +1,5 @@
 export type FormIssueValue =
-  | Array<string | { message: string; path?: Array<string | number> }>
-  | null
-  | undefined
+  Array<string | { message: string; path?: Array<string | number> }> | null | undefined
 
 export interface FormLabelProps {
   for?: string

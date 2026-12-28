@@ -7,9 +7,7 @@ import type { LocalLocationAddress } from '#lib/addresses/localLocationAddress.j
 
 /** Explicit clear differs from inheritance, including for empty arrays and locales. */
 export type LocationOverride<T> =
-  | { mode: 'inherit' }
-  | { mode: 'override'; value: T }
-  | { mode: 'clear' }
+  { mode: 'inherit' } | { mode: 'override'; value: T } | { mode: 'clear' }
 
 export type LocationBrand = {
   logo?: string | null

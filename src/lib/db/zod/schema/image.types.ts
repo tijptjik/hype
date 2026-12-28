@@ -130,13 +130,7 @@ export type ImageUploadSession = {
 
 export type LoadStatus = 'initial' | 'uploaded' | 'loading' | 'loaded' | 'error'
 export type UploadStatus =
-  | 'idle'
-  | 'staged'
-  | 'uploading'
-  | 'finalizing'
-  | 'uploaded'
-  | 'error'
-  | 'invalidated'
+  'idle' | 'staged' | 'uploading' | 'finalizing' | 'uploaded' | 'error' | 'invalidated'
 
 export type ImageUpload = {
   file: File

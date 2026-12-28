@@ -25,8 +25,7 @@ export type ResourceIndexGridRow<T extends ResourceIndexEntity> = {
 }
 
 export type ResourceIndexItem<T extends ResourceIndexEntity> =
-  | T
-  | ResourceIndexGridRow<T>
+  T | ResourceIndexGridRow<T>
 
 export type GroupedResourceIndexGroup<
   T extends { id: string },

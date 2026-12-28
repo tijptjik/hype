@@ -24,9 +24,7 @@ export type ProjectAuthorizationAction = (typeof projectAuthorizationActions)[nu
 export type HubAuthorizationAction = (typeof hubAuthorizationActions)[number]
 
 type AuthorizationAction =
-  | OrganisationAuthorizationAction
-  | ProjectAuthorizationAction
-  | HubAuthorizationAction
+  OrganisationAuthorizationAction | ProjectAuthorizationAction | HubAuthorizationAction
 
 export type OrganisationAuthorizationField =
   (typeof organisationAuthorizationFields)[number]
@@ -36,9 +34,7 @@ export type ProjectAuthorizationField = (typeof projectAuthorizationFields)[numb
 export type HubAuthorizationField = (typeof hubAuthorizationFields)[number]
 
 type AuthorizationField =
-  | OrganisationAuthorizationField
-  | ProjectAuthorizationField
-  | HubAuthorizationField
+  OrganisationAuthorizationField | ProjectAuthorizationField | HubAuthorizationField
 
 type AuthorizationDenyCode = (typeof authorizationDenyCodes)[number]
 

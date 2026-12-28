@@ -465,14 +465,14 @@ const oldTertiary = originalColours[1].value
                 <button
                   type="button"
                   class="inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-medium"
-                  style="background:var(--color-primary);color:var(--color-primary-content)"
+                  style="background: var(--color-primary); color: var(--color-primary-content);"
                 >
                   Open map <ArrowUpRight class="size-3.5" />
                 </button>
                 <button
                   type="button"
                   class="inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-medium"
-                  style="background:var(--color-tertiary);color:var(--color-tertiary-content)"
+                  style="background: var(--color-tertiary); color: var(--color-tertiary-content);"
                 >
                   Save place <Check class="size-3.5" />
                 </button>

@@ -3,10 +3,7 @@ import { exit, stderr, stdin, stdout } from 'node:process'
 
 type DeploymentTarget = 'preview' | 'production'
 type AppSecretName =
-  | 'AUTH_SECRET'
-  | 'AUTH_GOOGLE_ID'
-  | 'AUTH_GOOGLE_SECRET'
-  | 'ANONYMOUS_CLEANUP_TOKEN'
+  'AUTH_SECRET' | 'AUTH_GOOGLE_ID' | 'AUTH_GOOGLE_SECRET' | 'ANONYMOUS_CLEANUP_TOKEN'
 type PromptedSecretName = Exclude<AppSecretName, 'ANONYMOUS_CLEANUP_TOKEN'>
 
 const APP_SECRET_NAMES = [

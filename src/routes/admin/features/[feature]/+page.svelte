@@ -5610,7 +5610,8 @@ async function refreshLocationSource(): Promise<void> {
                   onLocaleStateChange={setProfileLocaleState}
                   bind:translations={
                     () => multilingualChoice ?? multilingualDefaults.addresses,
-                    expanded => adminCtx.featureMultilingual.set(multilingualAccount, expanded)
+                    expanded =>
+                      adminCtx.featureMultilingual.set(multilingualAccount, expanded)
                   }
                   onBuildingNameBlur={isNewFeatureRef && draftLocalKind === 'building'
                     ? () => {

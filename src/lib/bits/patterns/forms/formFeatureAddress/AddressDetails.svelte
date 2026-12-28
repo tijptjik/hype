@@ -1776,8 +1776,11 @@ function blockTypeFirst(locale: LocaleKey): boolean {
           <LinkedFieldToggle field="location" label={m.feature_address_title()} />
         </h3>
       {/if}
-      {#each visibleGroups as { fields: group, title, streetSection }, groupIndex (title ??
-        group[0])}
+      {#each visibleGroups as {
+        fields: group,
+        title,
+        streetSection,
+      }, groupIndex (title ?? group[0])}
         {@const streetWithNumber =
           group.includes('streetName') && group.includes('buildingNumberExpression')}
         <div

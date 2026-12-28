@@ -3,8 +3,7 @@ import type { FeatureAddress } from './featureAddress.js'
 
 export type PlaceAddressRequest = { id: number; addresses: FeatureAddress[] }
 export type PlaceAddressResponse =
-  | { id: number; addresses: FeatureAddress[] }
-  | { id: number; error: string }
+  { id: number; addresses: FeatureAddress[] } | { id: number; error: string }
 
 /** Own a lazy worker for CPU-heavy catalogue validation and Place address parsing.
  * @returns Asynchronous enrichment and explicit component-lifetime cleanup.

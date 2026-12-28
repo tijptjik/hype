@@ -6,8 +6,7 @@ export type StreetNumber = {
   connector: '-' | '/' | '&' | null
 }
 export type StreetNumberParse =
-  | { valid: true; number: StreetNumber }
-  | { valid: false; error: StreetNumberError }
+  { valid: true; number: StreetNumber } | { valid: false; error: StreetNumberError }
 
 /** Parse one street number, a range, or a pair without expanding address membership.
  * @param input Street number expression.

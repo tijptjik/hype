@@ -21,5 +21,4 @@ export type EmbedSettingsModel = {
   onTheme: (theme: ThemeId) => void
 }
 export type SettingsPanelModel =
-  | ReturnType<typeof useSettingsPanelModel>
-  | EmbedSettingsModel
+  ReturnType<typeof useSettingsPanelModel> | EmbedSettingsModel

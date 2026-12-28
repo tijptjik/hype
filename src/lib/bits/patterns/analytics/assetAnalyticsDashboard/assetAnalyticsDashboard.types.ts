@@ -6,10 +6,7 @@ import type {
 } from '#lib/api/services/assetAnalytics.types.js'
 
 export type AssetAnalyticsDashboardWindowSectionKind =
-  | 'transformations'
-  | 'images'
-  | 'missingImages'
-  | 'serverErrorImages'
+  'transformations' | 'images' | 'missingImages' | 'serverErrorImages'
 
 export type AssetAnalyticsWindowConfig = {
   key: AssetAnalyticsWindowKey

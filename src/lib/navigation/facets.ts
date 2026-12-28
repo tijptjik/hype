@@ -73,12 +73,7 @@ export type ProjectFacet =
   | 'fields'
   | 'images'
 export type LayerFacet =
-  | 'location'
-  | 'share'
-  | 'features'
-  | 'core'
-  | 'fields'
-  | 'advanced'
+  'location' | 'share' | 'features' | 'core' | 'fields' | 'advanced'
 
 export const ADMIN_FACET_DEFINITIONS = {
   interior: { label: () => 'Interior', icon: Layers3Icon },

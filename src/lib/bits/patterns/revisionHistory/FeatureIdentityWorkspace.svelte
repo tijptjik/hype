@@ -690,9 +690,10 @@ $effect(() => {
                     Review all content
                   </summary>
                   <dl class="mt-3 grid gap-3 text-sm">
-                    {#each Object.entries(
-                      record.content.translations,
-                    ) as [locale, text]}
+                    {#each Object.entries(record.content.translations) as [
+                      locale,
+                      text,
+                    ]}
                       <div>
                         <dt class="text-muted-foreground text-xs font-medium">
                           {locale}

@@ -2,12 +2,7 @@
 import type { OmniCollection } from '#lib/enums.js'
 
 export type OmniSearchCollection =
-  | `${OmniCollection}`
-  | 'layer'
-  | 'project'
-  | 'organisation'
-  | 'station'
-  | 'mall'
+  `${OmniCollection}` | 'layer' | 'project' | 'organisation' | 'station' | 'mall'
 
 export type SearchResult = {
   name: string

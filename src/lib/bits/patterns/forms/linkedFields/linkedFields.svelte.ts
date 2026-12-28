@@ -2,12 +2,7 @@
 import { getContext, setContext } from 'svelte'
 
 export type LinkedField =
-  | 'names'
-  | 'phoneNumber'
-  | 'websites'
-  | 'socials'
-  | 'brands'
-  | 'location'
+  'names' | 'phoneNumber' | 'websites' | 'socials' | 'brands' | 'location'
 export type LinkedFieldMode = 'community' | 'internal'
 const key = Symbol('linked-fields')
 

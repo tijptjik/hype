@@ -3,12 +3,7 @@ import { browser } from '$app/env'
 export const UPGRADE_ACCOUNT_EVENT = 'hype:upgrade-account'
 
 export type UpgradeReason =
-  | 'account'
-  | 'admin'
-  | 'contribution'
-  | 'profile'
-  | 'subscription'
-  | 'sync'
+  'account' | 'admin' | 'contribution' | 'profile' | 'subscription' | 'sync'
 
 /**
  * Determines whether a user represents an anonymous guest session.

@@ -23,10 +23,7 @@ export type PlacePublication = {
   publishedAt: string
 }
 export type LocationPublicationTransition =
-  | 'initial'
-  | 'unchanged'
-  | 'forward'
-  | 'review'
+  'initial' | 'unchanged' | 'forward' | 'review'
 
 /**
  * Resolve publication identity from a canonical collection response.

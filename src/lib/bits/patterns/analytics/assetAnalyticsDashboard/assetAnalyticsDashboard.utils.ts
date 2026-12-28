@@ -48,12 +48,7 @@ export const FAILURE_WINDOW_SECTION_ORDER = [
 ] as const satisfies ReadonlyArray<AssetAnalyticsDashboardWindowSectionKind>
 
 export type AnalyticsTransformationBadgeCategory =
-  | 'cropMode'
-  | 'gravity'
-  | 'quality'
-  | 'format'
-  | 'dimensions'
-  | 'other'
+  'cropMode' | 'gravity' | 'quality' | 'format' | 'dimensions' | 'other'
 
 export type AnalyticsTransformationBadge = {
   category: AnalyticsTransformationBadgeCategory

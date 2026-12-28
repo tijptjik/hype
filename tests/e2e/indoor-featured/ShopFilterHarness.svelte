@@ -16,7 +16,7 @@ $effect(() => {
 </script>
 <section
   data-shop-filter-harness
-  style="position:fixed;inset:0;z-index:999999;background:white;color:black;overflow:auto"
+  style="position: fixed; inset: 0; z-index: 999999; background: white; color: black; overflow: auto;"
 >
   <button type="button" onclick={() => (limited = !limited)}>
     Toggle featured shops
@@ -38,7 +38,7 @@ $effect(() => {
     {/each}
   </ul>
   {#if station.data}
-    <div style="height:600px">
+    <div style="height: 600px;">
       <StationScene {station} data={station.data} onSelect={() => {}} />
     </div>
   {/if}

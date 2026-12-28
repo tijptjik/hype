@@ -9,11 +9,7 @@ import { sharedLocationFacts } from './locationShared'
 import type { Database } from '#lib/types.js'
 
 type ProjectedLocationField =
-  | 'names'
-  | 'location'
-  | 'operatingStatus'
-  | 'buildingStatus'
-  | 'confirmedUnnamed'
+  'names' | 'location' | 'operatingStatus' | 'buildingStatus' | 'confirmedUnnamed'
 
 /** Build effective search expressions before pagination, using the same layer order as display.
  * @param db Database. @param id Trusted Location identity expression. @param facts Source facts column.
