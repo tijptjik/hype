@@ -133,12 +133,11 @@ describe('database worker deployment', () => {
     expect(spawn).toHaveBeenCalledTimes(1)
     expect(spawn.mock.calls[0][0]).toEqual([
       'bun',
-      'wrangler',
-      'deploy',
-      '--config',
-      'workers/division-refresh/wrangler.jsonc',
-      '--env',
+      'run',
+      'scripts/cloud/deploy-standalone.ts',
+      'division-refresh',
       'production',
+      '--deploy',
     ])
   })
 
@@ -165,21 +164,19 @@ describe('database worker deployment', () => {
     expect(spawn.mock.calls.map(call => call[0])).toEqual([
       [
         'bun',
-        'wrangler',
-        'deploy',
-        '--config',
-        'workers/division-refresh/wrangler.jsonc',
-        '--env',
+        'run',
+        'scripts/cloud/deploy-standalone.ts',
+        'division-refresh',
         'preview',
+        '--deploy',
       ],
       [
         'bun',
-        'wrangler',
-        'deploy',
-        '--config',
-        'workers/location-refresh/wrangler.jsonc',
-        '--env',
+        'run',
+        'scripts/cloud/deploy-standalone.ts',
+        'location-refresh',
         'preview',
+        '--deploy',
       ],
       [resolve('node_modules/.bin/cf'), 'deploy', '--prebuilt', '--mode', 'preview'],
     ])

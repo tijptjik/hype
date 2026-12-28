@@ -10,11 +10,11 @@ describe('database consumer deployment boundary (Refs #194)', () => {
         return 0
       }),
     ).toBe(0)
-    expect(commands.map(command => command[4])).toEqual([
-      'workers/division-refresh/wrangler.jsonc',
-      'workers/location-refresh/wrangler.jsonc',
+    expect(commands.map(command => command[3])).toEqual([
+      'division-refresh',
+      'location-refresh',
     ])
-    expect(commands.every(command => command.at(-1) === 'production')).toBe(true)
+    expect(commands.every(command => command[4] === 'production')).toBe(true)
   })
   it('stops after the first failure and returns failure if the second consumer fails', async () => {
     let count = 0

@@ -4,6 +4,7 @@
 
 - [Overview](#overview)
 - [Build Promotion Strategy](#build-promotion-strategy)
+- [Standalone Workers](#standalone-workers)
 - [SvelteKit 3 Runtime](#sveltekit-3-runtime)
 - [Environment Variables](#environment-variables)
   - [Dynamic Runtime Variables](#dynamic-runtime-variables)
@@ -20,8 +21,9 @@
 
 ## Overview
 
-The SvelteKit app uses Cloudflare adapter 10 and the CF CLI. D1 operations, the asset
-service, and the separate queue consumers still use Wrangler.
+The SvelteKit app uses Cloudflare adapter 10 and the CF CLI. Standalone service
+deployments use the Cloudflare Vite plugin and CF. D1 operations, platform proxy
+scripts, messaging workspaces and remote asset development still use Wrangler.
 
 ## Build Promotion Strategy
 
@@ -36,6 +38,28 @@ checks the account, mode, Worker, database, entrypoint, assets and configured do
 and adds current hub domains to the copy. It deploys both refresh consumers before
 calling `cf deploy --prebuilt` there. Use the release scripts for live deployments.
 Running CF directly skips the domain inventory and consumer checks.
+
+## Standalone Workers
+
+Run `bun run worker:check division-refresh preview` from the repository root to build
+and dry-run one target. Replace the service with `location-refresh`, `mtr-refresh`,
+`maintenance-scheduler`, `map-render-service` or `asset-service`. Both `preview` and
+`production` are supported. The `asset-memory-repair` Worker is production-only.
+
+Each Worker has a `cloudflare.config.ts` and its own `.cloudflare/output/v1`. The
+launcher checks a private copy against the requested account, mode, Worker settings and
+bindings before invoking CF with automatic provisioning disabled. Use the existing
+`deploy:*` scripts for uploads. The app release still deploys division and location
+refresh in order. MTR refresh remains a separate operation.
+
+Run `bun run check:standalone` for TypeScript and
+`bun test scripts/cloud/standalone.test.ts` for resource parity with the retained
+Wrangler inventories. The refresh Workers use the application's D1 inventory. Asset
+buckets and queue settings come from the asset service TOML files.
+
+For local assets, `bun run dev:asset-service:simulated` uses local storage and
+`bun run dev:asset-service:local` uses remote R2 bindings. Both listen on loopback port 8790.
+The `dev:asset-service:remote*` commands still run on Cloudflare via Wrangler.
 
 ## SvelteKit 3 Runtime
 

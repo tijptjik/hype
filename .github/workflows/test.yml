@@ -45,6 +45,11 @@ jobs:
       - name: "VERIFY :: SvelteKit Patch"
         run: bun run verify:sveltekit-patch
 
+      - name: "VERIFY :: Standalone Worker configuration"
+        run: |
+          bun run check:standalone
+          bun test scripts/cloud/standalone.test.ts scripts/cloud/deploy-worker.test.ts
+
       # Run before CI rewrites tsconfig so this checks the committed tree.
       - name: "LINT :: Check repository"
         run: bun run lint

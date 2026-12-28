@@ -70,12 +70,11 @@ export async function deployDatabaseConsumers(
   for (const consumer of ['division-refresh', 'location-refresh']) {
     const status = await run([
       'bun',
-      'wrangler',
-      'deploy',
-      '--config',
-      `workers/${consumer}/wrangler.jsonc`,
-      '--env',
+      'run',
+      'scripts/cloud/deploy-standalone.ts',
+      consumer,
       target,
+      '--deploy',
     ])
     if (status !== 0) return status
   }

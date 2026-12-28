@@ -115,6 +115,12 @@ jobs:
         run: |
           if git diff --quiet "$BEFORE_SHA" "$CURRENT_SHA" -- \
             workers/asset-memory-repair \
+            scripts/cloud/standalone.ts \
+            scripts/cloud/standalone.vite.ts \
+            scripts/cloud/deploy-standalone.ts \
+            scripts/cloud/tsconfig.standalone.json \
+            src/lib/images/cloudflare.ts \
+            bun.lock \
             package.json; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
           else
