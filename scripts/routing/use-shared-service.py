@@ -11,7 +11,6 @@ import re
 import tempfile
 from pathlib import Path
 import subprocess
-import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -45,9 +44,21 @@ def main():
         os.replace(temporary.name, env_path)
         print('Configured local Hype for ss-routing-preview; restart Vite.')
         return
-    subprocess.run([sys.executable, 'scripts/routing/wrangler.py', 'secret', 'put',
-                    'ROUTING_TOKEN', '--config', 'wrangler.toml', '--env', args.target],
-                   input=token + '\n', text=True, cwd=ROOT, check=True)
+    env = dict(os.environ)
+
+    target = args.target
+    default_file = ROOT / f'.env.routing-{target}.local'
+    credential_file = Path(os.environ.get('ROUTING_CLOUDFLARE_ENV_FILE', default_file))
+    credential_lines = credential_file.read_text().splitlines() if credential_file.exists() else []
+    for line in credential_lines:
+        if not line.strip() or line.lstrip().startswith('#'):
+            continue
+        key, value = line.split('=', 1)
+        key = key.strip()
+        if key in ('CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_ACCOUNT_ID'):
+            env[key] = value.strip().strip('"\'')
+    subprocess.run(['bun', 'scripts/cloud/configure-auth-secrets.ts', '--routing', args.target],
+                   input=token, text=True, cwd=ROOT, check=True, env=env)
     print(f'Configured Hype {args.target} for the private shared SaanSeoi router.')
 
 
