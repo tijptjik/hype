@@ -46,12 +46,6 @@ because generated WASM qualification variants and container builds have external
 toolchain inputs. Cargo still uses its own cache. Run the normal WhatsApp build after
 its qualification tests before deploying.
 
-Each messaging workspace has a `cloudflare.config.ts`. Run `bun run types` inside a
-workspace to generate declarations under `.cloudflare/types`. The Vite plugin builds
-`.cloudflare/output/v1` and CF checks it with automatic provisioning disabled.
-Development, test and workspace builds use local names. Explicit preview and production
-modes select their matching private services. Notifications support local D1 only.
-
 The web application stays at the repository root for this migration. Its `dev`, `build`,
 `check` and `test:run` commands retain their existing meaning. `build:all` builds the
 workspace workers and then the web application. Existing workers without a package
@@ -86,15 +80,11 @@ bun scripts/messaging/dev-worker.ts whatsapp --dry-run
 ## Deployment compatibility
 
 Source workspaces and package names use `whatsapp-*`. Existing Cloudflare names such as
-`hype-whatsover-prod`, Durable Object class names, SQLite storage, service bindings,
+`hype-whatsover-prod`, Durable Object class names, migration tags, service bindings,
 ticket protocols and relay environment variable names remain stable. They identify
 deployed resources and persisted sessions, not product ownership. Renaming those
 requires a separate reviewed runtime migration. This source move performs no deployment,
 schema migration, account registration or message send.
-
-CF declares Durable Objects through `exports.durableObject`. The first live release must
-verify the existing namespaces and relay application before promotion. A dry run only
-checks local build output.
 
 Deploy the private relay first when changing its internal endpoints, then the account
 provider and matching call gateways in the chosen environment. Release HYPE's web

@@ -4,8 +4,7 @@ import { cloudflareTest } from '@cloudflare/vitest-plugin'
 export default defineConfig({
   plugins: [
     cloudflareTest({
-      config: './cloudflare.config.ts',
-      remoteBindings: false,
+      wrangler: { configPath: './wrangler.jsonc' },
       miniflare: {
         bindings: {
           TELEGRAM_API_ID: '1',

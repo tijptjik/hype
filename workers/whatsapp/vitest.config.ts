@@ -4,13 +4,12 @@ import { cloudflareTest } from '@cloudflare/vitest-plugin'
 export default defineConfig({
   plugins: [
     cloudflareTest({
-      config: './cloudflare.config.ts',
-      remoteBindings: false,
+      wrangler: { configPath: './wrangler.jsonc' },
       additionalExports: { VoiceGateway: 'WorkerEntrypoint' },
       miniflare: {
         workers: [
           {
-            name: 'hype-whatsover-relay-local',
+            name: 'hype-whatsover-relay-prod',
             compatibilityDate: '2026-11-02',
             modules: true,
             script:

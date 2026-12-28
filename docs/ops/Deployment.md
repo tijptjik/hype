@@ -22,8 +22,8 @@
 ## Overview
 
 The SvelteKit app uses Cloudflare adapter 10 and the CF CLI. Standalone service
-deployments use the Cloudflare Vite plugin and CF. D1 operations, platform proxy scripts
-and remote asset development still use Wrangler.
+deployments use the Cloudflare Vite plugin and CF. D1 operations, platform proxy
+scripts, messaging workspaces and remote asset development still use Wrangler.
 
 ## Build Promotion Strategy
 
@@ -60,21 +60,6 @@ buckets and queue settings come from the asset service TOML files.
 For local assets, `bun run dev:asset-service:simulated` uses local storage and
 `bun run dev:asset-service:local` uses remote R2 bindings. Both listen on loopback port 8790.
 The `dev:asset-service:remote*` commands still run on Cloudflare via Wrangler.
-
-### Messaging Workers
-
-From a messaging workspace, `bun run types` generates CF declarations under
-`.cloudflare/types`. `bun run check` generates those declarations and checks the
-workspace. `bun run build` bundles the local configuration and runs a CF dry run with
-provisioning disabled. Use Turbo from the repository root for WhatsApp so its Rust
-engine is built first. The relay build also requires Docker or Podman.
-
-Development and tests use the local service names. Preview and production use separate
-account, relay and gateway bindings. The notification Worker only supports local D1. Use
-the workspace `dev` commands to preserve the loopback and inspector ports and the
-existing private state directories. Set `HYPE_MESSAGING_STATE_DIR` to an absolute
-directory outside the checkout, or supply the existing per-service state variables. The
-notification Worker shares the web application's local D1.
 
 ## SvelteKit 3 Runtime
 

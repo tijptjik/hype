@@ -1,11 +1,6 @@
 import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers'
 import { proxyRelay } from './socket-proxy'
 
-// CF resolves a namespace bound by Worker name without its local RPC methods.
-interface RelayEnv extends Omit<Cloudflare.Env, 'RELAYS'> {
-  RELAYS: DurableObjectNamespace<WhatsoverRelay>
-}
-
 /** An ephemeral native packet pipe, separate from durable WhatsApp account state. */
 export class WhatsoverRelay extends DurableObject<RelayEnv> {
   private token = ''

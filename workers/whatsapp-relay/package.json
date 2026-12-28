@@ -4,12 +4,13 @@
   "type": "module",
   "scripts": {
     "build": "bash scripts/build.sh",
-    "check": "bun run types && tsc --noEmit",
-    "types": "cf workers types --mode development",
+    "check": "wrangler types --env-interface RelayEnv && tsc --noEmit",
+    "types": "wrangler types --env-interface RelayEnv",
     "dev": "bun ../../scripts/messaging/dev-worker.ts whatsapp-relay"
   },
   "devDependencies": {
-    "typescript": "7.1.2"
+    "typescript": "7.1.2",
+    "wrangler": "4.156.2"
   },
   "dependencies": {
     "@hype/whatsapp-relay-native": "workspace:*"

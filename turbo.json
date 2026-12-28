@@ -17,7 +17,7 @@
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
-      "outputs": ["dist/**", ".cloudflare/output/**"],
+      "outputs": ["dist/**"],
       "cache": false
     },
     "check": {

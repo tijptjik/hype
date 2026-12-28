@@ -24,13 +24,13 @@ Private interface:
   success proves UDP egress, not WhatsApp interoperability.
 
 Use `bun run types`, `bun run check`, and `bun run build` before deployment.
-`bun run build` performs a CF dry run including the native image build. On this desktop,
-set `WRANGLER_DOCKER_BIN` to the absolute path of `scripts/podman-docker.sh`; it
-translates Docker's no-provenance/local-load flags and stdin Dockerfile to Podman's
+`bun run build` performs a Wrangler dry run including the native image build. On this
+desktop, set `WRANGLER_DOCKER_BIN` to the absolute path of `scripts/podman-docker.sh`;
+it translates Docker's no-provenance/local-load flags and stdin Dockerfile to Podman's
 equivalent local build. It uses `skopeo` to resolve the uploaded digest: Podman's local
 digest can differ after compression. Standard Docker needs no wrapper. The Docker build
 context is restricted to the relay's source and Cargo manifests by `.dockerignore`.
 
-After qualification, build the intended release mode before deploying through CF. Do not
-claim voice support until the portable call engine, authenticated browser audio, and
-authorized live interoperability have also been verified.
+Deploy with `wrangler deploy` after qualification. Do not claim voice support until the
+portable call engine, authenticated browser audio, and authorized live interoperability
+have also been verified.

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# CF requests a local Docker image with provenance disabled. Podman already
+# Wrangler requests a local Docker image with provenance disabled. Podman already
 # writes into its local image store and does not implement these BuildKit flags.
 set -euo pipefail
 # Podman retains the local uncompressed manifest digest after a compressed push.
-# CF needs the registry's digest for Cloudflare image preparation.
+# Wrangler needs the registry's digest for Cloudflare image preparation.
 if [[ "$#" == 5 && "$1" == "image" && "$2" == "inspect" && "$3" == registry.cloudflare.com/* && "$5" == *RepoDigests* ]]; then
     digest=$(skopeo inspect --no-tags --format '{{.Digest}}' "docker://$3")
     [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]

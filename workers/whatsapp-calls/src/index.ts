@@ -1,6 +1,6 @@
 /** Public upgrade-only gateway. Account RPC and native relay access remain private. */
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: VoiceGatewayEnv): Promise<Response> {
     const url = new URL(request.url)
     const protocols = (request.headers.get('sec-websocket-protocol') || '')
       .split(',')

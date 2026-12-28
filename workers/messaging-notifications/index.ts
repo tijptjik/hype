@@ -1,4 +1,4 @@
-/// <reference path="./.cloudflare/types/index.d.ts" />
+/// <reference path="./worker-configuration.d.ts" />
 // CLOUDFLARE
 import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers'
 import {
@@ -23,8 +23,7 @@ interface Message {
   deleted?: boolean
   content?: { kind: string }
 }
-interface Env extends Omit<Cloudflare.Env, 'WHATSOVER' | 'TELEGRAM' | 'DELIVERY'> {
-  DELIVERY: DurableObjectNamespace<NotificationDelivery>
+interface Env extends Omit<MessagingNotificationBindings, 'WHATSOVER' | 'TELEGRAM'> {
   WHATSOVER: Bridge
   TELEGRAM: Bridge
 }

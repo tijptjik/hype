@@ -16,7 +16,7 @@ From this directory:
 bun run types
 bun run check
 bun run build
-bun run dev
+bun x wrangler dev --env='' --local --port 8795
 ```
 
 `build` is a deployment dry run. No credentials are required by this gateway; Telegram

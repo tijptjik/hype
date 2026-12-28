@@ -125,15 +125,6 @@ function sendRequest(input: SendRequest): SendRequest {
   }
 }
 
-// CF resolves a namespace bound by Worker name without its local RPC methods.
-declare global {
-  namespace Cloudflare {
-    interface Env {
-      ACCOUNTS: DurableObjectNamespace<TelegramAccount>
-    }
-  }
-}
-
 /** One Telegram session per organisation messaging account, independent of the operator. */
 export class TelegramAccount extends DurableObject<Env> {
   readonly conversations: ConversationJournal
