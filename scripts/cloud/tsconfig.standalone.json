@@ -11,6 +11,12 @@
   "include": [
     "standalone*.ts",
     "deploy-standalone.ts",
-    "../../workers/*/cloudflare.config.ts"
+    "../../workers/asset-memory-repair/cloudflare.config.ts",
+    "../../workers/asset-service/cloudflare.config.ts",
+    "../../workers/division-refresh/cloudflare.config.ts",
+    "../../workers/location-refresh/cloudflare.config.ts",
+    "../../workers/maintenance-scheduler/cloudflare.config.ts",
+    "../../workers/map-render-service/cloudflare.config.ts",
+    "../../workers/mtr-refresh/cloudflare.config.ts"
   ]
 }

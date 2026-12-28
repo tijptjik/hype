@@ -3,13 +3,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "wrangler deploy --dry-run --outdir dist",
-    "check": "wrangler types && tsc --noEmit",
-    "types": "wrangler types",
+    "build": "vite build --config ../../scripts/messaging/vite.config.ts --mode development && cf deploy --prebuilt --dry-run --mode development --no-provision",
+    "check": "bun run types && tsc --noEmit",
+    "types": "cf workers types --mode development",
     "dev": "bun ../../scripts/messaging/dev-worker.ts telegram-calls"
   },
   "devDependencies": {
-    "typescript": "7.1.2",
-    "wrangler": "4.152.0"
+    "typescript": "7.1.2"
   }
 }

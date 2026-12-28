@@ -1,5 +1,6 @@
 {
   "compilerOptions": {
+    "allowImportingTsExtensions": true,
     "target": "ES2022",
     "module": "ESNext",
     "moduleResolution": "Bundler",
@@ -12,7 +13,7 @@
   "include": [
     "src/**/*.ts",
     "tests/**/*.ts",
-    "worker-configuration.d.ts",
+    ".cloudflare/types/index.d.ts",
     "vitest.config.ts"
   ]
 }

@@ -33,8 +33,8 @@ bunx turbo run build --filter=@hype/whatsapp
 ```
 
 Tests build a `qualification` variant containing synthetic storage contract checks.
-`build` rebuilds the production variant, removes those test exports, and performs a
-Wrangler dry-run. Always build before deployment.
+`build` rebuilds the production variant, removes those test exports, and performs a CF
+dry-run. Always build before deployment.
 
 The independent desktop client is TjikOS `whatsover`. Hosted engine details are in
 `packages/whatsapp-engine/README.md`.

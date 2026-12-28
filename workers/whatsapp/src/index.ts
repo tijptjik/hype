@@ -22,6 +22,15 @@ import { ViewerPresence } from '@hype/messaging-bridge/presence'
 
 import type { BridgeConversationState } from '@hype/messaging-bridge/types'
 
+// CF resolves a namespace bound by Worker name without its local RPC methods.
+declare global {
+  namespace Cloudflare {
+    interface Env {
+      ACCOUNTS: DurableObjectNamespace<WhatsoverAccount>
+    }
+  }
+}
+
 interface SessionStatus {
   connected: boolean
   loggedOut: boolean

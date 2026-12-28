@@ -4,18 +4,17 @@
   "type": "module",
   "scripts": {
     "build:wasm": "bun run --cwd ../../packages/whatsapp-engine build",
-    "build": "wrangler deploy --dry-run --outdir dist",
-    "check": "bash scripts/dev-check.sh bash -c 'wrangler types && tsc --noEmit \"$@\"' --",
+    "build": "vite build --config ../../scripts/messaging/vite.config.ts --mode development && cf deploy --prebuilt --dry-run --mode development --no-provision",
+    "check": "bash scripts/dev-check.sh bash -c 'bun run types && tsc --noEmit \"$@\"' --",
     "test": "bash scripts/dev-check.sh bash -c 'WHATSAPP_QUALIFICATION=1 bun run build:wasm && vitest run \"$@\"' --",
-    "types": "wrangler types",
+    "types": "cf workers types --mode development",
     "dev": "bun ../../scripts/messaging/dev-worker.ts whatsapp"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "1.5.0",
     "@types/node": "^22.15.17",
     "typescript": "7.1.2",
-    "vitest": "^5.1.0",
-    "wrangler": "4.152.0"
+    "vitest": "^5.1.0"
   },
   "dependencies": {
     "@hype/messaging-bridge": "workspace:*",

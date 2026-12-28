@@ -48,7 +48,7 @@ it, and changes in other Telegram clients are reflected on the next poll.
 
 ## Local development
 
-Install from the TjikOS workspace root with `bun install`. Use a private persistence
+Install from the Hype workspace root with `bun install`. Use a private persistence
 directory outside the repository for real session data. Supply `TELEGRAM_API_ID` and
 `TELEGRAM_API_HASH` from a secure environment outside the checkout; never put
 credentials or account captures in source files.
@@ -56,14 +56,13 @@ credentials or account captures in source files.
 From this app directory, run the local worker explicitly:
 
 ```sh
-bun x wrangler dev --env='' --local --port 8794 --persist-to /secure/local/hype-telegram
+TELEGRAM_STATE_DIR=/secure/local/hype-telegram bun run dev
 ```
 
-For calls, also run `bun x wrangler dev --env='' --local --port 8795` from
-`workers/telegram-calls`. Hype's local `TELEGRAM_CALLS_URL` is
-`ws://127.0.0.1:8795/calls`. This public upgrade-only gateway connects to the private
-bridge's `CallGateway` entrypoint; it cannot register accounts or send messages. Its
-local service binding never points at production.
+For calls, also run `bun run dev` from `workers/telegram-calls`. Hype's local
+`TELEGRAM_CALLS_URL` is `ws://127.0.0.1:8795/calls`. This public upgrade-only gateway
+connects to the private bridge's `CallGateway` entrypoint; it cannot register accounts
+or send messages. Its local service binding never points at production.
 
 Hype's local `TELEGRAM` binding points to `hype-telegram-local` with `remote=false`. Its
 WhatsApp binding likewise points to `hype-whatsover-local`; the WhatsApp apps have

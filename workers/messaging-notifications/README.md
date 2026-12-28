@@ -51,8 +51,8 @@ Validation:
 
 ```sh
 bun x vitest run workers/messaging-notifications/notifications.test.ts
-bun x tsc --ignoreConfig --noEmit --target es2022 --module esnext --moduleResolution bundler --skipLibCheck workers/messaging-notifications/index.ts
-bun x wrangler deploy --dry-run --config workers/messaging-notifications/wrangler.jsonc
+bun run --cwd workers/messaging-notifications check
+bun run --cwd workers/messaging-notifications build
 ```
 
 Tests use isolated SQLite, generated synthetic browser keys and a mocked push transport.

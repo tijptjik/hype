@@ -1,5 +1,6 @@
 {
   "compilerOptions": {
+    "allowImportingTsExtensions": true,
     "target": "ES2022",
     "module": "ESNext",
     "moduleResolution": "Bundler",
@@ -8,5 +9,5 @@
     "skipLibCheck": true,
     "types": []
   },
-  "include": ["index.ts", "worker-configuration.d.ts"]
+  "include": ["index.ts", ".cloudflare/types/index.d.ts"]
 }
