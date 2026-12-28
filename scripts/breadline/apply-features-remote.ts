@@ -1,7 +1,7 @@
 // NODE
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 // CLOUDFLARE
-import { getPlatformProxy } from 'wrangler'
+import { openRemote } from '../cloud/remote.ts'
 // PIPELINE
 import { applyFeatureSyncGroup, type FeatureSyncPlan } from './lib/feature-sync-plan'
 import {
@@ -55,11 +55,8 @@ async function main(): Promise<void> {
   )
     throw new Error('Invalid feature journal')
   writeUserSyncState(journalPath, journal)
-  const proxy = await getPlatformProxy<{ DB: D1Database }>({
+  const proxy = await openRemote<{ DB: D1Database }>({
     configPath,
-    envFiles: [],
-    persist: false,
-    remoteBindings: true,
   })
   try {
     // Bind each plan version to its reviewed schema before any mutation, including retries.

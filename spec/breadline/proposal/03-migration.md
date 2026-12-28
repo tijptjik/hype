@@ -255,13 +255,14 @@ framework, not a completed MIG-2 importer.
 
 Once reviewed converters exist, adding `--apply` first exports the selected Hype D1
 database to a local SQL backup, then executes the conversion SQL. Local routing uses
-`wrangler.local.toml --local`; production uses
-`wrangler.toml --env production --remote`. No implicit environment fallback or schema
-application is performed. Subprocess output is suppressed because SQL errors can contain
-personal data. A failed multi-statement import may be partial; all stages must be
-retry-safe. Do not advance checkpoints independently of the rows they cover. Atomic
-target batches, reconciliation, offline checkpoint recovery, exception counts and resume
-verification remain requirements for each real converter before activation.
+`cloudflare.resources.local.jsonc` and the existing Miniflare state. Production uses the
+D1 API with the production ID from `cloudflare.resources.jsonc`. No implicit environment
+fallback or schema application is performed. Subprocess output is suppressed because SQL
+errors can contain personal data. A failed multi-statement import may be partial; all
+stages must be retry-safe. Do not advance checkpoints independently of the rows they
+cover. Atomic target batches, reconciliation, offline checkpoint recovery, exception
+counts and resume verification remain requirements for each real converter before
+activation.
 
 Credentials, mirrors, plans and backups must stay outside Git. Connection errors redact
 all configured `BREADLINE_*` values, not just the password. No credentials or raw source

@@ -49,7 +49,9 @@ async function main(): Promise<void> {
   const plan = JSON.parse(readFileSync(required('--plan'), 'utf8')) as UserSyncPlan
   const hash = userSyncHash(plan)
   if (hash !== required('--expect-hash')) throw new Error('Reviewed plan hash differs')
-  const config = Bun.TOML.parse(readFileSync('wrangler.toml', 'utf8')) as {
+  const config = Bun.JSONC.parse(
+    readFileSync('cloudflare.resources.jsonc', 'utf8'),
+  ) as {
     account_id: string
     env: {
       production: {

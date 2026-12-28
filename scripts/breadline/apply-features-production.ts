@@ -55,7 +55,9 @@ async function main(): Promise<void> {
     | LocationFeatureSyncPlan
   const hash = userSyncHash(plan),
     target = required('--target')
-  const config = Bun.TOML.parse(readFileSync('wrangler.toml', 'utf8')) as {
+  const config = Bun.JSONC.parse(
+    readFileSync('cloudflare.resources.jsonc', 'utf8'),
+  ) as {
     account_id: string
     env: {
       production: {

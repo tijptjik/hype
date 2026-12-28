@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 // PIPELINE
 import { backupMirror } from './lib/backup'
-import { convertSnapshot, targetArguments, writeImportPlan } from './lib/pipeline'
+import { convertSnapshot, importTarget, writeImportPlan } from './lib/pipeline'
 import { formatBreadlineError } from './lib/config'
 
 // Check the dangerous boundaries with synthetic data; never load production credentials.
@@ -38,15 +38,12 @@ describe('Breadline import boundaries', () => {
     await expect(convertSnapshot('/nonexistent', [])).rejects.toThrow(
       'No reviewed conversion stages',
     )
-    expect(targetArguments('local')).toContain('--local')
-    expect(targetArguments('local')).not.toContain('--remote')
-    expect(targetArguments('production')).toEqual([
-      'hype-db-prod',
-      '--remote',
-      '--env',
+    expect(importTarget('local').args).toContain('--local')
+    expect(importTarget('local').args).not.toContain('--remote')
+    expect(importTarget('production').args).toEqual([
+      '7786af0e-3782-47f8-b70d-de645ba836ad',
+      '--mode',
       'production',
-      '--config',
-      'wrangler.toml',
     ])
   })
 
