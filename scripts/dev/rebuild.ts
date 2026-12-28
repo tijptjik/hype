@@ -11,6 +11,10 @@ import {
 import { resolve } from 'node:path'
 // SQLITE
 import { Database } from 'bun:sqlite'
+// CLOUDFLARE
+import { d1Target } from '../cloud/d1'
+import { exportDatabase } from '../cloud/d1-files'
+import { readSchema } from './export-d1'
 // REBUILD
 import { prepareLocalRevisions } from './prepare-local-revisions'
 import { recoverRebuildMedia } from './recover-rebuild-media'
@@ -118,7 +122,9 @@ async function main(): Promise<void> {
     throw new Error(
       'Unset alternate state/environment: this command targets normal local development only',
     )
-  const config = Bun.TOML.parse(readFileSync('wrangler.local.toml', 'utf8')) as {
+  const config = Bun.JSONC.parse(
+    readFileSync('cloudflare.resources.local.jsonc', 'utf8'),
+  ) as {
     vars: { ENVIRONMENT?: string }
     d1_databases: Array<{
       binding: string
@@ -204,22 +210,8 @@ async function main(): Promise<void> {
       inputs = resolve(directory, 'inputs')
       mkdirSync(inputs, { mode: 0o700 })
       const schemaPath = resolve(inputs, 'schema.json')
-      const command = [
-        'bun',
-        'wrangler',
-        'd1',
-        'execute',
-        'hype-db-prod',
-        '--remote',
-        '--env',
-        'production',
-        '--config',
-        'wrangler.toml',
-        '--command',
-        'SELECT type,name,sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY type,name',
-        '--json',
-      ]
-      writeFileSync(schemaPath, await run(command, 'hype-schema'))
+      const productionTarget = d1Target('prod')
+      await readSchema(productionTarget, schemaPath)
       const objects = JSON.parse(readFileSync(schemaPath, 'utf8'))[0].results as {
         type: string
         name: string
@@ -234,25 +226,7 @@ async function main(): Promise<void> {
             !row.name.startsWith('featureSearchFts'),
         )
         .map(row => row.name)
-      await run(
-        [
-          'bun',
-          'wrangler',
-          'd1',
-          'export',
-          'hype-db-prod',
-          '--remote',
-          '--env',
-          'production',
-          '--config',
-          'wrangler.toml',
-          '--output',
-          resolve(inputs, 'hype.sql'),
-          '--skip-confirmation',
-          ...tables.flatMap(name => ['--table', name]),
-        ],
-        'hype-export',
-      )
+      await exportDatabase(productionTarget, resolve(inputs, 'hype.sql'), tables)
       await run(
         [
           'bun',
@@ -323,7 +297,9 @@ async function main(): Promise<void> {
         acceptedState: string
         decisions: string
       }
-      const production = Bun.TOML.parse(readFileSync('wrangler.toml', 'utf8')) as {
+      const production = Bun.JSONC.parse(
+        readFileSync('cloudflare.resources.jsonc', 'utf8'),
+      ) as {
         env: {
           production: { d1_databases: Array<{ binding: string; database_id: string }> }
         }

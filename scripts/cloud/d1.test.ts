@@ -82,6 +82,14 @@ it('applies only checked local files, reuses the ledger and blocks a cascading d
     expect(
       JSON.parse(batch.stdout).map((row: { results: unknown[] }) => row.results),
     ).toEqual([[], [{ id: 7 }]])
+    copyFileSync('cloudflare.resources.jsonc', join(cwd, 'cloudflare.resources.jsonc'))
+    const files = resolve('scripts/cloud/d1-files.ts')
+    writeFileSync(join(cwd, 'seed.sql'), 'INSERT INTO parent VALUES (42);')
+    const seeded = await run([files, 'import', 'local', 'seed.sql'])
+    expect(seeded.code, seeded.stderr).toBe(0)
+    const dumped = await run([files, 'export', 'local', 'backup.sql'])
+    expect(dumped.code, dumped.stderr).toBe(0)
+    expect(await Bun.file(join(cwd, 'backup.sql')).text()).toContain('VALUES(42)')
     expect((await run()).stdout).toContain('No pending')
     writeFileSync(join(migrations, '0002_drop.sql'), 'DROP TABLE parent;')
     const blocked = await run()

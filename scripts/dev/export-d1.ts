@@ -24,6 +24,9 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
+// CLOUDFLARE
+import { d1Target, batchD1 } from '../cloud/d1'
+import { exportDatabase } from '../cloud/d1-files'
 // SQLITE
 import { Database } from 'bun:sqlite'
 
@@ -49,7 +52,7 @@ interface ExportPlan {
 
 /**
  * Plan a single explicit-table export and the schema restored after canonical rows.
- * @param response Parsed Wrangler sqlite_schema JSON response.
+ * @param response Parsed CF sqlite_schema JSON response.
  * @returns Canonical table names and SQL preserving secondary schema and derived search.
  * @remarks Unknown virtual tables fail closed because their contents may not be derived.
  */
@@ -145,7 +148,7 @@ export function planD1Export(response: unknown): ExportPlan {
 
 /**
  * Assemble and rehearse the exact standalone SQL artifact before publishing it.
- * @param canonicalPath Wrangler data-only export of the planned ordinary tables.
+ * @param canonicalPath CF data-only export of the planned ordinary tables.
  * @param plan Validated schema and rebuild plan.
  * @param outputPath New staging SQL file; never overwrite an existing file.
  * @param retainDatabase Keep the verified SQLite file for a local mirror installation.
@@ -215,41 +218,25 @@ export function completeD1Export(
 // +++ Remote Export
 
 /**
- * Capture only schema metadata through Wrangler's existing authentication.
- * @param target Database name and explicit environment arguments.
+ * Capture only schema metadata through CF's existing authentication.
+ * @param target Validated CF database identity.
  * @param path Private output path for metadata or error diagnostics.
  * @returns Parsed schema inventory; remote data is never mutated.
  */
-export async function readSchema(target: string[], path: string): Promise<unknown> {
-  const child = Bun.spawn(
-    [
-      'bun',
-      'wrangler',
-      'd1',
-      'execute',
-      ...target,
-      '--command',
-      'SELECT type,name,sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY type,name',
-      '--json',
-    ],
-    { stdout: 'pipe', stderr: 'pipe' },
-  )
-  const [stdout, stderr, code] = await Promise.all([
-    new Response(child.stdout).text(),
-    new Response(child.stderr).text(),
-    child.exited,
+export async function readSchema(
+  target: ReturnType<typeof d1Target>,
+  path: string,
+): Promise<unknown> {
+  const data = await batchD1(target, [
+    'SELECT type,name,sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY type,name',
   ])
-  writeFileSync(path, stdout, { flag: 'wx', mode: 0o600 })
-  if (code !== 0) {
-    writeFileSync(`${path}.log`, stderr, { mode: 0o600 })
-    throw new Error(`Schema inspection failed; inspect ${path}.log`)
-  }
-  return JSON.parse(stdout)
+  writeFileSync(path, JSON.stringify(data), { flag: 'wx', mode: 0o600 })
+  return data
 }
 
 /**
- * Normalize metadata without volatile Wrangler query metrics for the schema drift guard.
- * @param response Wrangler schema response.
+ * Normalize metadata without volatile CF query metrics for the schema drift guard.
+ * @param response CF schema response.
  * @returns Validated schema objects sorted by type and name.
  */
 function schemaObjects(response: unknown): SchemaObject[] {
@@ -261,7 +248,7 @@ function schemaObjects(response: unknown): SchemaObject[] {
 /**
  * Export production or preview without dropping their live search tables.
  * @returns Nothing after verified artifacts are published in sql/backup.
- * @remarks Wrangler retains its export availability confirmation unless --yes is passed.
+ * @remarks CF retains its export availability confirmation unless --yes is passed.
  * Partial attempts never match the existing latest-ordered-backup restore commands.
  */
 async function main(): Promise<void> {
@@ -286,7 +273,9 @@ async function main(): Promise<void> {
       throw new Error(
         'Unset alternate state/environment: mirror targets normal local development only',
       )
-    const config = Bun.TOML.parse(readFileSync('wrangler.local.toml', 'utf8')) as {
+    const config = Bun.JSONC.parse(
+      readFileSync('cloudflare.resources.local.jsonc', 'utf8'),
+    ) as {
       vars: { ENVIRONMENT?: string }
       d1_databases: Array<{ binding: string; remote?: boolean; database_name: string }>
     }
@@ -307,14 +296,7 @@ async function main(): Promise<void> {
     destination = resolve(namespace, candidates[0])
   }
   const name = `hype-db-${environment}`
-  const target = [
-    name,
-    '--remote',
-    '--env',
-    environment === 'prod' ? 'production' : 'preview',
-    '--config',
-    'wrangler.toml',
-  ]
+  const target = d1Target(environment)
   const root = resolve('sql/backup')
   mkdirSync(root, { recursive: true, mode: 0o700 })
   const timestamp = new Date().toISOString().replaceAll(':', '-')
@@ -328,22 +310,13 @@ async function main(): Promise<void> {
       `Exporting ${plan.tables.length} canonical tables; derived search will be rebuilt on restore.`,
     )
     // One export captures all canonical rows together; never export tables in separate snapshots.
-    const child = Bun.spawn(
-      [
-        'bun',
-        'wrangler',
-        'd1',
-        'export',
-        ...target,
-        '--no-schema',
-        '--output',
-        canonical,
-        ...(args.includes('--yes') ? ['--skip-confirmation'] : []),
-        ...plan.tables.flatMap(table => ['--table', table]),
-      ],
-      { stdin: 'inherit', stdout: 'inherit', stderr: 'inherit' },
+    if (
+      !args.includes('--yes') &&
+      process.stdin.isTTY &&
+      !confirm(`Export ${name}? D1 may be unavailable during export.`)
     )
-    if ((await child.exited) !== 0) throw new Error('D1 export failed')
+      throw new Error('Export cancelled')
+    await exportDatabase(target, canonical, plan.tables, true)
     const after = await readSchema(target, join(stage, 'schema-after.json'))
     if (JSON.stringify(schemaObjects(schema)) !== JSON.stringify(schemaObjects(after)))
       throw new Error(
