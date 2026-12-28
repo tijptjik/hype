@@ -1,5 +1,7 @@
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
+// RECORDER
+import { openBundle } from './bundle'
 
 test('pending sign-in replaces the main action and cancellation clears it', async ({
   page,
@@ -43,7 +45,7 @@ test('pending sign-in replaces the main action and cancellation clears it', asyn
       },
     })
   })
-  await page.goto('/')
+  await openBundle(page)
   const signIn = page.getByRole('button', { name: 'Sign in with HYPE', exact: true })
   await expect(signIn).toBeVisible()
   await expect(page.getByText('Kowloon', { exact: false })).toHaveCount(0)

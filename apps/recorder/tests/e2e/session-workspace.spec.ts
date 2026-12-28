@@ -5,6 +5,8 @@ import { createRequire } from 'node:module'
 import { join } from 'node:path'
 // PLAYWRIGHT
 import { expect, test, type Page } from '@playwright/test'
+// RECORDER
+import { openBundle } from './bundle'
 
 /** Serve a known part hierarchy and capture receipts in the isolated browser test.
  * @param page Managed Chrome page. @param withRecord Initial records and location scenario.
@@ -47,6 +49,7 @@ async function useLocationFixture(
     projectImageRevision: 'project-logo',
     updatedAt: '2026-01-01',
     completed: false,
+    canContribute: true,
     captureIssue: null,
     layers: [{ id: 'layer', name: 'Survey' }],
     defaultLayerId: 'layer',
@@ -643,7 +646,7 @@ async function useLocationFixture(
       data.saveRecorder = editor
     }
     if (!method || !Object.hasOwn(data, method))
-      throw new Error('Unexpected Recorder remote call')
+      throw new Error(`Unexpected Recorder remote call: ${method}`)
     await route.fulfill({
       json: { type: 'result', data: stringify({ _: data[method] }) },
     })
@@ -655,10 +658,16 @@ async function useLocationFixture(
  * @param page Managed Chrome page. @returns Once the identity and admin access are confirmed.
  */
 async function verifyAdmin(page: Page): Promise<void> {
-  await page.request.get('/robots.txt', { headers: { accept: 'text/html' } })
-  const admin = await page.request.get('/admin', { headers: { accept: 'text/html' } })
-  expect(admin.ok()).toBe(true)
-  expect(new URL(admin.url()).pathname).toMatch(/^\/admin(?:\/|$)/)
+  // The persona hook sets the signed cookie and redirects once to the requested document.
+  const options = { headers: { accept: 'text/html' }, maxRedirects: 0 }
+  let admin = await page.request.get('/admin', options)
+  if (admin.status() === 303) {
+    expect(admin.headers().location).toBe('/admin')
+    admin = await page.request.get('/admin', options)
+  }
+  // The protected index redirects authenticated users. Avoid rendering the unrelated feature list.
+  expect(admin.status()).toBe(307)
+  expect(admin.headers().location).toBe('/admin/features')
   expect((await (await page.request.get('/api/auth/get-session')).json()).user.id).toBe(
     'hype-local-agent-admin',
   )
@@ -751,25 +760,7 @@ async function openNativeRecorder(page: Page): Promise<void> {
       },
     })
   })
-  const build = join(process.cwd(), 'apps/recorder/build')
-  await page.route('**/preferences.js', route =>
-    route.fulfill({
-      path: join(build, 'preferences.js'),
-      contentType: 'text/javascript',
-    }),
-  )
-  await page.route('**/icon.png', route =>
-    route.fulfill({ path: join(build, 'icon.png') }),
-  )
-  await page.route('**/_app/immutable/**', route =>
-    route.fulfill({ path: join(build, new URL(route.request().url()).pathname) }),
-  )
-  await page.route(
-    url => url.pathname === '/',
-    route =>
-      route.fulfill({ path: join(build, 'index.html'), contentType: 'text/html' }),
-  )
-  await page.goto('/')
+  await openBundle(page)
 }
 
 test('completes same-phone sign-in and restores the account without a pairing code', async ({
@@ -894,7 +885,7 @@ for (const approve of [true, false]) {
   })
 }
 
-test.describe('mobile building picker', () => {
+test.describe('mobile building picker', { tag: ['@recorder', '@mobile'] }, () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } })
 
   test('sorts buildings by street and highlights the tapped address', async ({
@@ -1326,19 +1317,8 @@ test('interrupts a session, selects an interior and reopens its saved record', a
   )
   test.setTimeout(120_000)
   await page.setViewportSize({ width: 390, height: 844 })
-  if (fixture) {
-    await useLocationFixture(page)
-  } else {
-    // Establish and verify the real local admin account before opening the static device bundle.
-    await page.request.get('/robots.txt', { headers: { accept: 'text/html' } })
-    const admin = await page.request.get('/admin', { headers: { accept: 'text/html' } })
-    expect(admin.ok()).toBe(true)
-    expect(new URL(admin.url()).pathname).toMatch(/^\/admin(?:\/|$)/)
-    expect(
-      (await (await page.request.get('/api/auth/get-session')).json()).user.id,
-    ).toBe('hype-local-agent-admin')
-  }
-
+  if (fixture) await useLocationFixture(page)
+  // openNativeRecorder verifies the real local admin before opening the static device bundle.
   await openNativeRecorder(page)
   const testSession = page.getByRole('button', { name: session, exact: false })
   await expect(page.getByRole('button', { name: 'Sign out' })).toHaveCount(0)
@@ -2066,9 +2046,9 @@ test('edits and reopens single and multiple fixed-choice properties', async ({
   }
 })
 
-test('saves and clears a record annotation independently of Description', async ({
-  page,
-}) => {
+test('saves and clears a record annotation independently of Description', {
+  tag: '@recorder',
+}, async ({ page }) => {
   await useLocationFixture(page, true)
   await openNativeRecorder(page)
   await page.getByRole('button', { name: 'North tower survey' }).click()
