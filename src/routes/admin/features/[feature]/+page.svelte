@@ -1878,7 +1878,6 @@ const configuredFeatureForm = configureForm(() => ({
 
       if (!isNewFeatureRef) {
         updates.unshift(
-          getFeatureLocation({ featureId: featureRef }),
           getFeatureDetachedBrands({ featureId: featureRef }),
           getFeature({
             ref: featureRef,
@@ -1904,6 +1903,18 @@ const configuredFeatureForm = configureForm(() => ({
       }
       if (
         success &&
+        (draftPlaceSource || draftLocalKind) &&
+        result &&
+        typeof result === 'object' &&
+        'data' in result
+      ) {
+        const saved = result.data as { id?: unknown; modifiedAt?: unknown }
+        if (typeof saved?.id === 'string' && typeof saved.modifiedAt === 'string')
+          await finishDraftPlaceLink({ id: saved.id, modifiedAt: saved.modifiedAt })
+      }
+      // Link against the exact committed write before refreshing resets the editor draft.
+      if (
+        success &&
         result &&
         typeof result === 'object' &&
         'revisionApplied' in result
@@ -1919,17 +1930,6 @@ const configuredFeatureForm = configureForm(() => ({
         draftSelectionSaved = true
         if (import.meta.env.DEV && isNewFeatureRef) devDraftStore.clear()
         draftSelectionBefore = null
-      }
-      if (
-        success &&
-        (draftPlaceSource || draftLocalKind) &&
-        result &&
-        typeof result === 'object' &&
-        'data' in result
-      ) {
-        const saved = result.data as { id?: unknown; modifiedAt?: unknown }
-        if (typeof saved?.id === 'string' && typeof saved.modifiedAt === 'string')
-          await finishDraftPlaceLink({ id: saved.id, modifiedAt: saved.modifiedAt })
       }
       // Adopt the persisted ID without remounting the editor or its shared success toast.
       if (
@@ -4407,6 +4407,16 @@ async function refreshFeature(
   // Commit the requested record immediately; a slow parent must never hold the form inert.
   // Slow responses from a previous Next/Previous navigation must not replace this form.
   if (expectedRef !== featureRef) return result
+  // Refresh accepted evidence outside the mutation response. Retry only the read, never the write.
+  if (result?.data && !options.adoptCreated) {
+    const accepted = getFeatureLocation({ featureId: result.data.id })
+    try {
+      await accepted.refresh()
+    } catch {
+      if (expectedRef === featureRef) await accepted.refresh().catch(() => undefined)
+    }
+    if (expectedRef !== featureRef) return result
+  }
   commitSettledFeatureState(result)
   if (result?.data) {
     const nextFormSource = toFeatureFormInput(result.data)
