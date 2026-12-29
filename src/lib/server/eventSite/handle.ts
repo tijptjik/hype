@@ -6,7 +6,8 @@ import PublicProgramme from './PublicProgramme.svelte'
 import css from './site.css?raw'
 import { THEMES } from '../../themes/themes'
 import { language } from './language'
-import { programme } from './programme'
+import SiteDirectory from './SiteDirectory.svelte'
+import { directory, programme } from './programme'
 
 // Apply the stored preference before first paint. Without one, follow system changes.
 const theme = `
@@ -92,31 +93,59 @@ export const eventSite: Handle = async ({ event, resolve }) => {
   const db = event.locals.platform?.env.DB
   const missing = () =>
     new Response('Not found', { status: 404, headers: { 'Cache-Control': 'no-store' } })
+  const root = pathname === prefix + '/'
   if (
     !db ||
     !['GET', 'HEAD'].includes(event.request.method) ||
     path.length > 3 ||
-    path.some(p => !/^[a-zA-Z0-9_-]{1,100}$/.test(p))
+    (!root && path.some(p => !/^[a-zA-Z0-9_-]{1,100}$/.test(p)))
   )
     return missing()
-  const data = await programme(db, path, language(event.url.searchParams.get('lang')))
+  const locale = language(event.url.searchParams.get('lang'))
+  if (root) {
+    const sites = await directory(db, locale)
+    return documentResponse(
+      event.request,
+      locale,
+      render(SiteDirectory, { props: { sites, locale, prefix } }),
+    )
+  }
+  const data = await programme(db, path, locale)
   if (!data) return missing()
   // Never expose inventory material on a custom domain, LAN host or production Worker.
   if (
     import.meta.env.DEV &&
     prefix &&
     ['localhost', '127.0.0.1', '[::1]'].includes(hostname) &&
-    data.code === 'eln'
+    data.code === 'eln' &&
+    data.template === 'books'
   ) {
     const { localMedia } = await import('./localMedia')
     await Promise.all((data.selected ? [data.selected] : data.stops).map(localMedia))
   }
-  const { head, body } = render(PublicProgramme, { props: { data, prefix } })
+  return documentResponse(
+    event.request,
+    locale,
+    render(PublicProgramme, { props: { data, prefix } }),
+  )
+}
+
+/** Wrap either public view with the same isolated preferences and security policy.
+ * @param request Anonymous request
+ * @param locale Validated language tag
+ * @param rendered Server-rendered HTML
+ * @returns Non-cacheable document
+ */
+function documentResponse(
+  request: Request,
+  locale: string,
+  { head, body }: { head: string; body: string },
+): Response {
   const nonce = crypto.randomUUID()
   return new Response(
-    event.request.method === 'HEAD'
+    request.method === 'HEAD'
       ? null
-      : `<!doctype html><html lang="${data.locale}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${head}<script nonce="${nonce}">${theme}</script><style nonce="${nonce}">${css}</style></head><body>${body}<script nonce="${nonce}">${controls}</script></body></html>`,
+      : `<!doctype html><html lang="${locale}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${head}<script nonce="${nonce}">${theme}</script><style nonce="${nonce}">${css}</style></head><body>${body}<script nonce="${nonce}">${controls}</script></body></html>`,
     {
       headers: {
         'Content-Type': 'text/html; charset=utf-8',

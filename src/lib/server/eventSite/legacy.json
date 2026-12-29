@@ -13,7 +13,8 @@
       "21:00",
       "21:30",
       "22:00"
-    ]
+    ],
+    "micrositeTemplate": "books"
   },
   {
     "project": "vGBvWfSZNELM",
@@ -29,7 +30,8 @@
       "21:00",
       "21:30",
       "22:00"
-    ]
+    ],
+    "micrositeTemplate": "books"
   },
   {
     "project": "vGBvWfSZNELM",
@@ -45,6 +47,7 @@
       "21:00",
       "21:30",
       "22:00"
-    ]
+    ],
+    "micrositeTemplate": "books"
   }
 ]

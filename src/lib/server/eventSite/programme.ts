@@ -4,6 +4,7 @@ import { displayLinkValue, listItems } from '../../properties/value'
 // NAVIGATION
 import { getAdminMapHref } from '../../navigation/adminMapLink'
 // DATA
+import { siteTemplate } from './template'
 import details from './editionDetails.json'
 import legacy from './legacy.json'
 // TYPES
@@ -12,6 +13,8 @@ import type { D1Database } from '@cloudflare/workers-types'
 
 // TOC • public edition discovery • listing projection • permanent links
 type Edition = {
+  siteCode: string
+  micrositeTemplate: string | null
   id: string
   project: string
   layer: string | null
@@ -41,6 +44,8 @@ type Row = {
 
 // An explicit series convention prevents unrelated programmes in a project joining the archive.
 const editions = `SELECT e.id,p.id project,NULL layer,
+ CASE WHEN e.type='programme' AND e.id=p.code||'-'||substr(e.start,1,4) THEN p.code ELSE e.id END siteCode,
+ CASE WHEN e.type='programme' THEN json_extract(e.content,'$.micrositeTemplate') END micrositeTemplate,
  coalesce(nullif(json_extract(e.content,'$.translations.'||?3||'.title'),''),json_extract(e.content,'$.translations.en.title')) title,
  coalesce(nullif(json_extract(e.content,'$.translations.'||?3||'.description'),''),nullif(json_extract(e.content,'$.translations.en.description'),''),(
  SELECT coalesce(nullif(local.description,''),i.description) FROM programmeLayer pl JOIN layer l ON l.id=pl.layerId
@@ -52,12 +57,14 @@ const editions = `SELECT e.id,p.id project,NULL layer,
  FROM eventPublic pub JOIN event e ON e.id=pub.id JOIN project p ON p.id=e.projectId
  JOIN organisation o ON o.id=p.organisationId AND NOT o.isArchived
  WHERE e.parentId IS NULL AND e.type IN ('programme','event')
- AND (e.id=?1 OR (p.code=?1 AND e.type='programme' AND e.id=p.code||'-'||substr(e.start,1,4)))
+ AND e.status='published' AND p.isPublished AND NOT p.isArchived AND e.scheduleId IS NULL
+ AND json_extract(e.content,'$.purpose') IS NULL
+ AND (?1 IS NULL OR e.id=?1 OR (p.code=?1 AND e.type='programme' AND e.id=p.code||'-'||substr(e.start,1,4)))
  AND (NOT EXISTS(SELECT 1 FROM programmeLayer WHERE programmeId=e.id) OR EXISTS(
  SELECT 1 FROM programmeLayer pl JOIN layer l ON l.id=pl.layerId WHERE pl.programmeId=e.id
  AND l.projectId=p.id AND l.isPublished AND NOT l.isArchived))
  UNION ALL
- SELECT '',p.id,l.id,coalesce(nullif(pi.name,''),i.name),coalesce(nullif(loc.description,''),li.description),json_extract(j.value,'$.date'),json_extract(j.value,'$.date'),
+ SELECT '',p.id,l.id,p.code,json_extract(j.value,'$.micrositeTemplate'),coalesce(nullif(pi.name,''),i.name),coalesce(nullif(loc.description,''),li.description),json_extract(j.value,'$.date'),json_extract(j.value,'$.date'),
  NULL,p.timeZone,substr(json_extract(j.value,'$.date'),1,4),NULL
  FROM json_each(?2) j JOIN project p ON p.id=json_extract(j.value,'$.project')
  JOIN organisation o ON o.id=p.organisationId AND NOT o.isArchived
@@ -66,7 +73,7 @@ const editions = `SELECT e.id,p.id project,NULL layer,
  JOIN layerI18n li ON li.layerId=l.id AND li.locale='en'
  LEFT JOIN projectI18n pi ON pi.projectId=p.id AND pi.locale=?3
  LEFT JOIN layerI18n loc ON loc.layerId=l.id AND loc.locale=?3
- WHERE p.code=?1 AND p.isPublished AND NOT p.isArchived AND l.isPublished AND NOT l.isArchived
+ WHERE (?1 IS NULL OR p.code=?1) AND p.isPublished AND NOT p.isArchived AND l.isPublished AND NOT l.isArchived
  AND NOT EXISTS(SELECT 1 FROM event e LEFT JOIN programmeLayer pl ON pl.programmeId=e.id
  WHERE e.projectId=p.id AND (pl.layerId=l.id OR e.id=p.code||'-'||substr(json_extract(j.value,'$.date'),1,4)))
  ORDER BY start DESC`
@@ -141,6 +148,27 @@ function slug(value: string): string {
     .replace(/^-|-$/g, '')
 }
 
+/** List one newest public edition per routable site using the same eligibility query.
+ * @param db Public database
+ * @param locale Requested content language
+ * @returns Published site links, omitting ambiguous project collisions
+ */
+export async function directory(db: D1Database, locale: Language) {
+  const { results } = await db
+    .prepare(editions)
+    .bind(null, JSON.stringify(legacy), locale)
+    .all<Edition>()
+  const sites = new Map<string, Edition | null>()
+  for (const row of results) {
+    if (!row.title || !/^[a-zA-Z0-9_-]{1,100}$/.test(row.siteCode)) continue
+    const prior = sites.get(row.siteCode)
+    if (prior === undefined) sites.set(row.siteCode, row)
+    else if (prior?.project !== row.project) sites.set(row.siteCode, null)
+    else if (!prior.year && row.year) sites.set(row.siteCode, row)
+  }
+  return [...sites.values()].filter((row): row is Edition => !!row)
+}
+
 /** Load just the published material for one route.
  * @param db Request binding
  * @param locale Requested public content language
@@ -170,6 +198,8 @@ export async function programme(
   if (!edition.admission && supplement) edition.admission = supplement.admission
   const base = '/' + code + (edition.year ? '/' + edition.year : '')
   const fallback = legacy.find(l => l.layer === edition.layer)
+  // Explicit programme choices override the configured legacy edition default.
+  const template = siteTemplate(edition.project, edition.id, edition.micrositeTemplate)
   // Check schema capability for databases awaiting the additive People migration.
   const blockedPhotos = new Set<string>()
   const credits = new Map<string, ReturnType<typeof resolveAppearance>>()
@@ -270,7 +300,7 @@ export async function programme(
           row.id,
         ),
       cover:
-        row.cover && (p.bookTitle || p.author)
+        row.cover && template === 'books'
           ? 'https://hype.hk/api/images/revisions/' +
             encodeURIComponent(row.cover) +
             '?t=c_fit,h_1024,w_1024'
@@ -345,6 +375,7 @@ export async function programme(
   return {
     locale,
     edition,
+    template,
     base,
     years: annual.map(e => e.year),
     code,

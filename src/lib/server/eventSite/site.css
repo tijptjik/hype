@@ -382,3 +382,20 @@ nav img {
   vertical-align: middle;
   margin-right: 0.25rem;
 }
+[data-site] {
+  display: block;
+  border-top: 2px solid;
+  padding: 2rem 0;
+  text-decoration: none;
+}
+[data-site] p {
+  max-width: 66ch;
+}
+[data-site] strong {
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+}
+[data-site]:hover h2 {
+  text-decoration: underline;
+  text-decoration-thickness: 0.05em;
+}

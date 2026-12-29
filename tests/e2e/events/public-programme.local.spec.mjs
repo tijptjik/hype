@@ -195,3 +195,22 @@ test('guest preferences inherit Hype defaults without changing them @mobile', as
     ]),
   ).toEqual(['hype-black', 'zh-hant'])
 })
+
+test('brand returns from details or index to one site per series', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  for (const path of ['eln/2025/spain', 'eln/2027']) {
+    await page.goto('/event-preview/' + path + '?lang=zh-hant')
+    await page.locator('header a').click()
+    await expect(page).toHaveURL(/event-preview\/\?lang=zh-hant$/)
+    const site = page.locator('[data-site][href="/event-preview/eln?lang=zh-hant"]')
+    await expect(site).toHaveCount(1)
+    await expect(site).toContainText('2027')
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+    ).toBe(true)
+    await expect(page.locator('[data-site][href*="Slot"]')).toHaveCount(0)
+    await site.click()
+    await expect(page.locator('main')).toHaveAttribute('data-template', 'books')
+    await expect(page.locator('[data-starts]')).toHaveCount(9)
+  }
+})

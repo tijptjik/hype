@@ -16,6 +16,9 @@ export function language(raw: string | null): Language {
 }
 
 const translations = {
+  'Event directory': ['活動目錄', '活动目录'],
+  'No public events': ['暫無公開活動', '暂无公开活动'],
+  'View programme': ['查看節目', '查看节目'],
   Preferences: ['偏好設定', '偏好设置'],
   Events: ['活動', '活动'],
   Programme: ['節目', '节目'],

@@ -1,0 +1,168 @@
+[
+  {
+    "id": "object",
+    "enabled": true,
+    "label": "Object",
+    "labels": {
+      "en": "Object",
+      "zh-Hant": "物件",
+      "zh-Hans": "对象"
+    },
+    "kind": "object",
+    "targetContexts": ["building_part", "building", "premises", "address"],
+    "relation": "locatedAt",
+    "unresolvedMode": "prompt",
+    "locationKinds": [
+      "establishment",
+      "building",
+      "building_part",
+      "premises",
+      "address",
+      "natural",
+      "unknown",
+      "built",
+      "structure",
+      "landform",
+      "coastal_feature",
+      "water_feature",
+      "service_point",
+      "street"
+    ],
+    "start": "search",
+    "associationRequired": false
+  },
+  {
+    "id": "place",
+    "enabled": true,
+    "label": "Place",
+    "labels": {
+      "en": "Place",
+      "zh-Hant": "地點",
+      "zh-Hans": "地点"
+    },
+    "kind": "place",
+    "targetContexts": [
+      "building_part",
+      "building",
+      "structure",
+      "establishment",
+      "service_point",
+      "address"
+    ],
+    "relation": "represents",
+    "unresolvedMode": "prompt",
+    "locationKinds": [
+      "establishment",
+      "building",
+      "building_part",
+      "premises",
+      "address",
+      "natural",
+      "unknown",
+      "built",
+      "structure",
+      "landform",
+      "coastal_feature",
+      "water_feature",
+      "service_point",
+      "street"
+    ],
+    "start": "search",
+    "associationRequired": false
+  },
+  {
+    "id": "area",
+    "enabled": false,
+    "label": "Area",
+    "labels": {
+      "en": "Area",
+      "zh-Hant": "區域",
+      "zh-Hans": "区域"
+    },
+    "kind": "area",
+    "targetContexts": ["premises", "address"],
+    "relation": "locatedAt",
+    "unresolvedMode": "silent",
+    "locationKinds": [
+      "establishment",
+      "building",
+      "building_part",
+      "premises",
+      "address",
+      "natural",
+      "unknown",
+      "built",
+      "structure",
+      "landform",
+      "coastal_feature",
+      "water_feature",
+      "service_point",
+      "street"
+    ],
+    "start": "pin",
+    "associationRequired": false
+  },
+  {
+    "id": "route",
+    "enabled": false,
+    "label": "Route",
+    "labels": {
+      "en": "Route",
+      "zh-Hant": "路線",
+      "zh-Hans": "路线"
+    },
+    "kind": "route",
+    "targetContexts": ["street", "premises", "address"],
+    "relation": "locatedAt",
+    "unresolvedMode": "silent",
+    "locationKinds": [
+      "establishment",
+      "building",
+      "building_part",
+      "premises",
+      "address",
+      "natural",
+      "unknown",
+      "built",
+      "structure",
+      "landform",
+      "coastal_feature",
+      "water_feature",
+      "service_point",
+      "street"
+    ],
+    "start": "pin",
+    "associationRequired": false
+  },
+  {
+    "id": "reading",
+    "enabled": true,
+    "label": "Reading",
+    "labels": {
+      "en": "Reading",
+      "zh-Hant": "朗讀",
+      "zh-Hans": "朗读"
+    },
+    "kind": "object",
+    "targetContexts": [
+      "building_part",
+      "building",
+      "premises",
+      "establishment",
+      "service_point",
+      "address"
+    ],
+    "relation": "locatedAt",
+    "unresolvedMode": "prompt",
+    "locationKinds": [
+      "building_part",
+      "building",
+      "premises",
+      "establishment",
+      "service_point",
+      "address"
+    ],
+    "start": "pin",
+    "associationRequired": false
+  }
+]

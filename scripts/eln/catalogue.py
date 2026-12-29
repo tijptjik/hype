@@ -479,10 +479,6 @@ def upgrade(db, actor, inventory=None):
             (rev, fid, previous, TOKEN, json.dumps(content), state, seq + 1),
         )
         db.execute(
-            "INSERT INTO featureRevisionImage SELECT ?,imageId,imageRevisionId,position,intent FROM featureRevisionImage WHERE featureRevisionId=?",
-            (rev, previous),
-        )
-        db.execute(
             "UPDATE feature SET currentRevisionId=?,revisionVersion=revisionVersion+1 WHERE id=? AND currentRevisionId=?",
             (rev, fid, previous),
         )
