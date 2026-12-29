@@ -1,4 +1,5 @@
 <script lang="ts">
+import LocationSidePanel from '../localLocationAddress/LocationSidePanel.svelte'
 // TRANSLATION REVIEW
 import { MultilingualReview } from '#lib/forms/multilingualReview.svelte.js'
 import MultilingualReviewPanel from '../translationReview/MultilingualReviewPanel.svelte'
@@ -127,7 +128,10 @@ import {
   addressTerm,
 } from '#lib/addresses/address3d.js'
 // TYPES
-import type { AddressOverrideFields } from '#lib/addresses/overviewOverrides.js'
+import {
+  componentDiffers,
+  type AddressOverrideFields,
+} from '#lib/addresses/overviewOverrides.js'
 import type { AccessibilityDraft } from '#lib/locations/accessibility.js'
 import type { AddressDivision } from '#lib/addresses/divisions.js'
 import type { FeatureAddress } from '#lib/addresses/featureAddress.js'
@@ -150,6 +154,7 @@ let {
   suggestionKey = '',
   coordinates,
   locationKind,
+  recordPanel,
   locationParts,
   identityFields,
   afterAccessibility,
@@ -200,6 +205,7 @@ let {
   suggestionKey?: string
   coordinates?: readonly number[] | null
   locationKind?: string
+  recordPanel?: Snippet<['details' | 'identifiers']>
   locationParts?: Snippet
   identityFields?: Snippet<[boolean]>
   addressOverrideFields?: AddressOverrideFields
@@ -1373,9 +1379,7 @@ function blockTypeFirst(locale: LocaleKey): boolean {
     {:else if field !== 'formattedAddress'}
       {@const original = resetAddressComponent(address, field)}
       {@const unchanged = locales.every(
-        target =>
-          addressComponentValue(address, target, field) ===
-          addressComponentValue(original, target, field),
+        target => !componentDiffers(address, original, target, field),
       )}
       {@const emptySource = locales.every(
         target => !addressComponentValue(original, target, field),
@@ -1535,7 +1539,15 @@ function blockTypeFirst(locale: LocaleKey): boolean {
   {/if}
 {/snippet}
 
-{#if splitColumns && isEditing}
+{#if splitColumns && isEditing && recordPanel && locationParts}
+  <LocationSidePanel
+    fields={addDetails}
+    record={recordPanel}
+    open={partsOpen}
+    overlay={partsOverlay}
+    toggle={onToggleParts}
+  />
+{:else if splitColumns && isEditing}
   <div
     data-address-parts-panel
     class="relative flex min-w-0 flex-col transition-opacity duration-250 motion-reduce:transition-none {independentScroll
@@ -1897,7 +1909,10 @@ function blockTypeFirst(locale: LocaleKey): boolean {
           {/if}
           {#if group[0] === 'accessHint'}
             <div class="group/subsection mb-3 flex items-center gap-2">
-              <h4 class="text-sm font-semibold">
+              <h4
+                class="text-foreground flex items-center gap-2 text-base font-semibold"
+              >
+                <UnitIcon class="text-primary size-5" aria-hidden="true" />
                 {m.accessibility_entrance_heading()}
               </h4>
               {@render fieldAction('accessHint', getLocaleKey(), false)}
@@ -1945,7 +1960,9 @@ function blockTypeFirst(locale: LocaleKey): boolean {
                     >
                   {/if}
                   <div
-                    class="min-w-0 items-start {streetWithNumber && translations
+                    class="min-w-0 items-start {group[0] === 'accessHint'
+                      ? '@container w-full'
+                      : ''} {streetWithNumber && translations
                       ? 'contents'
                       : group.length > 1
                         ? 'grid grid-cols-subgrid'
@@ -2027,7 +2044,9 @@ function blockTypeFirst(locale: LocaleKey): boolean {
                         {@const shared =
                           structured || field === 'buildingNumberExpression'}
                         {#if field === 'accessHint'}
-                          <fieldset class="w-full min-w-0">
+                          <fieldset
+                            class="w-full min-w-0 @min-[500px]:w-[calc(50%-0.5rem)]"
+                          >
                             <legend
                               class="mb-1 flex min-h-7 flex-wrap items-center gap-2 text-sm font-medium"
                             >
@@ -2942,7 +2961,7 @@ function blockTypeFirst(locale: LocaleKey): boolean {
       {/key}
     </div>
   {/if}
-  {#if isEditing && afterAccessibility}
+  {#if afterAccessibility}
     <div class="grid grid-cols-6 items-start gap-x-4 gap-y-6">
       {@render afterAccessibility(translations)}
     </div>

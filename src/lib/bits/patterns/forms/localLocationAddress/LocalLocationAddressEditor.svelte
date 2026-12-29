@@ -13,6 +13,7 @@ import LocationBrandEditor from '../featureLocation/LocationBrandEditor.svelte'
 // COMPONENTS
 import Tabs from '#lib/bits/core/tabs/Tabs.svelte'
 import CommunityCurationLocks from './CommunityCurationLocks.svelte'
+import LocationBrands from '../featureLocation/LocationBrands.svelte'
 import LocationCommunications from '../featureLocation/LocationCommunications.svelte'
 import { UNKNOWN_ACCESSIBILITY } from '#lib/locations/accessibility.js'
 import type { LocationProfileEdit } from '#lib/locations/profileEdit.js'
@@ -25,6 +26,8 @@ import FormFeatureAddress from '../formFeatureAddress/FormFeatureAddress.svelte'
 import LocationRelationships from '../locationRelationships/LocationRelationships.svelte'
 import AddressEditorLayout from '../formFeatureAddress/AddressEditorLayout.svelte'
 import LocalAddressParseReview from './LocalAddressParseReview.svelte'
+import ProviderNameDot from './ProviderNameDot.svelte'
+import LocationSidePanel from './LocationSidePanel.svelte'
 import LocationRecordDetails from './LocationRecordDetails.svelte'
 import LocationLocaleField from './LocationLocaleField.svelte'
 import { TextInput } from '#lib/bits/custom/form/index.js'
@@ -66,6 +69,9 @@ import {
   searchDirectoryLocationPlaces,
 } from '#lib/api/locationDirectory.remote.js'
 import { discoverLocationKind } from '#lib/locations/combinedDiscovery.js'
+import type { AddressDivision } from '#lib/addresses/divisions.js'
+import { canonicalLocationNames } from '#lib/locations/canonicalNames.js'
+import { canonicalContentTag } from '#lib/i18n/contentRecords.js'
 import { locationNamesEditSchema } from '#lib/locations/validation.js'
 import { buildingNameLabel, locationKindLabel } from '#lib/locations/kinds.i18n.js'
 import { facilitySymbol } from '#lib/indoor/facilities.js'
@@ -210,6 +216,30 @@ let expectedKind = $state<LocationKind>('unknown')
 let numberMapController = $state.raw<
   import('#lib/map/controller.js').MapController | null
 >(null)
+const providerPoint = $derived(place.providerOriginals?.coordinates)
+const providerMarkerLabel = $derived(
+  m.provider_marker_original({ value: providerPoint?.join(', ') ?? '' }),
+)
+let releaseReference: (() => void) | undefined
+// A reference belongs to the displayed revision, mode and map instance only.
+$effect(() => {
+  void [place.id, place.sharedRevision, editing, recordView, numberMapController]
+  return () => {
+    releaseReference?.()
+    releaseReference = undefined
+  }
+})
+function showProviderPoint(): void {
+  const controller = numberMapController
+  if (!controller || !providerPoint) return
+  releaseReference?.()
+  const dot = document.createElement('span')
+  dot.dataset.providerReference = ''
+  dot.className =
+    'pointer-events-none absolute z-10 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-sky-600 shadow-md'
+  controller.jumpTo({ center: providerPoint })
+  releaseReference = controller.showReferencePoint?.(providerPoint, dot)
+}
 let coordinates = $state<[number, number]>([0, 0])
 let expectedRevisionId = $state('')
 let expectedOrganisationRevision = $state<string | null>(null)
@@ -276,6 +306,16 @@ const presentationAddress = $derived.by(() => {
   return preview
 })
 const address = $derived(editing && draft ? draft : presentationAddress)
+let toolbarGeography = $state.raw<{
+  id: string
+  coordinates: number[]
+  divisions: AddressDivision[]
+} | null>(null)
+let readPanelOpen = $state(true)
+const boundedEditor = $derived(
+  (!editing || (Boolean(place.facts) && !communityClosed('location.address'))) &&
+    recordView === 'core',
+)
 const point = $derived(
   editing ? coordinates : (place.facts?.location.geometry.coordinates ?? [0, 0]),
 )
@@ -341,7 +381,9 @@ function edit(): void {
   successorLocationId = editableFacts.successorLocationId ?? null
   initialLifecycleSignature = JSON.stringify(lifecycle) ?? ''
   explicitNames = Object.fromEntries(
-    Object.entries(editableFacts.names).filter(([, name]) => name?.trim()),
+    Object.entries(canonicalLocationNames(editableFacts.names))
+      .filter(([, name]) => name?.trim())
+      .map(([tag, value]) => [contentStorageTag(tag), value]),
   )
   unnamedChoice = editableFacts.confirmedUnnamed === true
   parseReview = undefined
@@ -649,12 +691,8 @@ const title = $derived(
         editing ? names : buildingProfileNames(place),
         editing ? confirmedUnnamed : place.facts?.confirmedUnnamed,
       )
-    : place.facts?.names[
-        getLocaleKey() === 'zhHant'
-          ? 'zh-hant'
-          : getLocaleKey() === 'zhHans'
-            ? 'zh-hans'
-            : 'en'
+    : canonicalLocationNames(place.facts?.names ?? {})[
+        canonicalContentTag(getLocaleKey())
       ] ||
         place.facts?.names.en ||
         Object.values(place.facts?.names ?? {}).find(Boolean) ||
@@ -804,7 +842,9 @@ $effect(() => {
         class="border-border space-y-5 border-b pb-6"
         aria-label={m.location_record_identity()}
       >
-        <h2 class="text-lg font-semibold">{m.location_record_identity()}</h2>
+        {#if communityClosed('location.address') || !place.facts}
+          <h2 class="text-lg font-semibold">{m.location_record_identity()}</h2>
+        {/if}
         {#if communityRecord &&
           Object.values(place.communityLocks?.openFields ?? {}).some(
             value => value === false,
@@ -850,6 +890,7 @@ $effect(() => {
         </div>
         <DraftLocationNameFields
           {names}
+          providerNames={place.providerOriginals?.names}
           kind={activeKind}
           localeState={editorLocaleState}
           translations={localeState.expanded}
@@ -1003,17 +1044,30 @@ $effect(() => {
   </div>
 {/snippet}
 
+{#snippet savedSections()}
+  {#if place.facts}
+    <LocationBrands brands={place.facts.brands ?? []} />
+    <LocationCommunications value={place.facts} isEditing={false} />
+  {/if}
+{/snippet}
+
 {#snippet recordAddress()}
   <fieldset
     disabled={busy || communityClosed('location.address')}
-    class="@container col-span-full min-w-0"
+    class="@container col-span-full min-w-0 {editing && boundedEditor
+      ? 'flex min-h-0 flex-1 flex-col'
+      : ''}"
   >
     <AddressEditorLayout
+      independentScroll={editing && boundedEditor}
+      onResolved={resolved => (toolbarGeography = { id: place.id, ...resolved })}
       locationParts={communityClosed('location.address') ? undefined : locationParts}
       identityFields={communityClosed('location.address') ? undefined : editIdentity}
-      afterAccessibility={communityClosed('location.address')
-        ? undefined
-        : editSections}
+      afterAccessibility={!editing
+        ? savedSections
+        : communityClosed('location.address')
+          ? undefined
+          : editSections}
       coordinates={point}
       readOnlyClass="grid-cols-[repeat(auto-fit,minmax(min(100%,24rem),1fr))] gap-x-8"
       localeState={editorLocaleState}
@@ -1053,6 +1107,9 @@ $effect(() => {
         if (!communityClosed('location.address')) draft = next
       }}
     >
+      {#snippet recordPanel(view)}
+        <LocationRecordDetails {place} isEditing={true} {view} />
+      {/snippet}
       {#snippet displayAddressActions()}
         {#if editing && draft && !primaryStreet}
           <LocalAddressParseReview
@@ -1073,6 +1130,9 @@ $effect(() => {
 
 {#snippet recordContent()}
   <Tabs
+    class={boundedEditor ? 'flex min-h-0 flex-1 flex-col' : ''}
+    contentClass={boundedEditor ? 'min-h-0 flex-1' : ''}
+    panelClass={boundedEditor ? 'h-full' : ''}
     value={recordView}
     showList={false}
     label={m.location_record_views()}
@@ -1085,25 +1145,33 @@ $effect(() => {
       {#if view === 'core'}
         <div
           class={editing
-            ? 'min-w-0 space-y-3 py-3'
-            : 'grid gap-6 px-6 py-6 @min-[900px]:grid-cols-[15rem_minmax(0,1fr)]'}
+            ? boundedEditor
+              ? 'flex h-full min-h-0 min-w-0 flex-col'
+              : 'min-w-0 space-y-3'
+            : 'border-border/60 grid h-full min-h-0 grid-rows-[minmax(0,1fr)] gap-6 border-t px-6 transition-[grid-template-columns] duration-250 ease-out motion-reduce:transition-none'}
+          style:grid-template-columns={editing
+            ? undefined
+            : readPanelOpen
+              ? '320px minmax(0,1fr)'
+              : '32px minmax(0,1fr)'}
         >
-          {#if editing}
-            <details class="border-border mx-6 rounded-lg border p-3">
-              <summary class="cursor-pointer text-sm font-medium">
-                {m.location_record_metadata()}
-              </summary>
-              <div class="mt-3">
-                <LocationRecordDetails {place} isEditing={editing} />
-              </div>
-            </details>
-          {:else}
+          {#if !editing}
+            <LocationSidePanel
+              open={readPanelOpen}
+              overlay={false}
+              toggle={() => (readPanelOpen = !readPanelOpen)}
+            >
+              {#snippet record(view)}
+                <LocationRecordDetails {place} {view} />
+              {/snippet}
+            </LocationSidePanel>
+          {:else if !place.facts || communityClosed('location.address')}
             <LocationRecordDetails {place} isEditing={editing} />
           {/if}
           <div
             class={editing
-              ? 'min-w-0 space-y-4 px-6'
-              : '@min-[900px]:border-border min-w-0 space-y-6 @min-[900px]:border-l @min-[900px]:pl-6'}
+              ? 'min-w-0 shrink-0 space-y-4 px-6 empty:hidden'
+              : 'min-h-0 min-w-0 space-y-6 overflow-y-auto overscroll-contain py-5'}
           >
             <BuildingConstituents
               members={(place.buildingConstituents ?? []).map(member => ({
@@ -1253,6 +1321,11 @@ $effect(() => {
     <FormFeatureAddress
       localeState={editorLocaleState}
       displayAddressInToolbar={true}
+      toolbarDivisions={toolbarGeography?.id === place.id &&
+      toolbarGeography.coordinates[0] === point[0] &&
+      toolbarGeography.coordinates[1] === point[1]
+        ? toolbarGeography.divisions
+        : []}
       {primaryDisplay}
       locationKind={activeKind}
       {address}
@@ -1343,6 +1416,22 @@ $effect(() => {
             (localeState = { ...change, expanded: localeState.expanded })}
         />
       {/snippet}
+      {#snippet coordinateIndicator()}
+        {#if providerPoint &&
+          (point[0] !== providerPoint[0] || point[1] !== providerPoint[1])}
+          <button
+            type="button"
+            data-provider-coordinate
+            aria-label={providerMarkerLabel}
+            data-tooltip={providerMarkerLabel}
+            disabled={!numberMapController}
+            onclick={showProviderPoint}
+            class="text-primary focus-visible:outline-primary -ml-3 grid size-6 place-items-center rounded-full focus-visible:outline-2"
+          >
+            <span class="size-1.5 rounded-full bg-current"></span>
+          </button>
+        {/if}
+      {/snippet}
       {#snippet locationControl()}
         <div
           class="text-primary flex min-w-0 items-center gap-2"
@@ -1357,10 +1446,18 @@ $effect(() => {
           <span class="min-w-0 text-sm font-semibold break-words whitespace-normal"
             >{title}</span
           >
+          <ProviderNameDot
+            original={place.providerOriginals?.names[
+              canonicalContentTag(getLocaleKey())
+            ]}
+            value={title}
+          />
           {#if buildingRoleLabels.length}
             <span class="text-muted-foreground min-w-0 text-xs" data-building-role>
               {buildingRoleLabels.join(' · ')}
             </span>
+          {:else if activeKind === 'establishment' && title}
+            <span class="sr-only">{kindLabel}</span>
           {:else}
             <span
               class="text-muted-foreground hidden shrink-0 text-xs @min-[900px]:inline"
