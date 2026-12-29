@@ -14,9 +14,9 @@ test('name-only People codes keep credits', async ({ page }) => {
     ['rachel-smith', 'Rachel Smith'],
   ]) {
     await search.fill(code)
-    await expect(page.getByText('1 person', { exact: true })).toBeVisible()
-    const row = page.getByRole('button').filter({ hasText: code })
-    await expect(row).toContainText(name)
+    await expect(page.getByLabel('Results: 1', { exact: true })).toBeVisible()
+    const row = page.getByRole('button', { name: new RegExp(code) })
+    await expect(row).toHaveAccessibleName(new RegExp(name))
     await row.click()
     await expect(page.getByLabel('Name (en)', { exact: true })).toHaveValue(name)
     await page.getByText('Back to people').click()

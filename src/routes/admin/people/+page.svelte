@@ -15,6 +15,8 @@ import {
 import { getAdminCtx } from '#lib/context/admin.svelte.js'
 import { getHeaderCtrl } from '#lib/context/header.svelte.js'
 // COMPONENTS
+import ResourceIndex from '#lib/bits/patterns/resource/resourceIndex/ResourceIndex.svelte'
+import PeopleIndexItem from '#lib/bits/patterns/people/PeopleIndexItem.svelte'
 import PeopleControls from '#lib/bits/patterns/people/PeopleControls.svelte'
 import PersonFields from '#lib/bits/patterns/people/PersonFields.svelte'
 // TYPES
@@ -32,7 +34,7 @@ const index = $derived(peopleIndex({ meta, prisms: admin.view.scope.prisms }))
 let visible = $state(true)
 let filter = $state('')
 let cards = $state(true)
-let missingPhotos = $state<Record<string, boolean>>({})
+
 let descending = $state(false)
 let byRole = $state('')
 const matches = $derived(
@@ -68,6 +70,7 @@ $effect(() => {
   header.clearControlBar()
 })
 onDestroy(() => {
+  header.setCreateAction(null)
   header.setSearch(null)
   header.clearControlBar()
 })
@@ -86,12 +89,13 @@ const existing = $derived(
 let settings = $state<Appearance>({ published: false, socials: {} })
 $effect(() => {
   header.setHeaderForIndex('People', PeopleIcon, {
-    showNew: false,
+    showNew: Boolean(projects.current?.length),
     showFilter: true,
     showViewActions: true,
     showLayoutToggle: true,
     showControlBarToggle: true,
   })
+  header.setCreateAction(createPerson, { label: 'New person', disabled: busy })
   header.clearFooter()
 })
 onDestroy(() => header.clearFooter())
@@ -138,20 +142,64 @@ async function save(credit = false): Promise<void> {
     busy = false
   }
 }
+/** Open a new profile within an authorized project.
+ * @returns Nothing. Project choice is deferred until creation when several are available.
+ */
+function createPerson(): void {
+  if (busy || !projects.current?.length) return
+  projectId =
+    projects.current?.find(p => admin.view.scope.prisms.project.includes(p.id))?.id ||
+    (projects.current?.length === 1 ? projects.current[0].id : '')
+  person = {
+    version: 0,
+    profile: {
+      name: {},
+      title: {},
+      images: [],
+      email: '',
+      bio: {},
+      portrait: '',
+      socials: {},
+      published: false,
+    },
+  }
+  target = ''
+  notice = ''
+}
+
+/** Open the selected directory entry without changing the current scope.
+ * @param entry Authorized people index entry.
+ * @returns Nothing.
+ */
+function editPerson(entry: (typeof matches)[number]): void {
+  projectId = entry.projectId
+  person = {
+    id: entry.id,
+    version: entry.version,
+    profile: structuredClone($state.snapshot(entry.profile)),
+  }
+  target = ''
+  notice = ''
+}
 </script>
 <svelte:head><title>People · Hype</title></svelte:head>
-<div class="mx-auto h-full w-full max-w-6xl overflow-y-auto p-5 pb-32">
-  <h1 class="text-2xl font-semibold">People</h1>
+<section
+  class="flex min-h-0 flex-1 flex-col"
+  aria-label="People"
+  aria-busy={index.loading}
+>
   {#if visible}
-    <PeopleControls
-      count={matches.length}
-      role={byRole}
-      {descending}
-      change={(r, d) => {
-        byRole = r
-        descending = d
-      }}
-    />
+    <div class="bits-theme bg-base-200 px-4">
+      <PeopleControls
+        count={index.current ? matches.length : null}
+        role={byRole}
+        {descending}
+        change={(r, d) => {
+          byRole = r
+          descending = d
+        }}
+      />
+    </div>
   {/if}
   {#if index.error || projects.error}
     <button
@@ -160,207 +208,152 @@ async function save(credit = false): Promise<void> {
     >
       Retry loading people
     </button>
-  {:else if index.current && projects.current}
+  {:else}
     <div
       class={person
-        ? 'grid items-start gap-5 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]'
-        : 'grid'}
+        ? 'grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)_minmax(0,3fr)] md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] md:grid-rows-1'
+        : 'contents'}
     >
-      <div class="grid min-w-0 gap-2">
-        <button
-          type="button"
-          class="bg-primary text-primary-content rounded-md p-3"
-          disabled={busy || !projects.current.length}
-          onclick={() => {
-            projectId =
-              projects.current?.find(p =>
-                admin.view.scope.prisms.project.includes(p.id),
-              )?.id || (projects.current?.length === 1 ? projects.current[0].id : '')
-            person = {
-              version: 0,
-              profile: {
-                name: {},
-                title: {},
-                images: [],
-                email: '',
-                bio: {},
-                portrait: '',
-                socials: {},
-                published: false,
-              },
-            }
-            target = ''
-            notice = ''
-          }}
-        >
-          New person
-        </button>
-        <div class="flex items-center gap-3">
-          <strong>{matches.length} {matches.length === 1 ? 'person' : 'people'}</strong>
-        </div>
-        <div
-          class={[
-            cards
-              ? 'grid grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))] gap-3'
-              : 'divide-y',
-            person ? 'max-h-52 overflow-y-auto md:max-h-[60vh]' : '',
-          ]}
-        >
-          {#each matches as p (p.id)}
-            <button
-              type="button"
-              class="hover:bg-muted aria-pressed:bg-muted block w-full rounded-md p-2 text-left break-words"
-              aria-pressed={p.id === person?.id}
-              disabled={busy}
-              onclick={() => {
-                projectId = p.projectId
-                person = {
-                  id: p.id,
-                  version: p.version,
-                  profile: structuredClone($state.snapshot(p.profile)),
-                }
-                target = ''
-                notice = ''
-              }}
-            >
-              {#if cards}
-                {#if p.profile.portrait &&
-                  !missingPhotos[p.profile.portrait] &&
-                  p.approved}
-                  <img
-                    src={'/api/images/revisions/' +
-                      p.profile.portrait +
-                      '?t=c_fill,h_256,w_256'}
-                    class="mb-2 aspect-square w-full rounded-lg object-cover"
-                    alt={p.profile.name.en || 'Profile'}
-                    loading="lazy"
-                    onerror={() => (missingPhotos[p.profile.portrait] = true)}
-                  >
-                {:else}
-                  <span
-                    class="bg-muted mb-2 grid aspect-square w-full place-items-center rounded-lg text-4xl"
-                    aria-hidden="true"
-                    >{(p.profile.name.en || Object.values(p.profile.name)[0]).slice(
-                      0,
-                      1,
-                    )}</span
-                  >
-                {/if}
-              {/if}
-              {p.profile.name.en || Object.values(p.profile.name).find(Boolean)}
-              <small class="block">{p.profile.title.en || p.code}</small>
-            </button>
-          {:else}
-            <p>No people match your selection.</p>
-          {/each}
-        </div>
-      </div>
-      {#if person}
-        <fieldset
-          class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 break-words"
-          disabled={busy}
-        >
-          <button
-            type="button"
-            class="text-left underline"
-            onclick={() => (person = undefined)}
+      {#if index.current && !matches.length}
+        <p class="text-base-content/65 p-8 text-center">
+          No people match your selection.
+        </p>
+      {:else}
+        {#key JSON.stringify([filter, byRole, descending, admin.view.scope.prisms])}
+          <ResourceIndex
+            entities={matches}
+            layout={cards ? 'card' : 'table'}
+            isInitialised={!!index.current && !!projects.current}
           >
-            Back to people
-          </button>
-          {#if !person.id}
-            <label
-              >Project
-              <select
-                class="w-full rounded-md border p-2"
-                bind:value={projectId}
-                onchange={() => {
-                  if (person) {
-                    person.profile.images = []
-                    person.profile.portrait = ''
-                  }
-                }}
-              >
-                <option value="">Select a project for this profile</option>
-                {#each projects.current as p (p.id)}
-                  <option value={p.id}>{p.code}</option>
-                {/each}
-              </select>
-            </label>
-          {/if}
-          {#if data}
-            {#key person.id}
-              <PersonFields images={data.images} bind:value={person.profile} />
-            {/key}
+            {#snippet row(entity, position)}
+              <PeopleIndexItem
+                {entity}
+                index={position}
+                card={false}
+                selected={person?.id === entity.id}
+                {busy}
+                open={editPerson}
+              />
+            {/snippet}
+            {#snippet card(entity, position)}
+              <PeopleIndexItem
+                {entity}
+                index={position}
+                card
+                selected={person?.id === entity.id}
+                {busy}
+                open={editPerson}
+              />
+            {/snippet}
+          </ResourceIndex>
+        {/key}
+      {/if}
+      {#if person && projects.current}
+        <div class="min-h-0 overflow-y-auto p-5 pb-32">
+          <fieldset
+            class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 break-words"
+            disabled={busy}
+          >
             <button
-              class="bg-primary text-primary-content rounded-md p-3"
               type="button"
-              onclick={() => save()}
+              class="text-left underline"
+              onclick={() => (person = undefined)}
             >
-              Save profile
+              Back to people
             </button>
-            <output>{notice}</output>
-            {#if person.id}
-              <h2 class="text-xl font-semibold">Appearances</h2>
-              {#each data.credits.filter(c => c.personId === person?.id) as c}
-                <button
-                  type="button"
-                  class="text-left underline"
-                  onclick={() => {
-                    target = c.edition + '/' + c.featureId
-                    role = c.role
+            {#if !person.id}
+              <label
+                >Project
+                <select
+                  class="w-full rounded-md border p-2"
+                  bind:value={projectId}
+                  onchange={() => {
+                    if (person) {
+                      person.profile.images = []
+                      person.profile.portrait = ''
+                    }
                   }}
                 >
-                  {c.role} · {c.edition} ·
-                  {data.stops.find(
-                    s => s.featureId === c.featureId && s.edition === c.edition,
-                  )?.title || c.featureId}
-                </button>
-              {/each}
-              <label
-                >Event listing
-                <select
-                  class="w-full min-w-0 rounded-md border p-2"
-                  bind:value={target}
-                >
-                  <option value="">Choose a listing</option>
-                  {#each data.stops as s}
-                    <option value={s.edition + '/' + s.featureId}>
-                      {s.edition} · {s.title}
-                    </option>
+                  <option value="">Select a project for this profile</option>
+                  {#each projects.current as p (p.id)}
+                    <option value={p.id}>{p.code}</option>
                   {/each}
                 </select>
               </label>
-              {#if stop}
+            {/if}
+            {#if data}
+              {#key person.id}
+                <PersonFields images={data.images} bind:value={person.profile} />
+              {/key}
+              <button
+                class="bg-primary text-primary-content rounded-md p-3"
+                type="button"
+                onclick={() => save()}
+              >
+                Save profile
+              </button>
+              <output>{notice}</output>
+              {#if person.id}
+                <h2 class="text-xl font-semibold">Appearances</h2>
+                {#each data.credits.filter(c => c.personId === person?.id) as c}
+                  <button
+                    type="button"
+                    class="text-left underline"
+                    onclick={() => {
+                      target = c.edition + '/' + c.featureId
+                      role = c.role
+                    }}
+                  >
+                    {c.role} · {c.edition} ·
+                    {data.stops.find(
+                      s => s.featureId === c.featureId && s.edition === c.edition,
+                    )?.title || c.featureId}
+                  </button>
+                {/each}
                 <label
-                  >Role
-                  <select class="rounded-md border p-2" bind:value={role}>
-                    <option value="author">Author</option>
-                    <option value="reader">Reader</option>
-                    <option value="performer">Performer</option>
+                  >Event listing
+                  <select
+                    class="w-full min-w-0 rounded-md border p-2"
+                    bind:value={target}
+                  >
+                    <option value="">Choose a listing</option>
+                    {#each data.stops as s}
+                      <option value={s.edition + '/' + s.featureId}>
+                        {s.edition} · {s.title}
+                      </option>
+                    {/each}
                   </select>
                 </label>
-                {#if existing?.personId && existing.personId !== person.id}
-                  <strong>Saving replaces an existing credit.</strong>
+                {#if stop}
+                  <label
+                    >Role
+                    <select class="rounded-md border p-2" bind:value={role}>
+                      <option value="author">Author</option>
+                      <option value="reader">Reader</option>
+                      <option value="performer">Performer</option>
+                    </select>
+                  </label>
+                  {#if existing?.personId && existing.personId !== person.id}
+                    <strong>Saving replaces an existing credit.</strong>
+                  {/if}
+                  {#key target + role}
+                    <PersonFields images={data.images} bind:value={settings} override />
+                  {/key}
+                  <button
+                    class="rounded-md border p-3"
+                    type="button"
+                    onclick={() => save(true)}
+                  >
+                    Save appearance
+                  </button>
                 {/if}
-                {#key target + role}
-                  <PersonFields images={data.images} bind:value={settings} override />
-                {/key}
-                <button
-                  class="rounded-md border p-3"
-                  type="button"
-                  onclick={() => save(true)}
-                >
-                  Save appearance
-                </button>
               {/if}
+            {:else if projectId}
+              <div class="bg-muted h-72 animate-pulse"></div>
             {/if}
-          {:else if projectId}
-            <div class="bg-muted h-72 animate-pulse"></div>
-          {/if}
-        </fieldset>
+          </fieldset>
+        </div>
       {/if}
     </div>
-  {:else}
-    <div class="bg-muted h-72 animate-pulse rounded-md"></div>
   {/if}
-</div>
+</section>
