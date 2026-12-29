@@ -164,6 +164,11 @@ export async function programme(db: D1Database, path: string[]) {
       )
       .first()
   ) {
+    // Historical credits remain valid only for the original layer in its matching annual programme.
+    const archive = legacy.find(
+      l =>
+        l.project === edition.project && edition.id === code + '-' + l.date.slice(0, 4),
+    )
     // Never select the private address or the additional gallery from the profile.
     const rows = await db
       .prepare(`SELECT a.featureId,a.role,a.overrides,
@@ -178,8 +183,15 @@ export async function programme(db: D1Database, path: string[]) {
        WHERE pin.featureRevisionId=f.currentRevisionId AND json_extract(j.value,'$.imageRevisionId')=ir.id AND json_extract(j.value,'$.isPublished')=1) images
       FROM personAppearance a JOIN feature f ON f.id=a.featureId AND f.projectId=a.projectId
       LEFT JOIN person p ON p.id=a.personId AND p.projectId=a.projectId
-      WHERE a.projectId=? AND a.edition=? AND f.isPublished AND NOT f.isDraft AND NOT f.isArchived`)
-      .bind(edition.project, edition.id || 'layer-' + edition.layer)
+      WHERE a.projectId=?1 AND (a.edition=?2 OR (a.edition='layer-'||?3 AND f.layerId=?3 AND EXISTS (
+       SELECT 1 FROM programmeLayer pl WHERE pl.programmeId=?2 AND pl.layerId=?3)))
+       AND f.isPublished AND NOT f.isDraft AND NOT f.isArchived
+       ORDER BY a.edition=?2`)
+      .bind(
+        edition.project,
+        edition.id || 'layer-' + edition.layer,
+        archive?.layer ?? null,
+      )
       .all<{
         featureId: string
         role: string

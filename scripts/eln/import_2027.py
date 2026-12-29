@@ -11,6 +11,11 @@ import json
 from pathlib import Path
 import sqlite3
 
+if __package__:
+    from .catalogue import HOST, host_option, set_host
+else:
+    from catalogue import HOST, host_option, set_host
+
 DATA = Path(__file__).parent / "data"
 PROJECT, LAYER = "vGBvWfSZNELM", "zJJawV9ay56p"
 PROGRAMME = "eln-2027"
@@ -27,13 +32,7 @@ FIELDS = {
     "publisher": "Publisher",
     "translator": "Translator",
     "language": "Edition language",
-    "editionDate": "Catalogue publication date",
-    "hostName": "Organiser",
-    "venueName": "Reading venue",
-    "venueAddress": "Venue address",
-    "room": "Room",
     "editionSources": "Edition sources",
-    "otherEditions": "Other editions",
 }
 HOSTS = {
     "CZ": "Consulate General of Czechia",
@@ -78,12 +77,22 @@ def catalogue(db):
             f"INSERT INTO {table}RevisionWrite VALUES(?,?,?,?)",
             (key, TOKEN, TOKEN, old),
         )
+    # The legacy numeric year cannot carry month/day precision. All existing
+    # year strings are already valid dates at the minimum supported resolution.
+    date_patch = dict(dataType="date", dateResolution="year", min=None, max=None)
+    catalog["eln_publicationDate"]["record"].update(date_patch)
+    db.execute(
+        "UPDATE property SET dataType='date',dateResolution='year',min=NULL,max=NULL WHERE id='eln_publicationDate' AND projectId=?",
+        (PROJECT,),
+    )
+    for label in HOSTS.values():
+        host_option(db, catalog, label)
     rank = max(p["rank"] for p in project["properties"].values())
     for name, label in FIELDS.items():
         pid = "eln_" + name
         component = (
             "TextareaField"
-            if name in ("readerBio", "editionSources", "otherEditions")
+            if name in ("readerBio", "editionSources")
             else "InputField"
         )
         record = dict(
@@ -184,28 +193,19 @@ def stop(db, row, fields, prior):
     country = props[COUNTRY]["selection"]["definition"]["selectedOption"]
     require(country["translations"]["en"]["value"] == row["country"], fid)
     db.execute("INSERT INTO featureRevisionWriteScope VALUES(?,?)", (fid, TOKEN))
-    other = [
-        " · ".join(str(v) for v in edition.values() if v)
-        for edition in book["otherEditions"]
-    ]
+    label = HOSTS.get(row["countryCode"])
+    if label:
+        set_host(db, {HOST: fields["host"][1]}, props, label)
+        db.execute(
+            "INSERT INTO featureProperty(featureId,propertyId,propertyValueId) VALUES(?,?,?) ON CONFLICT(featureId,propertyId) DO UPDATE SET propertyValueId=excluded.propertyValueId WHERE featureProperty.propertyValueId IS NULL",
+            (fid, HOST, props[HOST]["selection"]["propertyValueId"]),
+        )
     values = dict(
         bookTitle=book["title"],
         readerName=speaker["name"],
         readerBio=speaker["bio"],
-        hostName=HOSTS.get(row["countryCode"]),
-        venueName=venue["name"],
-        venueAddress=venue["address"],
-        room=venue["room"],
-        editionDate=book["publicationDate"],
-        publicationDate=book["publicationDate"][:4],
+        publicationDate=book["publicationDate"],
         editionSources="\n".join(book["sources"]),
-        otherEditions="\n".join(other),
-        nominationStatus="; ".join(
-            k + " pending"
-            for k, v in (("Reader", speaker["name"]), ("Venue", venue["name"]))
-            if not v
-        )
-        or "2027 programme selection",
     )
     for key in (
         "author",
@@ -232,10 +232,6 @@ def stop(db, row, fields, prior):
                 else existing["selection"]["value"]
             )
             baseline = prior.get(key)
-            if key == "nominationStatus" and not prior:
-                baseline = (
-                    "Book and performer to be confirmed; Wyndham Social is provisional."
-                )
             if current == value or current != baseline:
                 continue
         definition = {
@@ -361,14 +357,14 @@ def withdraw(db, fid, country):
     content = json.loads(raw)
     props = content["properties"]
     require(
-        set(props) == {COUNTRY, "eln_nominationStatus"}
+        set(props) in ({COUNTRY}, {COUNTRY, "eln_nominationStatus"})
         and not content["gallery"]["order"]
         and props[COUNTRY]["selection"]["definition"]["selectedOption"]["translations"][
             "en"
         ]["value"]
         == country
-        and props["eln_nominationStatus"]["selection"]["value"]
-        == "Book and performer to be confirmed; Wyndham Social is provisional.",
+        and ("eln_nominationStatus" not in props or props["eln_nominationStatus"]["selection"]["value"]
+        == "Book and performer to be confirmed; Wyndham Social is provisional."),
         fid,
     )
     require(
@@ -761,8 +757,6 @@ def verify(db, before, day):
         for key, value in (
             ("readerName", row["speaker"]["name"]),
             ("readerBio", row["speaker"]["bio"]),
-            ("venueName", row["venue"]["name"]),
-            ("room", row["venue"]["room"]),
         ):
             require(
                 db.execute(
@@ -842,7 +836,7 @@ def verify(db, before, day):
         "Unexpected schedules",
     )
     print(
-        "Verified nine stops, seven readers, seven venues, two withdrawals, preserved earlier editions and Bookazine Social"
+        "Verified nine stops, seven readers, two withdrawals, preserved earlier editions and Bookazine Social"
     )
     print("Verified nine schedules and 81 draft readings on", day)
 
@@ -858,7 +852,7 @@ if __name__ == "__main__":
     db.execute("PRAGMA foreign_keys=ON")
     applied = {r[0] for r in db.execute("SELECT name FROM d1_migrations")}
     for path in sorted(args.schema.glob("02[89][0-9]_*.sql")):
-        if path.name not in applied and path.name >= "0286":
+        if path.name not in applied and "0286" <= path.name < "0296":
             print("Rehearsing", path.name)
             db.executescript(path.read_text())
     (actor,) = db.execute("SELECT id FROM user LIMIT 1").fetchone()

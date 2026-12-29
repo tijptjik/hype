@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PROJECT = 'vGBvWfSZNELM'
 LAYERS = {2024: 'lvWu_dCwiVZt', 2025: '0bf1RYWdpaAt', 2026: 'vli8hfmD-XEZ', 2027: 'zJJawV9ay56p'}
 PROPERTIES = {'country': 'j608565AMXfN', 'synopsis': 'ZkXV20T2Bsa7', 'author': 'PLifDO417BbU', 'authorBio': 'w7L3$qPA41ij', 'performer': 'Wvsnoy64ilyJ', 'performerBio': 'K0ceBm5NQFlF', 'host': 'eln2024HostProp'}
-EXTRA = {'isbn': 'ISBN', 'publicationDate': 'Published', 'awards': 'Awards', 'nominationStatus': 'Nomination / availability notes'}
+EXTRA = {'isbn': 'ISBN', 'publicationDate': 'Published', 'awards': 'Awards'}
 INTERNAL = {'isbn'}
 TRANS = {'synopsis', 'authorBio', 'performerBio'}
 COUNTRIES = dict(zip(['Germany','Czechia','France','Finland','Hungary','Italy','Ireland','The Netherlands','Spain','Ukraine','Belgium'], ['c8g3m0$7Bin8','fB6nseLK9k71','97u0sJB8WjKr','oNX7m$EI2QAc','SEvRA5ti17R7','80W3pCYC5vQx','KLMt4Zr$ia4p','ifnFW4WRxNhD','F08sWnOJ5hX9','Am5$Z1oqwaa7','eln2025CountryBE']))
@@ -75,7 +75,7 @@ def generate():
 
     # Copy the known Wyndham point and its matching H3 index; never inherit place identity.
     new = [r for r in data['books'] if r['edition']==2027]
-    new += [dict(id='eln2027Slot'+str(i+1).zfill(2),title=country,country=country,nominationStatus='Book and performer to be confirmed; Wyndham Social is provisional.') for i,country in enumerate(data['placeholders'])]
+    new += [dict(id='eln2027Slot'+str(i+1).zfill(2),title=country,country=country) for i,country in enumerate(data['placeholders'])]
     emit('-- Abort on deterministic-ID collisions outside the intended layer.')
     for r in new:
         fid=r['id']
@@ -83,7 +83,7 @@ def generate():
         emit(f"INSERT INTO feature(id,organisationId,projectId,layerId,contributorId,geometry,spatialIndex,addressMeta,isPublished,isPendingReview,isArchived,isIntangible,isVisitable) SELECT {quote(fid)},organisationId,projectId,{quote(LAYERS[2027])},contributorId,geometry,spatialIndex,addressMeta,0,0,0,0,1 FROM feature WHERE id='elnBook00004' AND projectId={quote(PROJECT)} ON CONFLICT(id) DO NOTHING;")
         emit(f"INSERT INTO featureI18n(featureId,locale,title,titleGen,descriptionGen,displayAddress,displayAddressGen,addressProperties) VALUES({quote(fid)},'en',{quote(r['title'])},0,0,'Wyndham Social, G/F, 33 Wyndham Street, Central',0,'{{}}') ON CONFLICT DO NOTHING;")
         if 'coverKey' not in r:
-            prop(fid,'country',r['country']);prop(fid,'nominationStatus',r['nominationStatus'])
+            prop(fid,'country',r['country'])
     for r in data['books']:
         emit(f"-- {r['edition']}: {r['title']} | {r['sources'][0]}")
         for key in PROPERTIES:

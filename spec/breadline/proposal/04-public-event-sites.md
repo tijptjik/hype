@@ -59,3 +59,34 @@ inspect every public stop with a left join from programmeStop to featureLocation
 featureId and eventVenue on locationId. Check shared venues and rooms individually
 against the organiser inventory. Never reuse another Feature's binding based on a
 similar name.
+
+## People and catalogue upgrades
+
+Admin → People is a project directory for managers. It has no account relationship. The
+directory search selects an existing profile. An appearance links that profile to one
+role on one event listing, including every recurrence of the same stop. Both publication
+switches must be enabled. Hiding a role suppresses legacy fallback. A missing override
+inherits the profile value, and null hides that item. Links are resolved individually.
+Email and additional gallery selections stay private. Choose existing approved project
+images. Public portraits also need a published entry in the listing's accepted gallery.
+This workflow grants no new image rights.
+
+For the already imported and published ELN dataset, rehearse with
+`dev-check python scripts/eln/catalogue.py PATH_TO_SQLITE --actor rehearsal`. The
+command opens its source read-only and applies missing 0297, 0299 and 0300 to a RAM
+copy. It checks foreign keys, unchanged location links and a second pass with no writes.
+The separate data conversion is `scripts.eln.catalogue.upgrade`, called inside a
+transaction with an attributable actor after the schema migrations and publication. SQL
+schema migrations alone do not transfer existing biographies. The earlier draft import
+is a separate bootstrap and cannot be rerun over a published edition.
+
+The conversion updates accepted revisions, keeps original evidence, and stops on
+conflicting dates or distinct Host selections. Awards use ordered lines, Edition sources
+use labelled links and dates retain the supplied precision. The 2025 group credit and
+two uncertain 2026 reader credits remain in their original fields for review. Synopsis
+remains on each feature. The language controls let editors remove fields from view while
+retaining saved translations.
+
+Use `tests/e2e/events/people.local.spec.mjs` only on a disposable migrated copy. Seed a
+private profile named `People check 0` in the ELN project as the fixture marker. This
+test changes a performer assignment and sample Awards on that copy.
