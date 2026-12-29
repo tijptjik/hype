@@ -12,6 +12,8 @@ import TranslateIcon from 'virtual:icons/lucide/languages'
 // I18N
 import { getLocaleKey, m } from '#lib/i18n.js'
 // BITS
+import FieldLocales from '../contentLocaleDefaults/FieldLocales.svelte'
+import { normalizeContentLocales } from '#lib/content-locales/model.js'
 import { TextArea, TextInput } from '#lib/bits/custom/form/index.js'
 import * as FormI18nSectionPrimitive from '#lib/bits/patterns/forms/formI18nSection/components/index.js'
 import { FormFacetNav } from '#lib/bits/patterns/forms/formFacetNav/index.js'
@@ -44,11 +46,25 @@ let {
   onValueChange,
 }: FormFeatureFieldsProps = $props()
 
+const stored = $derived(
+  normalizeContentLocales(
+    translatableSpecifierItems.flatMap(p => Object.keys(p.i18n ?? {})),
+  ),
+)
+const available = $derived(
+  normalizeContentLocales([
+    ...locales,
+    ...stored,
+    ...(translatableSpecifierItems.some(item => item.propertyId === 'ZkXV20T2Bsa7')
+      ? ['en', 'zh-Hant', 'zh-Hans']
+      : []),
+  ]),
+)
 let root: HTMLDivElement
 const review = new MultilingualReview(
   () =>
     translatableSpecifierItems.flatMap(property =>
-      locales.map(locale => ({
+      available.map(locale => ({
         key: `${property.propertyId}:${locale}`,
         field: property.propertyId,
         locale,
@@ -112,106 +128,117 @@ function resolvePropertyLabel(
         {/snippet}
       </FormFeatureSectionHeader>
 
-      <div class={FORM_FEATURE_FIELDS_TRANSLATABLE_GRID_CLASS}>
-        {#each locales as locale (locale)}
-          <FormI18nSectionPrimitive.FormSection
-            cardClass={FORM_FEATURE_FIELDS_TRANSLATABLE_CARD_CLASS}
-            {onTranslate}
-            {onResetLocale}
-            sectionKey="feature-translatable-values"
-            {isEditing}
-            showTranslationBar={false}
-          >
-            {#snippet children()}
-              <span class="text-primary text-xs font-semibold">{locale}</span>
-              <div class="flex flex-col gap-4">
-                {#each translatableSpecifierItems as property (property.propertyId)}
-                  {@const label = resolvePropertyLabel(property, locale)}
-                  {@const proposalKey = `${property.propertyId}:${locale}`}
-                  {@const proposal = review.current(proposalKey)
-                    ? review.proposals[proposalKey]
-                    : undefined}
-                  {@const translatedValue =
-                    proposal?.value ??
-                    property.i18n?.[contentFormKey(locale)]?.value ??
-                    ''}
-                  {@const isTextarea = property.property?.component === 'TextareaField'}
+      <FieldLocales locales={available} {stored} editing={isEditing}>
+        {#snippet children(shown)}
+          <div class={FORM_FEATURE_FIELDS_TRANSLATABLE_GRID_CLASS}>
+            {#each shown as locale (locale)}
+              <FormI18nSectionPrimitive.FormSection
+                cardClass={FORM_FEATURE_FIELDS_TRANSLATABLE_CARD_CLASS}
+                {onTranslate}
+                {onResetLocale}
+                sectionKey="feature-translatable-values"
+                {isEditing}
+                showTranslationBar={false}
+              >
+                {#snippet children()}
+                  <span class="text-primary text-xs font-semibold">{locale}</span>
+                  <div class="flex flex-col gap-4">
+                    {#each translatableSpecifierItems as property (property.propertyId)}
+                      {@const label = resolvePropertyLabel(property, locale)}
+                      {@const proposalKey = `${property.propertyId}:${locale}`}
+                      {@const proposal = review.current(proposalKey)
+                        ? review.proposals[proposalKey]
+                        : undefined}
+                      {@const translatedValue =
+                        proposal?.value ??
+                        property.i18n?.[contentFormKey(locale)]?.value ??
+                        ''}
+                      {@const isTextarea =
+                        property.property?.component === 'TextareaField'}
 
-                  <div
-                    class="[&[data-missing-translation=true]_input]:outline [&[data-missing-translation=true]_input]:outline-1 [&[data-missing-translation=true]_input]:outline-red-600/50 [&[data-missing-translation=true]_textarea]:outline [&[data-missing-translation=true]_textarea]:outline-1 [&[data-missing-translation=true]_textarea]:outline-red-600/50"
-                    data-missing-translation={(review.started &&
-                      !property.i18n?.[contentFormKey(locale)]?.value?.trim()) ||
-                      undefined}
-                  >
-                    {#if proposal}
-                      <TranslationSuggestion
-                        value={proposal.value}
-                        {label}
-                        multiline={isTextarea}
-                        onChange={text => {
-                          proposal.value = text
-                        }}
-                        onAccept={edited => review.accept(proposalKey, edited)}
-                        onReject={() => review.reject(proposalKey)}
-                      />
-                    {:else if isTextarea}
-                      <TextArea
-                        {label}
-                        value={translatedValue}
-                        isTranslated={locale !== getLocaleKey()}
-                        isGenAI={Boolean(
-                          proposal ||
-                            isGeneratedTranslation(
-                              property.i18n?.[contentFormKey(locale)],
-                              'value',
-                            ),
-                        )}
-                        {isEditing}
-                        onToggleGenAI={() => {
-                          if (!proposal)
-                            onToggleGenAI(property.propertyId, contentFormKey(locale))
-                        }}
-                        onValueChange={nextValue => {
-                          onValueChange(
-                            property.propertyId,
-                            contentFormKey(locale),
-                            nextValue,
-                          )
-                        }}
-                      />
-                    {:else}
-                      <TextInput
-                        {label}
-                        value={translatedValue}
-                        isTranslated={locale !== getLocaleKey()}
-                        isGenAI={Boolean(
-                          proposal ||
-                            isGeneratedTranslation(
-                              property.i18n?.[contentFormKey(locale)],
-                              'value',
-                            ),
-                        )}
-                        {isEditing}
-                        onToggleGenAI={() => {
-                          if (!proposal)
-                            onToggleGenAI(property.propertyId, contentFormKey(locale))
-                        }}
-                        onValueChange={nextValue => {
-                          onValueChange(
-                            property.propertyId,
-                            contentFormKey(locale),
-                            nextValue,
-                          )
-                        }}
-                      />
-                    {/if}
+                      <div
+                        class="[&[data-missing-translation=true]_input]:outline [&[data-missing-translation=true]_input]:outline-1 [&[data-missing-translation=true]_input]:outline-red-600/50 [&[data-missing-translation=true]_textarea]:outline [&[data-missing-translation=true]_textarea]:outline-1 [&[data-missing-translation=true]_textarea]:outline-red-600/50"
+                        data-missing-translation={(review.started &&
+                          !property.i18n?.[contentFormKey(locale)]?.value?.trim()) ||
+                          undefined}
+                      >
+                        {#if proposal}
+                          <TranslationSuggestion
+                            value={proposal.value}
+                            {label}
+                            multiline={isTextarea}
+                            onChange={text => {
+                              proposal.value = text
+                            }}
+                            onAccept={edited => review.accept(proposalKey, edited)}
+                            onReject={() => review.reject(proposalKey)}
+                          />
+                        {:else if isTextarea}
+                          <TextArea
+                            {label}
+                            value={translatedValue}
+                            isTranslated={locale !== getLocaleKey()}
+                            isGenAI={Boolean(
+                              proposal ||
+                                isGeneratedTranslation(
+                                  property.i18n?.[contentFormKey(locale)],
+                                  'value',
+                                ),
+                            )}
+                            {isEditing}
+                            onToggleGenAI={() => {
+                              if (!proposal)
+                                onToggleGenAI(
+                                  property.propertyId,
+                                  contentFormKey(locale),
+                                )
+                            }}
+                            onValueChange={nextValue => {
+                              onValueChange(
+                                property.propertyId,
+                                contentFormKey(locale),
+                                nextValue,
+                              )
+                            }}
+                          />
+                        {:else}
+                          <TextInput
+                            {label}
+                            value={translatedValue}
+                            isTranslated={locale !== getLocaleKey()}
+                            isGenAI={Boolean(
+                              proposal ||
+                                isGeneratedTranslation(
+                                  property.i18n?.[contentFormKey(locale)],
+                                  'value',
+                                ),
+                            )}
+                            {isEditing}
+                            onToggleGenAI={() => {
+                              if (!proposal)
+                                onToggleGenAI(
+                                  property.propertyId,
+                                  contentFormKey(locale),
+                                )
+                            }}
+                            onValueChange={nextValue => {
+                              onValueChange(
+                                property.propertyId,
+                                contentFormKey(locale),
+                                nextValue,
+                              )
+                            }}
+                          />
+                        {/if}
+                      </div>
+                    {/each}
                   </div>
-                {/each}
-              </div>
-            {/snippet}
-          </FormI18nSectionPrimitive.FormSection>
-        {/each}
-      </div>
+                {/snippet}
+              </FormI18nSectionPrimitive.FormSection>
+            {/each}
+          </div>
+        {/snippet}
+      </FieldLocales>
     </section>
   {/if}
 

@@ -22,6 +22,7 @@ import { messagingNavigationEnabled } from '#lib/navigation/releases.js'
 // ENUMS
 import { FirstClassResource } from '#lib/enums.js'
 // ICONS
+import PeopleIcon from 'virtual:icons/lucide/contact-round'
 import UsersIcon from 'virtual:icons/proicons/person-multiple'
 import ChartColumnIncreasing from 'virtual:icons/proicons/bar-chart'
 import CloudArrowUp from 'virtual:icons/proicons/cloud-arrow-up'
@@ -206,6 +207,17 @@ const adminMenuItems = $derived.by((): AdminMenuItem[] => {
       label: 'Users',
       compactLabel: 'User',
       icon: UsersIcon,
+    })
+  }
+
+  if (
+    canAccessAdminPanel({ superAdmin: actor.superAdmin, userRoles: actor.roles ?? [] })
+  ) {
+    items.push({
+      href: '/admin/people',
+      label: 'People',
+      compactLabel: 'People',
+      icon: PeopleIcon,
     })
   }
 
