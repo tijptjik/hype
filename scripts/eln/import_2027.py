@@ -1,7 +1,7 @@
 """One-shot ELN import after 0293. CLI rehearses exclusively in memory.
 
-Supply an accountable user ID for registry attribution. Dates and durations
-must come from the organiser, never from publication dates or prior editions.
+Supply an accountable user ID for registry attribution. Only use an organiser-confirmed
+date. The organiser confirmed ten minutes per reading.
 """
 
 import argparse
@@ -14,6 +14,7 @@ import sqlite3
 DATA = Path(__file__).parent / "data"
 PROJECT, LAYER = "vGBvWfSZNELM", "zJJawV9ay56p"
 PROGRAMME = "eln-2027"
+READING_MINUTES = 10
 TOKEN = "eln-2027-books-v1"
 COUNTRY = "j608565AMXfN"
 RULE = dict(base="feature", conditions=[], registry=dict(id=TOKEN, version=1))
@@ -504,12 +505,10 @@ def withdraw(db, fid, country):
         )
 
 
-def timetable(db, actor, rows, day, minutes):
+def timetable(db, actor, rows, day):
     """Materialise nine draft programme slots per stop in project wall time."""
     require(
-        date.fromisoformat(day).year == 2027
-        and len(day) == 10
-        and (minutes is None or 0 < minutes <= 30),
+        date.fromisoformat(day).year == 2027 and len(day) == 10,
         "Invalid 2027 session",
     )
     token = "eln-2027-timetable"
@@ -518,8 +517,10 @@ def timetable(db, actor, rows, day, minutes):
     ).fetchone()
     if existing:
         require(
-            db.execute("SELECT start FROM event WHERE id=?", (PROGRAMME,)).fetchone()
-            == (day + "T00:00",),
+            db.execute(
+                "SELECT start,end FROM event WHERE id=?", (PROGRAMME,)
+            ).fetchone()
+            == (day + "T18:00", day + "T22:10"),
             "Review existing timetable",
         )
     else:
@@ -535,26 +536,20 @@ def timetable(db, actor, rows, day, minutes):
             (token, actor),
         )
     slots = token + "-slots"
-    if (
-        minutes
-        and db.execute(
-            "SELECT 1 FROM revisionChangeSet WHERE id=?", (slots,)
-        ).fetchone()
-    ):
+    if db.execute("SELECT 1 FROM revisionChangeSet WHERE id=?", (slots,)).fetchone():
         require(
             db.execute(
                 "SELECT count(*) FROM event WHERE parentId=? AND unixepoch(end)-unixepoch(start)=?",
-                (PROGRAMME, 60 * minutes),
+                (PROGRAMME, 60 * READING_MINUTES),
             ).fetchone()
             == (81,),
             "Review existing durations",
         )
         return
-    if minutes:
-        db.execute(
-            "INSERT INTO revisionChangeSet(id,actorId,origin,reason,createdAt) VALUES(?,?,'migration','ELN 2027 durations',datetime('now'))",
-            (slots, actor),
-        )
+    db.execute(
+        "INSERT INTO revisionChangeSet(id,actorId,origin,reason,createdAt) VALUES(?,?,'migration','ELN 2027 durations',datetime('now'))",
+        (slots, actor),
+    )
 
     def append(key, content, kind="event"):
         if kind == "event":
@@ -605,10 +600,8 @@ def timetable(db, actor, rows, day, minutes):
                 featureIds=[],
                 source=None,
                 translations={"en": {"title": "European Literature Night 2027"}},
-                dateOnly=True,
-                start=day + "T00:00",
-                end=(date.fromisoformat(day) + timedelta(days=1)).isoformat()
-                + "T00:00",
+                start=day + "T18:00",
+                end=day + "T22:10",
             ),
         )
     starts = [
@@ -657,8 +650,6 @@ def timetable(db, actor, rows, day, minutes):
                 ),
                 "schedule",
             )
-        if not minutes:
-            continue
         require(
             db.execute(
                 "SELECT revisionId FROM eventSchedule WHERE id=? AND programmeId=?",
@@ -682,13 +673,14 @@ def timetable(db, actor, rows, day, minutes):
                 source=source,
                 start=w["start"],
                 end=(
-                    datetime.fromisoformat(w["start"]) + timedelta(minutes=minutes)
+                    datetime.fromisoformat(w["start"])
+                    + timedelta(minutes=READING_MINUTES)
                 ).isoformat(timespec="minutes"),
             )
             append(fid + "-" + w["key"], data)
 
 
-def migrate(db, actor, day=None, minutes=None):
+def migrate(db, actor, day=None):
     """Use a dedicated migrated connection. Commit only complete, guarded imports."""
     rows = json.loads((DATA / "2027/manifest.json").read_text())["records"]
     prior = {
@@ -698,7 +690,6 @@ def migrate(db, actor, day=None, minutes=None):
         len(rows) == 9 and {r["countryCode"] for r in rows} == set(HOSTS) | {"FR"},
         "Unexpected participants",
     )
-    require(day or minutes is None, "Date needed for readings")
     db.execute("PRAGMA foreign_keys=ON")
     require(not db.in_transaction, "Dedicated connection required")
     with db:
@@ -724,8 +715,8 @@ def migrate(db, actor, day=None, minutes=None):
             withdraw(db, "eln2027Slot01", "Belgium")
             withdraw(db, "eln2027Slot03", "Finland")
         if day:
-            timetable(db, actor, rows, day, minutes)
-        verify(db, before, day, minutes)
+            timetable(db, actor, rows, day)
+        verify(db, before, day)
         require(
             not db.execute("PRAGMA foreign_key_check").fetchone(),
             "Foreign key violation",
@@ -740,7 +731,7 @@ def untouched(db):
     ).fetchall()
 
 
-def verify(db, before, day, minutes):
+def verify(db, before, day):
     require(before == untouched(db), "Unrelated feature changed")
     require(
         not db.execute(
@@ -794,11 +785,14 @@ def verify(db, before, day, minutes):
             ]
             require([s["start"] for s in plan["starts"]] == expected, "Starts")
             actual = db.execute(
-                """SELECT start FROM event e JOIN eventFeature f ON e.id=f.eventId
+                """SELECT start,end FROM event e JOIN eventFeature f ON e.id=f.eventId
                 WHERE parentId=? AND scheduleId=? AND featureId=? AND status='draft' AND unixepoch(end)-unixepoch(start)=? ORDER BY start""",
-                (PROGRAMME, schedule, fid, 60 * (minutes or 0)),
+                (PROGRAMME, schedule, fid, 600),
             ).fetchall()
-            require([r[0] for r in actual] == (expected if minutes else []), "Slots")
+            require(
+                [r[0] for r in actual] == expected and actual[-1][1] == day + "T22:10",
+                "Slots",
+            )
     if day:
         require(
             db.execute(
@@ -823,7 +817,7 @@ def verify(db, before, day, minutes):
         "starts",
         81 if day else 0,
         "slots",
-        81 if minutes else 0,
+        81 if day else 0,
     )
 
 
@@ -832,7 +826,6 @@ if __name__ == "__main__":
     parser.add_argument("database", type=Path)
     parser.add_argument("--schema", type=Path, default=Path("migrations"))
     parser.add_argument("--day")
-    parser.add_argument("--minutes", type=int)
     args = parser.parse_args()
     db = sqlite3.connect(":memory:")
     sqlite3.connect(args.database.resolve().as_uri() + "?mode=ro", uri=True).backup(db)
@@ -843,8 +836,8 @@ if __name__ == "__main__":
             print("Rehearsing", path.name)
             db.executescript(path.read_text())
     (actor,) = db.execute("SELECT id FROM user LIMIT 1").fetchone()
-    migrate(db, actor, args.day, args.minutes)
+    migrate(db, actor, args.day)
     baseline = db.total_changes
-    migrate(db, actor, args.day, args.minutes)
+    migrate(db, actor, args.day)
     require(baseline == db.total_changes, "Rerun wrote data")
     print("Rerun unchanged")
