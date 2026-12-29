@@ -9,16 +9,25 @@ insufficient.
 
 ## Needs review
 
-| Year | Title                           | Author               | Hardcover                                                                                                      | Genre and source |
-| ---- | ------------------------------- | -------------------- | -------------------------------------------------------------------------------------------------------------- | ---------------- |
-| 2025 | Glorious People                 | Sasha Salzmann       | [Book](https://hardcover.app/books/glorious-people)                                                            | Open             |
-| 2025 | Gerta                           | Kateřina Tučková     | [Title and author search](https://hardcover.app/search?q=Gerta%20Kate%C5%99ina%20Tu%C4%8Dkov%C3%A1&type=Books) | Open             |
-| 2025 | Perfection                      | Vincenzo Latronico   | [Title and author search](https://hardcover.app/search?q=Perfection%20Vincenzo%20Latronico&type=Books)         | Open             |
-| 2025 | The End                         | Attila Bartis        | [ISBN search](https://hardcover.app/search?q=9781953861429&type=Books)                                         | Open             |
-| 2027 | Hey, Good Morning, How Are You? | Martina Hefter       | [ISBN search](https://hardcover.app/search?q=9780241772683&type=Books)                                         | Open             |
-| 2027 | Herscht 07769                   | László Krasznahorkai | [Edition](https://hardcover.app/books/herscht-07769/editions/31821220)                                         | Open             |
-| 2027 | The Family                      | Sara Mesa            | [ISBN search](https://hardcover.app/search?q=9781916806269&type=Books)                                         | Open             |
-| 2027 | Felix Austria                   | Sophia Andrukhovych  | [ISBN search](https://hardcover.app/search?q=9780674291393&type=Books)                                         | Open             |
+| Year | Title         | Author              | Hardcover                                                              | Genre and source                                                                                     |
+| ---- | ------------- | ------------------- | ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| 2027 | Felix Austria | Sophia Andrukhovych | [ISBN search](https://hardcover.app/search?q=9780674291393&type=Books) | [Goodreads](https://www.goodreads.com/book/show/62121744-felix-austria) lists only Ukraine, a place. |
+
+## Goodreads additions in 0310
+
+Use the first specific literary genre listed on the matching Goodreads edition that
+corresponds to a current Genre option. Skip broad Fiction where a narrower genre is
+available. The ISBNs identify evidence editions and do not change catalogue identifiers.
+
+| Title                           | Author               | ISBN          | Goodreads genre                                                                                   |
+| ------------------------------- | -------------------- | ------------- | ------------------------------------------------------------------------------------------------- |
+| Glorious People                 | Sasha Salzmann       | 9781782279488 | [Historical Fiction](https://www.goodreads.com/book/show/205858311-pushkin-press-glorious-people) |
+| Gerta                           | Kateřina Tučková     | 9781542043144 | [Historical Fiction](https://www.goodreads.com/book/show/52025549-gerta)                          |
+| Perfection                      | Vincenzo Latronico   | 9781804271049 | [Literary Fiction](https://www.goodreads.com/book/show/225025440-perfection)                      |
+| The End                         | Attila Bartis        | 9781953861429 | [Historical Fiction](https://www.goodreads.com/book/show/122348315-the-end)                       |
+| Hey, Good Morning, How Are You? | Martina Hefter       | 9780241772683 | [Literary Fiction](https://www.goodreads.com/book/show/251856710-hey-good-morning-how-are-you)    |
+| Herscht 07769                   | László Krasznahorkai | 9780811231534 | [Literary Fiction](https://www.goodreads.com/book/show/208511278-herscht-07769)                   |
+| The Family                      | Sara Mesa            | 9781916806269 | [Literary Fiction](https://www.goodreads.com/book/show/251356361-the-family)                      |
 
 ## Verified additions
 
