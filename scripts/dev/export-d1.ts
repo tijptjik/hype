@@ -326,6 +326,17 @@ async function main(): Promise<void> {
     const output = join(stage, 'complete.sql')
     const verification = completeD1Export(canonical, plan, output, mirrorLocal)
 
+    // Keep a verified backup available even if the local database is busy.
+    // Publish the compatibility filename last so restore commands cannot select partial SQL.
+    renameSync(join(stage, 'schema.json'), `${base}-schema.json`)
+    renameSync(output, `${base}.sql`)
+    copyFileSync(`${base}.sql`, join(stage, 'ordered.sql'))
+    renameSync(join(stage, 'ordered.sql'), `${base}-ordered.sql`)
+    console.info(`✅ Exported and restore-verified: ${base}-ordered.sql`)
+    console.info(
+      `Search documents: ${verification.searchDocuments}; source foreign-key violations: ${verification.foreignKeyViolations}`,
+    )
+
     if (mirrorLocal) {
       if (verification.foreignKeyViolations)
         throw new Error(
@@ -349,18 +360,9 @@ async function main(): Promise<void> {
       console.info(`Previous local database backed up: ${backup}`)
     }
 
-    // Publish the compatibility filename last so restore commands cannot select partial SQL.
-    renameSync(join(stage, 'schema.json'), `${base}-schema.json`)
-    renameSync(output, `${base}.sql`)
-    copyFileSync(`${base}.sql`, join(stage, 'ordered.sql'))
-    renameSync(join(stage, 'ordered.sql'), `${base}-ordered.sql`)
     rmSync(stage, { recursive: true })
-    console.info(`✅ Exported and restore-verified: ${base}-ordered.sql`)
-    console.info(
-      `Search documents: ${verification.searchDocuments}; source foreign-key violations: ${verification.foreignKeyViolations}`,
-    )
   } catch (error) {
-    console.error(`Incomplete backup retained privately at ${stage}`)
+    console.error(`Private staging files retained at ${stage}`)
     throw error
   }
 }
