@@ -49,6 +49,8 @@ it.each([false, true])(
     const other = captureFormNavigationSnapshot('unrelated-account:feature', {
       title: 'Other',
     })
+    const link = vi.fn()
+    const committed = { id: 'example', modifiedAt: '2026-03-18T00:00:01.000Z' }
     const refresh = vi.fn(async () => {
       // The persisted save must invalidate history before awaiting its follow-up query.
       expect(isCurrentFormNavigationSnapshot(scope, stale)).toBe(false)
@@ -58,21 +60,25 @@ it.each([false, true])(
       'invalidateFormNavigationSnapshots',
       'navigationDraftScope',
       'refreshFeature',
+      'finishDraftPlaceLink',
       `
     let pendingNavigationRestore = { stale: true };
     let hasProgrammaticDirtyChanges = true;
+    const draftPlaceSource = { ssId: "selected" };
     let revisionWorkspaceVersion = 0;
     ${javascript}
     return { refreshResource, pending: () => pendingNavigationRestore };
   `,
-    )(invalidateFormNavigationSnapshots, scope, refresh)
+    )(invalidateFormNavigationSnapshots, scope, refresh, link)
     const saved = harness.refreshResource({
       data: {},
       success: true,
-      result: { revisionApplied: true },
+      result: { revisionApplied: true, data: committed },
     })
     if (failRefresh) await expect(saved).rejects.toThrow('Refresh offline')
     else await saved
+    expect(link).toHaveBeenCalledExactlyOnceWith(committed)
+    expect(link).toHaveBeenCalledBefore(refresh)
     expect(refresh).toHaveBeenCalledOnce()
     expect(harness.pending()).toBeNull()
     expect(isCurrentFormNavigationSnapshot(scope, stale)).toBe(false)

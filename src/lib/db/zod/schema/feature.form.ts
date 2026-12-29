@@ -130,7 +130,15 @@ export const FeatureEntityFormData = z.object({
     .preprocess(
       decodeLocationFormValue,
       z.partialRecord(
-        z.enum(['names', 'phoneNumber', 'websites', 'socials', 'brands', 'location']),
+        z.enum([
+          'names',
+          'phoneNumber',
+          'websites',
+          'socials',
+          'brands',
+          'location',
+          'geometry',
+        ]),
         z.enum(['community', 'internal']),
       ),
     )
@@ -182,7 +190,15 @@ export const FeatureDraftEntityFormData = z.object({
     .preprocess(
       decodeLocationFormValue,
       z.partialRecord(
-        z.enum(['names', 'phoneNumber', 'websites', 'socials', 'brands', 'location']),
+        z.enum([
+          'names',
+          'phoneNumber',
+          'websites',
+          'socials',
+          'brands',
+          'location',
+          'geometry',
+        ]),
         z.enum(['community', 'internal']),
       ),
     )

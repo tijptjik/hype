@@ -269,7 +269,7 @@ export function prepareFeatureEditorialProjection(
     /** Trusted policy-validated recorder edits may reclassify unpublished Recorder-managed captures. */
     reclassifyRecorderCapture?: boolean
   },
-): RevisionProjection {
+): RevisionProjection & { modifiedAt: string } {
   const previous = FeatureRevisionContentSchema.parse(input.previous)
   const content = FeatureRevisionContentSchema.parse(input.content)
   const source = parseFeatureRevisionSource(input.source.snapshot)
@@ -449,8 +449,9 @@ export function prepareFeatureEditorialProjection(
     typeof source.record.modifiedAt === 'string'
       ? Date.parse(source.record.modifiedAt)
       : 0
+  const writeTime = new Date(Math.max(Date.now(), (modifiedAt || 0) + 1)).toISOString()
   const recordChanges: Partial<typeof feature.$inferInsert> = {
-    modifiedAt: new Date(Math.max(Date.now(), (modifiedAt || 0) + 1)).toISOString(),
+    modifiedAt: writeTime,
   }
   if (input.reclassifyRecorderCapture) {
     recordChanges.featureType = content.profile.featureType
@@ -660,6 +661,7 @@ export function prepareFeatureEditorialProjection(
     )
   if (galleryProjection) statements.push(...galleryProjection.statements)
   return {
+    modifiedAt: writeTime,
     statements,
     afterPublication: [
       db

@@ -5,8 +5,15 @@ import { addressSourceCoordinates } from '#lib/addresses/sourceCoordinates.js'
 import { canonicalContentTag } from '#lib/i18n/contentRecords.js'
 import { equalLocationValue } from '#lib/locations/baseline.js'
 import { equalRevisionValue } from '#lib/revisions/merge.js'
-import { FeatureLocationOverridesSchema } from '#lib/locations/validation.js'
-import { FeatureAddressSchema } from '#lib/addresses/featureAddress.js'
+import {
+  FeatureLocationOverridesSchema,
+  LocationFactsSchema,
+} from '#lib/locations/validation.js'
+import {
+  ADDRESS_LOCALES,
+  FeatureAddressSchema,
+  getAddressDisplay,
+} from '#lib/addresses/featureAddress.js'
 import { readLocationFacts } from '#lib/locations/factsSnapshot.js'
 import { localIdentityFromAddress } from '#lib/locations/addressIdentity.js'
 import { prepareRevisionCheck } from './revisionBatch'
@@ -54,7 +61,13 @@ export async function prepareFeatureLocationFormCorrection(
     names?: Record<string, string>
     fieldModes?: Partial<
       Record<
-        'names' | 'phoneNumber' | 'websites' | 'socials' | 'brands' | 'location',
+        | 'names'
+        | 'phoneNumber'
+        | 'websites'
+        | 'socials'
+        | 'brands'
+        | 'location'
+        | 'geometry',
         'community' | 'internal'
       >
     >
@@ -223,44 +236,88 @@ export async function prepareFeatureLocationFormCorrection(
       delete address.markerCoordinates
     }
   }
-  const addressChanged = !equalRevisionValue(previousAddress, nextAddress)
-  if (addressChanged) {
+  const resetAddress = Boolean(input.reset?.location || input.reset?.address)
+  const resetMarker = Boolean(input.reset?.location || input.reset?.geometry)
+  const moved = !equalRevisionValue(
+    input.previous.placement.geometry,
+    input.content.placement.geometry,
+  )
+  const markerChanged =
+    moved &&
+    !resetMarker &&
+    !association.occupancyRevisionId &&
+    !association.addressRevisionId &&
+    association.acceptancePolicy?.locationMode !== 'independent'
+  // Dragging a pin invalidates the match badge without changing the street address.
+  if (moved)
+    for (const metadata of [previousAddress, nextAddress]) {
+      const address = metadata?.address
+      if (address && typeof address === 'object' && !Array.isArray(address))
+        delete address.matchStatus
+    }
+  const addressChanged =
+    !resetAddress && !equalRevisionValue(previousAddress, nextAddress)
+  const parsedAddress = FeatureAddressSchema.safeParse(
+    input.content.placement.addressMeta?.address,
+  )
+  const editedAddress =
+    addressChanged && parsedAddress.success && !parsedAddress.data.association
+      ? parsedAddress.data
+      : null
+  if (editedAddress || markerChanged || resetAddress || resetMarker) {
     if (!input.authorizeOrganisation)
       throw new Error('ORGANISATION_LOCATION_EDIT_FORBIDDEN')
     await input.authorizeOrganisation()
-    const address = FeatureAddressSchema.safeParse(
-      input.content.placement.addressMeta?.address,
+    const project = await db.get<{ projectId: string }>(
+      sql`SELECT projectId FROM feature WHERE id=${input.featureId}`,
     )
-    if (address.success && !address.data.association) {
-      // Address-only edits retain the pinned Location point when no provider address point exists.
-      if (!address.data.coordinates) {
-        const project = await db.get<{ projectId: string }>(
-          sql`SELECT projectId FROM feature WHERE id=${input.featureId}`,
+    if (!project) throw new Error('LOCATION_SOURCE_UNAVAILABLE')
+    const sources = await readLocationResetSources(db, {
+      locationId: association.locationId,
+      projectId: project.projectId,
+      factsRevisionId: association.factsRevisionId,
+      locationRevisionId: association.locationRevisionId,
+      acceptancePolicy: association.acceptancePolicy,
+      preparedSharedCorrections,
+    })
+    if (!sources) throw new Error('LOCATION_SOURCE_UNAVAILABLE')
+    const base = sources.locationFacts.location
+    const prior = beforeOverrides.location
+    const old = prior?.mode === 'override' ? prior.value : base
+    // Unscoped replacements predate independent destinations. Preserve their other half.
+    const keepAddress =
+      !resetAddress &&
+      (editedAddress || (prior?.mode === 'override' && prior.scope !== 'geometry'))
+    const keepMarker =
+      !resetMarker &&
+      (markerChanged || (prior?.mode === 'override' && prior.scope !== 'address'))
+    const geometry = markerChanged
+      ? LocationFactsSchema.shape.location.shape.geometry.parse(
+          input.content.placement.geometry,
         )
-        if (!project) throw new Error('LOCATION_SOURCE_UNAVAILABLE')
-        const sources = await readLocationResetSources(db, {
-          locationId: association.locationId,
-          projectId: project.projectId,
-          factsRevisionId: association.factsRevisionId,
-          locationRevisionId: association.locationRevisionId,
-          acceptancePolicy: association.acceptancePolicy,
-          preparedSharedCorrections,
-        })
-        if (!sources) throw new Error('LOCATION_SOURCE_UNAVAILABLE')
-        const effective = resolveFeatureLocation(
-          sources.facts,
-          sources.locationFacts.location,
-          overrides,
-        )
-        address.data.coordinates = effective.location?.geometry.coordinates ?? null
-      }
-      overrides.location = {
-        mode: 'override',
-        value: localIdentityFromAddress('address', {}, address.data, 'shared').facts
-          .location,
-      }
-      organisationChanged = true
+      : keepMarker
+        ? (LocationFactsSchema.shape.location.shape.geometry.safeParse(
+            input.previous.placement.geometry,
+          ).data ?? old.geometry)
+        : base.geometry
+    if (markerChanged) association.acceptedGeometry = geometry
+    let address = keepAddress ? old.address : base.address
+    if (editedAddress) {
+      editedAddress.coordinates ??= base.geometry.coordinates
+      address = localIdentityFromAddress('address', {}, editedAddress, 'shared').facts
+        .location.address
     }
+    overrides.location =
+      keepAddress || keepMarker
+        ? {
+            mode: 'override',
+            value: { address, geometry },
+            ...(keepAddress && keepMarker
+              ? {}
+              : { scope: keepAddress ? ('address' as const) : ('geometry' as const) }),
+          }
+        : { mode: 'inherit' }
+    organisationChanged = true
   }
   // Direct profile contacts do not depend on a configured Feature property.
   for (const field of ['phoneNumber', 'websites', 'socials'] as const) {
@@ -288,11 +345,24 @@ export async function prepareFeatureLocationFormCorrection(
     overrides.brands = input.brandEdit.choice
     organisationChanged = true
   }
-  if (input.reset?.names.length || input.reset?.location || input.reset?.phoneNumber) {
+  if (
+    input.reset &&
+    (input.reset.names.length ||
+      resetAddress ||
+      resetMarker ||
+      input.reset.websites ||
+      input.reset.socials ||
+      input.reset.phoneNumber)
+  ) {
     overrides.names ??= {}
-    for (const locale of input.reset.names)
-      overrides.names[locale] = { mode: 'inherit' }
-    if (input.reset.location) overrides.location = { mode: 'inherit' }
+    for (const locale of input.reset.names) {
+      for (const tag of Object.keys(overrides.names))
+        if (canonicalContentTag(tag) === canonicalContentTag(locale))
+          overrides.names[tag] = { mode: 'inherit' }
+    }
+    if (input.reset.websites) overrides.websites = { mode: 'inherit' }
+    if (input.reset.socials) overrides.socials = { mode: 'inherit' }
+
     if (input.reset.phoneNumber) overrides.phoneNumber = { mode: 'inherit' }
     organisationChanged = true
   }
@@ -300,13 +370,45 @@ export async function prepareFeatureLocationFormCorrection(
     ...((original.acceptancePolicy?.fieldEditModes as Record<string, string>) ?? {}),
     ...input.fieldModes,
   }
+  // Existing private choices remain private without requiring an editor round trip.
+  for (const field of [
+    'phoneNumber',
+    'websites',
+    'socials',
+    'brands',
+    'location',
+    'geometry',
+    'names',
+  ] as const) {
+    const position = beforeOverrides.location
+    const owned =
+      field === 'geometry' || field === 'location'
+        ? position?.mode === 'override' &&
+          (!position.scope ||
+            position.scope === (field === 'location' ? 'address' : 'geometry'))
+        : field === 'names'
+          ? Object.entries(beforeOverrides.names ?? {}).some(
+              ([locale, choice]) =>
+                choice.mode !== 'inherit' &&
+                (!input.names ||
+                  Object.keys(input.names).some(
+                    tag => canonicalContentTag(tag) === canonicalContentTag(locale),
+                  )),
+            )
+          : beforeOverrides[field] && beforeOverrides[field]?.mode !== 'inherit'
+    if (owned && !input.fieldModes?.[field]) modes[field] = 'internal'
+  }
   if (input.fieldModes) {
     if (!input.authorizeOrganisation)
       throw new Error('ORGANISATION_LOCATION_EDIT_FORBIDDEN')
     await input.authorizeOrganisation()
     association.acceptancePolicy = {
       ...association.acceptancePolicy,
-      fieldEditModes: modes,
+      fieldEditModes: {
+        ...((original.acceptancePolicy?.fieldEditModes as Record<string, string>) ??
+          {}),
+        ...input.fieldModes,
+      },
     }
     authorized = true
   }
@@ -321,7 +423,6 @@ export async function prepareFeatureLocationFormCorrection(
     'websites',
     'socials',
     'brands',
-    'location',
   ] as const) {
     const choice = overrides[field]
     if (equalLocationValue(beforeOverrides[field] ?? null, choice ?? null)) continue
@@ -345,7 +446,11 @@ export async function prepareFeatureLocationFormCorrection(
       Object.assign(patch, { [field]: choice })
     }
   }
-  if (Object.keys(patch).length) {
+  const shareAddress =
+    editedAddress && (modes.location ?? input.defaultFieldMode) === 'community'
+  const shareMarker =
+    markerChanged && (modes.geometry ?? input.defaultFieldMode) === 'community'
+  if (Object.keys(patch).length || shareAddress || shareMarker) {
     if (!input.authorizeCommunity) throw new Error('SHARED_LOCATION_EDIT_FORBIDDEN')
     const rights = await input.authorizeCommunity()
     const source = await db.get<{ id: string; facts: string }>(
@@ -353,6 +458,32 @@ export async function prepareFeatureLocationFormCorrection(
     )
     if (!source) throw new Error('LOCATION_SOURCE_UNAVAILABLE')
     const head = await readSharedLocationCorrection(db, association.locationId)
+    // Never copy an unrelated private address or pin to the community record.
+    if ((shareAddress || shareMarker) && overrides.location?.mode === 'override') {
+      const community = await sharedLocationFacts(
+        db,
+        association.locationId,
+        readLocationFacts(source.facts),
+        head?.id ?? null,
+      )
+      const base = community.facts.location
+      patch.location = {
+        mode: 'override',
+        value: {
+          address: shareAddress ? overrides.location.value.address : base.address,
+          geometry: shareMarker ? overrides.location.value.geometry : base.geometry,
+        },
+      }
+    }
+    // A shared edit follows that component going forward. Keep the other private choice intact.
+    if ((shareAddress || shareMarker) && overrides.location?.mode === 'override') {
+      const old = overrides.location
+      const retain = shareAddress ? 'geometry' : 'address'
+      overrides.location =
+        !(shareAddress && shareMarker) && (!old.scope || old.scope === retain)
+          ? { ...old, scope: retain }
+          : { mode: 'inherit' }
+    }
     // A locale edit merges with community names, never publishes unrelated internal translations.
     if (patch.names?.mode === 'override') {
       const community = await sharedLocationFacts(
@@ -423,6 +554,15 @@ export async function prepareFeatureLocationFormCorrection(
     ] as const) {
       if (equalLocationValue(beforeOverrides[field] ?? null, overrides[field] ?? null))
         continue
+      if (
+        field === 'location' &&
+        current &&
+        !equalLocationValue(
+          current.overrides.location ?? null,
+          beforeOverrides.location ?? null,
+        )
+      )
+        throw new Error('LOCATION_CHANGED')
       if (field === 'names') {
         merged.names ??= {}
         for (const [locale, choice] of Object.entries(overrides.names ?? {})) {
@@ -454,7 +594,15 @@ export async function prepareFeatureLocationFormCorrection(
     association.locationOrganisationRevision = write.revision
     authorized = true
   }
-  if (input.reset?.names.length || input.reset?.location || input.reset?.phoneNumber) {
+  if (
+    input.reset &&
+    (input.reset.names.length ||
+      resetAddress ||
+      resetMarker ||
+      input.reset.websites ||
+      input.reset.socials ||
+      input.reset.phoneNumber)
+  ) {
     const project = await db.get<{ projectId: string }>(
       sql`SELECT projectId FROM feature WHERE id=${input.featureId}`,
     )
@@ -481,24 +629,74 @@ export async function prepareFeatureLocationFormCorrection(
         comparison.properties[id] = structuredClone(property)
       }
     }
-    for (const locale of input.reset.names) {
+    // A linked establishment name must never replace an independent Feature title.
+    for (const requested of input.reset.names) {
+      if (association.acceptancePolicy?.nameMode === 'independent') continue
+      const matches = (tag: string) =>
+        canonicalContentTag(tag) === canonicalContentTag(requested)
+      const locale = Object.keys(input.content.translations).find(matches)
+      if (!locale) continue
       const row = input.content.translations[locale]
-      if (row) row.title = { value: effective.names[locale] ?? '', generated: false }
+      const value =
+        effective.names[Object.keys(effective.names).find(matches) ?? locale] ?? ''
+      if (row) row.title = { value, generated: false }
+      if (input.content.profile.nameTemplate?.baseNames)
+        input.content.profile.nameTemplate.baseNames[locale] = value
       if (comparison.translations[locale] && row)
         comparison.translations[locale].title = structuredClone(row.title)
     }
-    if (input.reset.location && effective.location) {
-      input.content.placement.geometry = effective.location.geometry
-      input.content.placement.addressMeta = {
-        ...input.content.placement.addressMeta,
-        address: FeatureAddressSchema.parse({
+    if (resetAddress || resetMarker) {
+      if (
+        !effective.location ||
+        association.occupancyRevisionId ||
+        association.addressRevisionId
+      )
+        throw new Error('LOCATION_SOURCE_UNAVAILABLE')
+      if (resetMarker) {
+        input.content.placement.geometry = effective.location.geometry
+        association.acceptedGeometry = effective.location.geometry
+        if (association.acceptancePolicy)
+          delete association.acceptancePolicy.locationMode
+      }
+      if (resetAddress) {
+        const prior = FeatureAddressSchema.safeParse(
+          input.content.placement.addressMeta?.address,
+        )
+        const address = FeatureAddressSchema.parse({
           version: 1,
+          ...(prior.data?.locationDisplayMode
+            ? { locationDisplayMode: prior.data.locationDisplayMode }
+            : {}),
           source: effective.location.address,
           coordinates: addressSourceCoordinates(effective.location.address),
           matchStatus: effective.location.address.status,
           overrides: {},
-        }),
-      } as typeof input.content.placement.addressMeta
+        })
+        for (const [locale, tag] of Object.entries(ADDRESS_LOCALES)) {
+          const key = Object.keys(input.content.translations).find(
+            key => canonicalContentTag(key) === canonicalContentTag(tag),
+          )
+          if (!key) continue
+          const row = input.content.translations[key]
+          row.address = {
+            value: getAddressDisplay(
+              address,
+              locale as keyof typeof ADDRESS_LOCALES,
+              [],
+              sources.facts.entity?.kind,
+              effective.location.geometry.coordinates,
+            ),
+            generated: true,
+            properties: {},
+          }
+          if (comparison.translations[key])
+            comparison.translations[key].address = structuredClone(row.address)
+        }
+        input.content.placement.addressMeta = {
+          ...input.content.placement.addressMeta,
+          address,
+        } as typeof input.content.placement.addressMeta
+      }
       comparison.placement = structuredClone(input.content.placement)
     }
   }

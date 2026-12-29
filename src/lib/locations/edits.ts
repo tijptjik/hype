@@ -24,7 +24,7 @@ function editedValue<T>(value: T | null): LocationOverride<T> {
  * @returns Updated overrides; untouched inherited fields remain inherited.
  * @remarks Reset-to-inherit is a separate explicit operation. Editing a field back to
  * a source-matching value does not silently reset the user's correction. Location
- * changes replace the entire geometry/address group, and locale changes are independent.
+ * changes retain independent marker and address ownership, and locale changes are independent.
  */
 export function applyFeatureLocationEdits(
   current: FeatureLocationOverrides,
@@ -58,8 +58,19 @@ export function applyFeatureLocationEdits(
     result.phoneNumber = editedValue(after.phoneNumber)
   if (!equalLocationValue(before.brands, after.brands))
     result.brands = editedValue(after.brands)
-  if (!equalLocationValue(before.location, after.location))
+  if (!equalLocationValue(before.location, after.location)) {
     result.location = editedValue(after.location)
+    if (before.location && after.location && result.location.mode === 'override') {
+      const old = current.location
+      const address =
+        (old?.mode === 'override' && old.scope !== 'geometry') ||
+        !equalLocationValue(before.location.address, after.location.address)
+      const marker =
+        (old?.mode === 'override' && old.scope !== 'address') ||
+        !equalLocationValue(before.location.geometry, after.location.geometry)
+      if (address !== marker) result.location.scope = address ? 'address' : 'geometry'
+    }
+  }
   // Omitted curation fields are unrelated saves; explicit clears remain authored choices.
   for (const field of CURATION_IDENTITY_FIELDS) {
     const value = after[field]

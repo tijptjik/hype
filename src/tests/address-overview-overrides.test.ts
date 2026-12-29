@@ -1,0 +1,57 @@
+// TESTS
+import { expect, it } from 'vitest'
+// ADDRESS
+import { emptyFeatureAddress } from '#lib/addresses/featureAddress.js'
+import {
+  acceptedAddressOverrides,
+  showsAddressOverride,
+} from '#lib/addresses/overviewOverrides.js'
+
+it('marks only changed components of an accepted position and ignores marker-only changes', () => {
+  const source = emptyFeatureAddress().source
+  source.rawSource = {
+    data: {
+      attributes: {
+        i18n: { en: { streetName: 'Chancery Lane', buildingNumberExpression: '9' } },
+      },
+    },
+  }
+  const effective = structuredClone(source)
+  effective.rawSource = {
+    data: {
+      attributes: {
+        i18n: { en: { streetName: 'Chancery Lane', buildingNumberExpression: '10' } },
+      },
+    },
+  }
+  const value = {
+    address: effective,
+    geometry: { type: 'Point' as const, coordinates: [114, 22] as [number, number] },
+  }
+  const fields = acceptedAddressOverrides(
+    { location: { mode: 'override', value } },
+    source,
+    effective,
+  )
+  expect(fields.en).toEqual(['buildingNumberExpression'])
+  expect(
+    acceptedAddressOverrides(
+      { location: { mode: 'override', value } },
+      effective,
+      structuredClone(effective),
+    ),
+  ).toEqual({})
+  expect(acceptedAddressOverrides({}, source, effective)).toEqual({})
+})
+
+it('limits dots to displayed locales on linked Features with nonempty overrides', () => {
+  const address = emptyFeatureAddress()
+  address.overrides.en = { streetName: 'Lane' }
+  const rows = [{ tag: 'en' }]
+  expect(showsAddressOverride(undefined, address, 'streetName', rows)).toBe(false)
+  expect(showsAddressOverride({}, address, 'streetName', rows)).toBe(true)
+  expect(showsAddressOverride({}, address, 'streetName', [{ tag: 'zh-Hant' }])).toBe(
+    false,
+  )
+  expect(showsAddressOverride({}, address, 'buildingName', rows)).toBe(false)
+})

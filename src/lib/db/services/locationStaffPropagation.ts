@@ -186,13 +186,19 @@ export async function prepareStaffLocationPropagation(
                     establishmentChanged: false,
                     missing: {
                       address:
-                        !overrides.location &&
+                        (!overrides.location ||
+                          overrides.location.mode === 'inherit' ||
+                          (overrides.location.mode === 'override' &&
+                            overrides.location.scope === 'geometry')) &&
                         fillsMissingLocationValue(
                           addressContent(before.location.address),
                           addressContent(input.facts.location.address),
                         ),
                       unit:
-                        !overrides.location &&
+                        (!overrides.location ||
+                          overrides.location.mode === 'inherit' ||
+                          (overrides.location.mode === 'override' &&
+                            overrides.location.scope === 'geometry')) &&
                         fillsMissingLocationValue(
                           unitContent(before.location.address),
                           unitContent(input.facts.location.address),

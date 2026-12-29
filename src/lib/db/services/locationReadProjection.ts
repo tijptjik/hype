@@ -58,7 +58,9 @@ export async function locationReadFields(
     const value = shared(field),
       choice = applicable(field, value)
     result[field] =
-      sql`CASE json_extract(${choice},'$.mode') WHEN 'override' THEN json_extract(${choice},'$.value') WHEN 'clear' THEN NULL ELSE ${value} END`
+      field === 'location'
+        ? sql`CASE json_extract(${choice},'$.scope') WHEN 'geometry' THEN json_set(${value},'$.geometry',json_extract(${choice},'$.value.geometry')) WHEN 'address' THEN json_set(${value},'$.address',json_extract(${choice},'$.value.address')) ELSE CASE json_extract(${choice},'$.mode') WHEN 'override' THEN json_extract(${choice},'$.value') WHEN 'clear' THEN NULL ELSE ${value} END END`
+        : sql`CASE json_extract(${choice},'$.mode') WHEN 'override' THEN json_extract(${choice},'$.value') WHEN 'clear' THEN NULL ELSE ${value} END`
   }
   return result
 }

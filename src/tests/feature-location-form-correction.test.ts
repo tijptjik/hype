@@ -7,7 +7,10 @@ import {
   featureRevisionLocationFixture,
 } from './fixtures/featureRevisionContent'
 import { emptyFeatureAddress } from '#lib/addresses/featureAddress.js'
-import { prepareSharedLocationCorrection } from '#lib/db/services/locationShared.js'
+import {
+  prepareSharedLocationCorrection,
+  sharedLocationFacts,
+} from '#lib/db/services/locationShared.js'
 import {
   prepareOrganisationLocationWrite,
   readOrganisationLocation,
@@ -360,6 +363,81 @@ describe('Feature form Location correction revisions', () => {
       names: { en: { mode: 'override', value: 'Other Feature name' } },
     })
   })
+  it.each(['address', 'geometry'])(
+    'shares only %s and keeps the other component private',
+    async part => {
+      const { previous, content } = setup()
+      const base = {
+        names: { en: 'Shared' },
+        phoneNumber: [],
+        brands: [],
+        location: {
+          geometry: { type: 'Point', coordinates: [114, 22] },
+          address: emptyFeatureAddress().source,
+        },
+      }
+      for (const item of [previous, content]) {
+        const binding = required(item.placement.location)
+        binding.occupancyRevisionId = null
+        binding.addressRevisionId = null
+        binding.acceptedOverrides = {}
+      }
+      content.placement.geometry = { type: 'Point', coordinates: [115, 23] }
+      content.placement.addressMeta = {
+        address: JSON.parse(
+          JSON.stringify({
+            ...emptyFeatureAddress(),
+            overrides: { en: { buildingNumberExpression: '12' } },
+          }),
+        ),
+      }
+      vi.mocked(readLocationResetSources).mockResolvedValueOnce({
+        facts: base,
+        locationFacts: base,
+      } as never)
+      vi.mocked(sharedLocationFacts).mockResolvedValueOnce({ facts: base } as never)
+      await prepareFeatureLocationFormCorrection(
+        {
+          get: async () => ({
+            projectId: 'project',
+            id: 'source',
+            facts: JSON.stringify(base),
+          }),
+        } as unknown as Database,
+        {
+          featureId: 'feature',
+          organisationId: 'org',
+          actorId: 'actor',
+          guard: sql`1`,
+          previous,
+          content,
+          fieldModes: {
+            location: part === 'address' ? 'community' : 'internal',
+            geometry: part === 'geometry' ? 'community' : 'internal',
+          },
+          authorizeCommunity: async () => ({ canEdit: true, superAdmin: false }),
+          authorizeOrganisation: async () => {},
+        },
+      )
+      const patch = vi.mocked(prepareSharedLocationCorrection).mock.calls.at(-1)?.[1]
+        .patch.location
+      expect(patch).toMatchObject({
+        mode: 'override',
+        value: {
+          geometry:
+            part === 'geometry' ? content.placement.geometry : base.location.geometry,
+          address:
+            part === 'address'
+              ? expect.objectContaining({ authored: expect.anything() })
+              : base.location.address,
+        },
+      })
+      expect(content.placement.location?.acceptedOverrides.location).toMatchObject({
+        mode: 'override',
+        scope: part === 'address' ? 'geometry' : 'address',
+      })
+    },
+  )
   it('persists field choices without publishing an unchanged field', async () => {
     const { previous, content } = setup()
     await prepareFeatureLocationFormCorrection({} as Database, {

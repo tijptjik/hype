@@ -220,5 +220,15 @@ export const FeatureLocationOverridesSchema = z.strictObject({
   names: z.record(z.string(), override(z.string())).optional(),
   phoneNumber: override(z.array(z.string())).optional(),
   brands: override(brands).optional(),
-  location: override(location).optional(),
+  location: z
+    .discriminatedUnion('mode', [
+      z.strictObject({ mode: z.literal('inherit') }),
+      z.strictObject({ mode: z.literal('clear') }),
+      z.strictObject({
+        mode: z.literal('override'),
+        value: location,
+        scope: z.enum(['address', 'geometry']).optional(),
+      }),
+    ])
+    .optional(),
 }) satisfies z.ZodType<FeatureLocationOverrides>

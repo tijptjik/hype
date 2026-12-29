@@ -129,6 +129,7 @@ describe('project Location settings persistence', () => {
       ...DEFAULT_PROJECT_LOCATION_POLICY,
       coordinates: { mode: 'follow' },
       discoveryRadiusMetres: 500,
+      defaultSaveDestination: 'internal',
     }
     expect(await saveProjectLocationSettings(db, 'p', automatic, 0)).toMatchObject({
       revision: 1,
@@ -136,6 +137,9 @@ describe('project Location settings persistence', () => {
     expect(
       (await getProjectLocationSettings(db, 'p')).policy.discoveryRadiusMetres,
     ).toBe(500)
+    expect(
+      (await getProjectLocationSettings(db, 'p')).policy.defaultSaveDestination,
+    ).toBe('internal')
     expect(
       await saveProjectLocationSettings(db, 'p', DEFAULT_PROJECT_LOCATION_POLICY, 0),
     ).toBeNull()
@@ -207,6 +211,16 @@ describe('accepted Location reads', () => {
         JSON.stringify({ phoneNumber: { mode: 'clear' } }),
       )
     const result = await getAcceptedFeatureLocation(db, 'f', 'p')
+    expect(result?.defaultSaveDestination).toBe('community')
+    await saveProjectLocationSettings(
+      db,
+      'p',
+      { ...DEFAULT_PROJECT_LOCATION_POLICY, defaultSaveDestination: 'internal' },
+      0,
+    )
+    const after = await getAcceptedFeatureLocation(db, 'f', 'p')
+    expect(after).toEqual({ ...result, defaultSaveDestination: 'internal' })
+    expect(after?.overrideFields).toContain('phoneNumber')
     expect(result?.effective.names.en).toBe('New bakery')
     expect(result?.effective.location).toEqual(facts.location)
     expect(result?.effective.phoneNumber).toBeNull()
@@ -7579,6 +7593,42 @@ describe('separate shared Location correction review', () => {
 })
 
 describe('Hype shared correction storage', () => {
+  it('round trips a standalone marker-only edit without altering the shared address', async () => {
+    const { db, sqlite } = setup()
+    sqlite.exec(readFileSync('migrations/0209_shared_location_corrections.sql', 'utf8'))
+    const { prepareSharedLocationCorrection } = await import(
+      '#lib/db/services/locationShared.js'
+    )
+    const { executeRevisionBatch } = await import('#lib/db/services/revisionBatch.js')
+    const created = await createLocalLocation(
+      db,
+      'p',
+      { state: 'unresolved', facts },
+      'editor',
+    )
+    const next = {
+      ...facts.location,
+      geometry: {
+        type: 'Point' as const,
+        coordinates: [114.17001, 22.30001] as [number, number],
+      },
+    }
+    const input = {
+      locationId: created.locationId,
+      sourceRevisionId: created.revisionId,
+      expectedRevision: null,
+      actorId: 'editor',
+      rights: { canEdit: true, superAdmin: false },
+      guard: sql`1`,
+      patch: { location: { mode: 'override' as const, value: next } },
+    }
+    const write = await prepareSharedLocationCorrection(db, input)
+    await executeRevisionBatch(db, write.guard, write.queries)
+    const reloaded = (await listLocationResources(db, { id: created.locationId }))
+      .data[0]
+    expect(reloaded.facts?.location).toEqual(next)
+    await expect(prepareSharedLocationCorrection(db, input)).rejects.toThrow()
+  })
   it('searches shared corrections and scoped Organisation names before pagination', async () => {
     const { db, sqlite } = setup()
     sqlite.exec(readFileSync('migrations/0209_shared_location_corrections.sql', 'utf8'))

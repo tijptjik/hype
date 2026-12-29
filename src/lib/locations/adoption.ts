@@ -257,13 +257,19 @@ export function planLocationAdoption(input: {
         )
       }),
       unit:
-        !overrides.location &&
+        (!overrides.location ||
+          overrides.location.mode === 'inherit' ||
+          (overrides.location.mode === 'override' &&
+            overrides.location.scope === 'geometry')) &&
         fillsMissingLocationValue(
           unitContent(comparedBefore.address),
           unitContent(comparedAfter.address),
         ),
       address:
-        !overrides.location &&
+        (!overrides.location ||
+          overrides.location.mode === 'inherit' ||
+          (overrides.location.mode === 'override' &&
+            overrides.location.scope === 'geometry')) &&
         fillsMissingLocationValue(
           addressContent(comparedBefore.address),
           addressContent(comparedAfter.address),

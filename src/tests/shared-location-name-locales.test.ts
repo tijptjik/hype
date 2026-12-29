@@ -9,11 +9,18 @@ import { resolveContentLocales } from '#lib/content-locales/resolve.js'
 
 afterEach(() => {
   cleanup()
+  delete (HTMLElement.prototype as Partial<HTMLElement>).animate
   delete (HTMLElement.prototype as Partial<HTMLElement>).getAnimations
   vi.unstubAllGlobals()
 })
 beforeEach(() => {
   vi.useRealTimers()
+  // Finish Svelte's locale transitions in jsdom, which has no Web Animations API.
+  HTMLElement.prototype.animate = () => {
+    const animation = { cancel() {}, onfinish: null as (() => void) | null }
+    queueMicrotask(() => animation.onfinish?.())
+    return animation as unknown as Animation
+  }
   HTMLElement.prototype.getAnimations = vi.fn(() => [])
   vi.stubGlobal('matchMedia', () => ({
     matches: true,

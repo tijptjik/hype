@@ -347,7 +347,9 @@ export async function saveFeatureFormRevision(
     allowDescriptions: boolean
     allowedInternalIds: ReadonlySet<string>
   },
-): Promise<{ status: 'legacy' } | { status: 'applied'; revisionId: string }> {
+): Promise<
+  { status: 'legacy' } | { status: 'applied'; revisionId: string; modifiedAt: string }
+> {
   const workspace = await readFeatureRevisionWorkspace(db, input)
   if (workspace.enabled && workspace.state !== 'active')
     throw new Error('Retired Feature history is read-only')
@@ -399,8 +401,8 @@ export async function saveFeatureFormRevision(
   // Organisation overrides and name inheritance are authorized and routed by the staff save adapter.
   const locationState =
     !transfer && previous.placement.location
-      ? await db.get<{ state: string }>(
-          sql`SELECT state FROM location WHERE id=${previous.placement.location.locationId}`,
+      ? await db.get<{ state: string; destination: string | null }>(
+          sql`SELECT l.state,json_extract(p.locationPolicy,'$.defaultSaveDestination') destination FROM location l JOIN project p ON p.id=${input.expectedScope.projectId} WHERE l.id=${previous.placement.location.locationId}`,
         )
       : undefined
   const corrections =
@@ -415,7 +417,10 @@ export async function saveFeatureFormRevision(
           reset: data.locationReset,
           fieldModes: data.locationFieldModes,
           defaultFieldMode:
-            locationState?.state === 'manual' ? 'internal' : 'community',
+            locationState?.state === 'manual' ||
+            locationState?.destination === 'internal'
+              ? 'internal'
+              : 'community',
           names: data.locationNames,
           authorizeCommunity: input.authorizeCommunityCorrection,
           nameMode: data.locationNameMode,
@@ -581,5 +586,9 @@ export async function saveFeatureFormRevision(
     ...capture.after,
   ])
   if (!applied) throw new Error('Feature changed; refresh the editor')
-  return { status: 'applied', revisionId: capture.revisionId }
+  return {
+    status: 'applied',
+    revisionId: capture.revisionId,
+    modifiedAt: projection.modifiedAt,
+  }
 }

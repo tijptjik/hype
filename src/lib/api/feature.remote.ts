@@ -838,17 +838,20 @@ export const featureForm = guardedForm('unchecked', async (input, ctx) => {
   }
 
   // Authorize reset and linked-name intent by their affected field groups before reading accepted source values.
-  if (data.locationNames) submittedDataBeforeHydration.i18n = data.i18n
+  if (data.locationNames || data.locationReset?.names.length)
+    submittedDataBeforeHydration.i18n = data.i18n
   if (
     data.locationProfileEdit ||
     data.locationBrandEdit ||
+    data.locationReset?.websites ||
+    data.locationReset?.socials ||
     data.locationReset?.phoneNumber
   )
     submittedDataBeforeHydration.properties = []
-  if (data.locationReset?.location) {
+  if (data.locationReset?.location || data.locationReset?.geometry)
     submittedDataBeforeHydration.geometry = data.geometry
+  if (data.locationReset?.location || data.locationReset?.address)
     submittedDataBeforeHydration.addressMeta = data.addressMeta
-  }
   const preliminaryUpdateDecision = authorizeFeatureUpdateForSubmission({
     user,
     userRoles,
@@ -1014,11 +1017,17 @@ export const featureForm = guardedForm('unchecked', async (input, ctx) => {
     data.locationNames
   )
     submittedDataForUpdate.i18n = data.i18n
-  if (propertiesChanged || data.locationBrandEdit || data.locationReset?.phoneNumber)
+  if (
+    propertiesChanged ||
+    data.locationBrandEdit ||
+    data.locationReset?.websites ||
+    data.locationReset?.socials ||
+    data.locationReset?.phoneNumber
+  )
     submittedDataForUpdate.properties = submittedProperties
-  if (geometryChanged || data.locationReset?.location)
+  if (geometryChanged || data.locationReset?.location || data.locationReset?.geometry)
     submittedDataForUpdate.geometry = data.geometry
-  if (addressChanged || data.locationReset?.location)
+  if (addressChanged || data.locationReset?.location || data.locationReset?.address)
     submittedDataForUpdate.addressMeta = data.addressMeta
   if (intangibleChanged) submittedDataForUpdate.isIntangible = data.isIntangible
   if (visitableChanged) submittedDataForUpdate.isVisitable = data.isVisitable
@@ -1152,10 +1161,18 @@ export const featureForm = guardedForm('unchecked', async (input, ctx) => {
     if (revision.status === 'applied') {
       if (!currentWithRelations.isDraft)
         recordContribution(ctx.event.locals, 'contribution.edit', current.id)
-      if (geometryChanged) scheduleFeatureMtr(ctx.event.locals.platform, current.id)
+      if (
+        geometryChanged ||
+        data.locationReset?.geometry ||
+        data.locationReset?.location
+      )
+        scheduleFeatureMtr(ctx.event.locals.platform, current.id)
       scheduleAutomaticTranslations(ctx, 'feature', current.id, params.data.i18n)
       scheduleFeaturePropertyTranslations(ctx, current.id, params.data.properties)
-      return { data: { id: current.id }, revisionApplied: revision.revisionId }
+      return {
+        data: { id: current.id, modifiedAt: revision.modifiedAt },
+        revisionApplied: revision.revisionId,
+      }
     }
   } catch (cause) {
     invalid(
@@ -1164,7 +1181,15 @@ export const featureForm = guardedForm('unchecked', async (input, ctx) => {
       ),
     )
   }
-  if (data.locationProfileEdit || data.locationFieldModes || data.locationNames)
+  if (
+    data.locationReset?.websites ||
+    data.locationReset?.socials ||
+    data.locationReset?.address ||
+    data.locationReset?.geometry ||
+    data.locationProfileEdit ||
+    data.locationFieldModes ||
+    data.locationNames
+  )
     invalid(issue('Location field edits require the Feature revision migration'))
   const linkedSave = await saveLinkedFeatureForm(db, saveInput)
   if (linkedSave.status === 'conflict')
@@ -1191,7 +1216,8 @@ export const featureForm = guardedForm('unchecked', async (input, ctx) => {
 
   if (!persisted.isDraft)
     recordContribution(ctx.event.locals, 'contribution.edit', persisted.id)
-  if (geometryChanged) scheduleFeatureMtr(ctx.event.locals.platform, persisted.id)
+  if (geometryChanged || data.locationReset?.geometry || data.locationReset?.location)
+    scheduleFeatureMtr(ctx.event.locals.platform, persisted.id)
   scheduleAutomaticTranslations(ctx, 'feature', persisted.id, params.data.i18n)
   scheduleFeaturePropertyTranslations(ctx, persisted.id, params.data.properties)
   return toCreatedResponseShape(persisted)

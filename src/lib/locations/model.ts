@@ -96,7 +96,8 @@ export type FeatureLocationOverrides = {
   names?: Record<string, LocationOverride<string>>
   phoneNumber?: LocationOverride<string[]>
   brands?: LocationOverride<LocationBrand[]>
-  location?: LocationOverride<LocationPosition>
+  // Legacy replacements without a scope own both components.
+  location?: LocationOverride<LocationPosition> & { scope?: 'address' | 'geometry' }
 }
 
 export const RelocationPolicySchema = z.enum(['fixed', 'review', 'follow'])
@@ -125,6 +126,8 @@ export type LocationChangeRules = z.infer<typeof LocationChangeRulesSchema>
 /** Existing root rules remain SaanSeoi rules; community rules are independently configurable. */
 export const ProjectLocationPolicySchema = LocationChangeRulesSchema.extend({
   version: z.literal(1),
+  // Outgoing staff edits are independent of both incoming source policies.
+  defaultSaveDestination: z.enum(['community', 'internal']).optional(),
   discoveryRadiusMetres: z.number().int().min(50).max(1000).optional(),
   sameSources: z.boolean().optional(),
   community: LocationChangeRulesSchema.optional(),

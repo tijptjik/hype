@@ -5,6 +5,10 @@ import { executeRevisionBatch, prepareRevisionCheck } from './revisionBatch.js'
 import type { OrganisationRevisionActor } from './organisationRevision.js'
 import { addressRevision } from '../schema/locationRelationships'
 import { LocalLocationAddressSchema } from '#lib/addresses/localLocationAddress.js'
+import {
+  acceptedAddressOverrides,
+  type AddressOverrideFields,
+} from '#lib/addresses/overviewOverrides.js'
 // DRIZZLE
 import { and, eq, or, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/sqlite-core'
@@ -56,7 +60,7 @@ export type ProjectLocationSettings = {
 }
 
 /**
- * Read a project's policy; absence is represented as revision zero with review defaults.
+ * Read Project or Organisation rules, falling back to Hype defaults for each source.
  * @param db Request-local database.
  * @param projectId Authorized project identity.
  * @returns Validated policy and concurrency revision.
@@ -158,7 +162,13 @@ export async function saveProjectLocationSettings(
 export type AcceptedFeatureLocation = {
   fieldEditModes?: Partial<
     Record<
-      'names' | 'phoneNumber' | 'websites' | 'socials' | 'brands' | 'location',
+      | 'names'
+      | 'phoneNumber'
+      | 'websites'
+      | 'socials'
+      | 'brands'
+      | 'location'
+      | 'geometry',
       'community' | 'internal'
     >
   >
@@ -178,6 +188,11 @@ export type AcceptedFeatureLocation = {
   addressRevisionId: string | null
   membershipRevisionIds: string[]
   placementOverrides: { accessHints?: Record<string, string | null> }
+  defaultSaveDestination?: 'internal' | 'community'
+  sharedNames?: Record<string, string | null>
+  overrideNameLocales?: string[]
+  overrideFields?: string[]
+  addressOverrideFields?: AddressOverrideFields
   brandMode: 'inherit' | 'override' | 'clear'
   effective: EffectiveLocationFacts
 }
@@ -201,6 +216,9 @@ export async function getAcceptedFeatureLocation(
   // Scope private baselines even if an invalid cross-project link was inserted out of band.
   const row = await db
     .select({
+      defaultSaveDestination: sql<
+        string | null
+      >`(SELECT json_extract(${project.locationPolicy},'$.defaultSaveDestination') FROM ${project} WHERE ${project.id}=${feature.projectId})`,
       acceptancePolicy: featureLocation.acceptancePolicy,
       version: featureLocation.version,
       locationId: locationTable.id,
@@ -301,10 +319,11 @@ export async function getAcceptedFeatureLocation(
       ? acceptancePolicy.locationSharedRevision
       : null,
   )
+  const acceptedOverrides = FeatureLocationOverridesSchema.parse(overrides)
   const effective = resolveFeatureLocation(
     sharedFacts.facts,
     sharedPosition.facts.location,
-    FeatureLocationOverridesSchema.parse(overrides),
+    acceptedOverrides,
   )
   if (row.acceptedGeometry && effective.location)
     effective.location.geometry =
@@ -330,8 +349,41 @@ export async function getAcceptedFeatureLocation(
     nameMode: acceptancePolicy?.nameMode === 'independent' ? 'independent' : 'inherit',
     sourceReference: locationSourceReference(row.ssId),
     state: row.state,
-    brandMode:
-      FeatureLocationOverridesSchema.parse(overrides).brands?.mode ?? 'inherit',
+    defaultSaveDestination:
+      row.state === 'manual' || row.defaultSaveDestination === 'internal'
+        ? 'internal'
+        : 'community',
+    sharedNames: sharedFacts.facts.names,
+    overrideNameLocales: Object.keys(acceptedOverrides.names ?? {}).filter(
+      tag => acceptedOverrides.names?.[tag]?.mode !== 'inherit',
+    ),
+    overrideFields: [
+      ...(
+        ['brands', 'phoneNumber', 'websites', 'socials', 'accessibility'] as const
+      ).filter(
+        field =>
+          acceptedOverrides[field] && acceptedOverrides[field]?.mode !== 'inherit',
+      ),
+      ...(Object.values(acceptedOverrides.names ?? {}).some(
+        choice => choice.mode !== 'inherit',
+      )
+        ? ['names']
+        : []),
+      ...(acceptedOverrides.location?.mode === 'override' &&
+      acceptedOverrides.location.scope !== 'geometry'
+        ? ['location']
+        : []),
+      ...(acceptedOverrides.location?.mode === 'override' &&
+      acceptedOverrides.location.scope !== 'address'
+        ? ['geometry']
+        : []),
+    ],
+    addressOverrideFields: acceptedAddressOverrides(
+      acceptedOverrides,
+      sharedPosition.facts.location.address,
+      effective.location?.address,
+    ),
+    brandMode: acceptedOverrides.brands?.mode ?? 'inherit',
     effective,
   }
 }

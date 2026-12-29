@@ -144,6 +144,13 @@ export function resolveFeatureLocation(
     names,
     phoneNumber: resolveLocationField(facts.phoneNumber, overrides.phoneNumber),
     brands: resolveLocationField(facts.brands, overrides.brands),
-    location: resolveLocationField(location, overrides.location),
+    location:
+      overrides.location?.mode === 'override' && overrides.location.scope
+        ? {
+            ...location,
+            [overrides.location.scope]:
+              overrides.location.value[overrides.location.scope],
+          }
+        : resolveLocationField(location, overrides.location),
   }
 }
