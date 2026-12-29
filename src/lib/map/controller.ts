@@ -25,6 +25,8 @@ export type MapController = {
   ) => () => void
   /** Observe explicit map clicks; returns cleanup for the owning picker. */
   onPointSelect?: (callback: (point: [number, number]) => void) => () => void
+  /** Attach a passive reference to one coordinate until its owner releases it. */
+  showReferencePoint?: (point: [number, number], element: HTMLElement) => () => void
   projectToViewport?: (
     coordinates: [number, number],
   ) => { left: number; top: number } | null
@@ -138,6 +140,24 @@ export const createMapController = (
       map.on('click', click)
       return () => {
         map.off('click', click)
+      }
+    },
+    showReferencePoint: (point, element) => {
+      const map = getMap()
+      if (!map) return () => {}
+      const position = () => {
+        const { x, y } = map.project(point)
+        element.style.left = x + 'px'
+        element.style.top = y + 'px'
+      }
+      map.getCanvasContainer().append(element)
+      position()
+      map.on('move', position)
+      map.on('resize', position)
+      return () => {
+        map.off('move', position)
+        map.off('resize', position)
+        element.remove()
       }
     },
     /** Projects a geographic marker into viewport pixels. @param coordinates Marker longitude and latitude. @returns Position including the map element offset, or null before mount. */

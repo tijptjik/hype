@@ -63,6 +63,8 @@ let {
   locationControl,
   centerLocationControl = false,
   coordinatesInLocationControl = false,
+  toolbarDivisions,
+  coordinateIndicator,
   displayAddressInToolbar = false,
   primaryDisplay,
   locationActions,
@@ -124,6 +126,8 @@ let {
   identityControls?: Snippet
   identityInfo?: Snippet
   coordinatesInLocationControl?: boolean
+  coordinateIndicator?: Snippet
+  toolbarDivisions?: AddressDivision[]
   displayAddressInToolbar?: boolean
   primaryDisplay?: (tag: string) => string
   locationControl?: Snippet<[Snippet?]>
@@ -248,7 +252,7 @@ let resolvedDivisions = $state<{
   divisions: AddressDivision[]
 } | null>(null)
 // Latch the last successful geography so pin movement cannot blank the display address.
-const divisions = $derived(resolvedDivisions?.divisions ?? [])
+const divisions = $derived(toolbarDivisions ?? resolvedDivisions?.divisions ?? [])
 const divisionsStale = $derived(
   resolvedDivisions !== null &&
     JSON.stringify(resolvedDivisions.coordinates.slice(0, 2)) !==
@@ -528,6 +532,7 @@ const linkedFields = getLinkedFields()
     {:else}
       {@render expandedCoordinatesControl()}
     {/if}
+    {@render coordinateIndicator?.()}
   </div>
   <span class="sr-only" role="status"
     >{coordinateCopyFailed

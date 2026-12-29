@@ -49,6 +49,7 @@ export type LocationResource = {
   canManageCommunityLocks?: boolean
   communityLocks?: import('./curationLocks').CurationLocks
   canEditShared?: boolean
+  providerOriginals?: ReturnType<typeof import('./sharedCorrection').providerOriginals>
   sharedFacts?: LocationFacts
   sharedRevision?: string | null
   /** Permission to delete this local identity, subject to a fresh dependency check. */

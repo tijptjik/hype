@@ -1,4 +1,9 @@
-import { sharedLocationFacts } from '#lib/db/services/locationShared.js'
+import {
+  providerOriginals,
+  resolveSharedCorrections,
+  type SharedCorrections,
+} from '#lib/locations/sharedCorrection.js'
+import { readSharedLocationCorrection } from '#lib/db/services/locationShared.js'
 import { readLocationFacts } from '#lib/locations/factsSnapshot.js'
 // SVELTE
 import { error } from '@sveltejs/kit'
@@ -178,9 +183,13 @@ export const getLocation = guardedQuery(
             sql`SELECT facts FROM locationRevisionContent AS locationRevision WHERE id=${resource.revisionId} AND locationId=${input.id}`,
           )
         : null
+    // Resolve the displayed record and its provider evidence from the same immutable head.
+    const head = source ? await readSharedLocationCorrection(ctx.db, input.id) : null
+    const corrections: SharedCorrections = head ? JSON.parse(head.corrections) : {}
     const shared = source
-      ? await sharedLocationFacts(ctx.db, input.id, readLocationFacts(source.facts))
-      : null
+      ? resolveSharedCorrections(readLocationFacts(source.facts), corrections, false)
+          .facts
+      : undefined
     return resource
       ? {
           ...resource,
@@ -235,8 +244,12 @@ export const getLocation = guardedQuery(
               ['linked', 'unresolved'].includes(identity.state),
           ),
           communityLocks: await readLocationCurationLocks(ctx.db, input.id),
-          sharedFacts: shared?.facts,
-          sharedRevision: shared?.revision ?? null,
+          sharedFacts: shared,
+          providerOriginals:
+            shared && identity.state === 'linked'
+              ? providerOriginals(corrections, shared)
+              : undefined,
+          sharedRevision: head?.id ?? null,
           canEditAddress:
             (canEditShared || editingOrganisationId !== null) &&
             identity.state !== 'redirect',

@@ -32,6 +32,7 @@ import {
   shortLocaleLabel,
 } from '#lib/bits/custom/localeControls/localeControls.js'
 import { completeBuildingPartNames } from '#lib/indoor/buildingPartVocabulary.js'
+import ProviderNameDot from '../localLocationAddress/ProviderNameDot.svelte'
 // TYPES
 import type { ProfileLocaleState } from './profileLocales.js'
 import type { LocationKind } from '#lib/locations/kinds.js'
@@ -39,6 +40,7 @@ import type { LocationKind } from '#lib/locations/kinds.js'
 const prefersReducedMotion = new MediaQuery('(prefers-reduced-motion: reduce)')
 let {
   names,
+  providerNames,
   kind,
   localeState,
   translations,
@@ -49,6 +51,7 @@ let {
   onBlur,
 }: {
   names: Record<string, string>
+  providerNames?: Record<string, string>
   kind: LocationKind
   localeState?: ProfileLocaleState
   translations: boolean
@@ -203,56 +206,64 @@ onDestroy(() => {
             ? 'outline outline-1 outline-red-600/50'
             : ''}"
         >
-          {#if review.current(reviewKey)}
-            <TranslationSuggestion
-              value={review.proposals[reviewKey].value}
-              label={m.field_name()}
-              onChange={text => {
-                review.proposals[reviewKey].value = text
-              }}
-              onAccept={edited => review.accept(reviewKey, edited)}
-              onReject={() => review.reject(reviewKey)}
-            />
-          {:else if editingLocale === locale && editable}
-            <input
-              onblur={() => {
-                editingLocale = null
-                onBlur?.()
-              }}
-              id={`draft-location-name-${locale}`}
-              aria-label={translations && locale !== shown[0]
-                ? `${m.field_name()} · ${tag}`
-                : m.field_name()}
-              value={canonicalNames[tag] ?? ''}
-              maxlength={1000}
-              style:height={editingHeight + 'px'}
-              class="border-border bg-panel text-foreground focus-visible:outline-primary box-border block w-full min-w-0 rounded-md border px-3 py-2 text-base font-medium focus-visible:outline-2 focus-visible:-outline-offset-2"
-              oninput={event => changeName(tag, event.currentTarget.value)}
-            >
-          {:else}
-            <button
-              type="button"
-              disabled={!editable}
-              class="enabled:hover:bg-foreground/5 block min-h-[42px] w-full rounded-md border border-transparent px-3 py-2 text-left text-base font-medium break-words whitespace-normal"
-              onclick={async event => {
-                // Keep the full wrapped name height while the single-line editor has focus.
-                editingHeight = event.currentTarget.getBoundingClientRect().height
-                editingLocale = locale
-                await tick()
-                document
-                  .getElementById(`draft-location-name-${locale}`)
-                  ?.focus({ preventScroll: true })
-              }}
-            >
-              {#if canonicalNames[tag]?.trim()}
-                {canonicalNames[tag]}
-              {:else}
-                <span class="text-muted-foreground font-normal italic"
-                  >{m.field_name()}</span
+          <div class="flex min-w-0 items-center">
+            <div class="min-w-0 flex-1">
+              {#if review.current(reviewKey)}
+                <TranslationSuggestion
+                  value={review.proposals[reviewKey].value}
+                  label={m.field_name()}
+                  onChange={text => {
+                    review.proposals[reviewKey].value = text
+                  }}
+                  onAccept={edited => review.accept(reviewKey, edited)}
+                  onReject={() => review.reject(reviewKey)}
+                />
+              {:else if editingLocale === locale && editable}
+                <input
+                  onblur={() => {
+                    editingLocale = null
+                    onBlur?.()
+                  }}
+                  id={`draft-location-name-${locale}`}
+                  aria-label={translations && locale !== shown[0]
+                    ? `${m.field_name()} · ${tag}`
+                    : m.field_name()}
+                  value={canonicalNames[tag] ?? ''}
+                  maxlength={1000}
+                  style:height={editingHeight + 'px'}
+                  class="border-border bg-panel text-foreground focus-visible:outline-primary box-border block w-full min-w-0 rounded-md border px-3 py-2 text-base font-medium focus-visible:outline-2 focus-visible:-outline-offset-2"
+                  oninput={event => changeName(tag, event.currentTarget.value)}
                 >
+              {:else}
+                <button
+                  type="button"
+                  disabled={!editable}
+                  class="enabled:hover:bg-foreground/5 block min-h-[42px] w-full rounded-md border border-transparent px-3 py-2 text-left text-base font-medium break-words whitespace-normal"
+                  onclick={async event => {
+                    // Keep the full wrapped name height while the single-line editor has focus.
+                    editingHeight = event.currentTarget.getBoundingClientRect().height
+                    editingLocale = locale
+                    await tick()
+                    document
+                      .getElementById(`draft-location-name-${locale}`)
+                      ?.focus({ preventScroll: true })
+                  }}
+                >
+                  {#if canonicalNames[tag]?.trim()}
+                    {canonicalNames[tag]}
+                  {:else}
+                    <span class="text-muted-foreground font-normal italic"
+                      >{m.field_name()}</span
+                    >
+                  {/if}
+                </button>
               {/if}
-            </button>
-          {/if}
+            </div>
+            <ProviderNameDot
+              original={providerNames?.[tag]}
+              value={canonicalNames[tag]}
+            />
+          </div>
           {#if translations &&
             editable &&
             !canonicalNames[tag]?.trim() &&
