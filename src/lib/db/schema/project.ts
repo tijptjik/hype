@@ -36,6 +36,7 @@ import { createDefaultProjectLicense } from '#lib/db/services/licence.js'
  * - Archive status
  */
 export const project = sqliteTable('project', {
+  timeZone: text('timeZone').notNull().default('Asia/Hong_Kong'),
   // Ordered content defaults; missing keys inherit without changing boolean flags.
   settings: text('settings', { mode: 'json' })
     .$type<import('#lib/content-locales/settings.js').ContentLocaleSettings>()
