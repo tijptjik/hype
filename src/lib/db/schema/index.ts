@@ -79,3 +79,4 @@ export * from './premisesMap'
 export * from './systemTask'
 
 export * from './locationExteriorModel'
+export * from './event'

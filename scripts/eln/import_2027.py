@@ -575,6 +575,10 @@ def timetable(db, actor, rows, day):
             ),
         )
 
+    # Imports preceding publication 0296 still use the original projection.
+    split_types = db.execute(
+        "SELECT 1 FROM pragma_table_xinfo('event') WHERE name='purpose'"
+    ).fetchone()
     base = dict(
         timeZone="Asia/Hong_Kong",
         status="draft",
@@ -665,7 +669,7 @@ def timetable(db, actor, rows, day):
             )
             data = dict(base, **common)
             data.update(
-                type="programmeSlot",
+                type="event" if split_types else "programmeSlot",
                 parentId=PROGRAMME,
                 programmeLayerIds=[],
                 source=source,
@@ -807,7 +811,7 @@ def verify(db, before, day):
         SELECT count(*),count(DISTINCT e.scheduleId),count(DISTINCT e.start)
         FROM event e JOIN eventSchedule s ON s.id=e.scheduleId
         JOIN eventInstant i ON i.id=e.id
-        WHERE e.parentId=? AND s.programmeId=e.parentId AND e.type='programmeSlot'
+        WHERE e.parentId=? AND s.programmeId=e.parentId AND e.type IN ('event','programmeSlot') AND json_extract(e.content,'$.purpose') IS NULL
         AND e.serviceDay=? AND e.projectId=? AND e.status='draft'
         AND json_extract(e.content,'$.timeZone')='Asia/Hong_Kong'
         AND json_extract(e.content,'$.source.revisionId')=s.revisionId
