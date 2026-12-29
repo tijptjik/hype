@@ -28,6 +28,7 @@ import { useSettingsPanelModel } from '#lib/adapters/panels/useSettingsPanelMode
 import { getThemeModel } from '#lib/themes/theme.svelte.js'
 import { useAdminHeaderModel } from '#lib/adapters/header/index.js'
 // NAVIGATION
+import { useAdminPrisms } from '#lib/navigation/useAdminPrisms.svelte.js'
 import { getAdminMapHref } from '#lib/navigation/adminMapLink.js'
 import { resolveAdminTitle, resolveTitle } from '#lib/navigation/title.js'
 import {
@@ -116,6 +117,10 @@ onDestroy(() => {
 // svelte-ignore state_referenced_locally
 const adminCtx = setAdminCtx(view)
 const adminMap = setAdminMap()
+const panelSelection = useAdminPrisms(
+  view,
+  () => root.ready && hasAdminAccess && view.isInitialised,
+)
 let mapAccountId: string | null = untrack(() => root.user?.id ?? null)
 $effect(() => {
   const accountId = root.user?.id ?? null
@@ -384,7 +389,7 @@ afterNavigate(({ shallow }) => {
   widthLabel={m.admin__desktop_only_current_width()}
   icon={MonitorIcon}
   isReady={root.ready && hasAdminAccess && view.isInitialised}
-  isContentReady={adminCtx.isInitialised}
+  isContentReady={adminCtx.isInitialised && panelSelection.ready}
   {isPrimaryPanelAutoHide}
   isAdminPanelOpen={view.panels.isPanelOpen(Panel.admin)}
   onOpenVisual={() => view.panels.openPanelVisually(Panel.admin)}
@@ -393,13 +398,14 @@ afterNavigate(({ shallow }) => {
 >
   {#snippet pending()}
     <div class="flex h-full items-center justify-center" role="status">
-      {#if failedAdminScope === view.resources.scopeKey}
+      {#if failedAdminScope === view.resources.scopeKey || panelSelection.failed}
         <div class="p-6 text-center">
           <p>{m.bootstrap__error()}</p>
           <button
             type="button"
             class="border-border mt-4 rounded border px-4 py-2"
             onclick={() => {
+              if (panelSelection.failed) panelSelection.retry()
               failedAdminScope = null
             }}
           >
@@ -407,17 +413,29 @@ afterNavigate(({ shallow }) => {
           </button>
         </div>
       {:else}
-        <span class="loading loading-ring loading-lg" aria-hidden="true"></span>
+        <div class="grid w-full gap-3 p-5" aria-hidden="true">
+          {#each Array(8) as _}
+            <div class="skeleton h-16 rounded-lg"></div>
+          {/each}
+        </div>
         <span class="sr-only">{m.resource_loading()}</span>
       {/if}
     </div>
   {/snippet}
   {#snippet sidebar()}
-    <ResourcePanel model={sidebarModel}
-      >{#snippet footer()}
-        <AdminMenu isNarrow={sidebarModel.panel.isNarrow} />
-      {/snippet}</ResourcePanel
-    >
+    {#if panelSelection.ready}
+      <ResourcePanel model={sidebarModel}
+        >{#snippet footer()}
+          <AdminMenu isNarrow={sidebarModel.panel.isNarrow} />
+        {/snippet}</ResourcePanel
+      >
+    {:else}
+      <div class="grid gap-3 p-4" aria-busy="true">
+        {#each Array(9) as _}
+          <div class="skeleton h-10 rounded-lg"></div>
+        {/each}
+      </div>
+    {/if}
   {/snippet}
 
   {#snippet settings()}
