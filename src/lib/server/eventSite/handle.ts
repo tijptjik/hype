@@ -1,6 +1,6 @@
 // SVELTE
 import { render } from 'svelte/server'
-import type { Handle } from '@sveltejs/kit'
+import type { Handle } from '@sveltejs/kit/hooks'
 // SITE
 import PublicProgramme from './PublicProgramme.svelte'
 import css from './site.css?raw'
