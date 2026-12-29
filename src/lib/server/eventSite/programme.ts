@@ -60,9 +60,7 @@ const editions = `SELECT e.id,p.id project,NULL layer,
  AND e.status='published' AND p.isPublished AND NOT p.isArchived AND e.scheduleId IS NULL
  AND json_extract(e.content,'$.purpose') IS NULL
  AND (?1 IS NULL OR e.id=?1 OR (p.code=?1 AND e.type='programme' AND e.id=p.code||'-'||substr(e.start,1,4)))
- AND (NOT EXISTS(SELECT 1 FROM programmeLayer WHERE programmeId=e.id) OR EXISTS(
- SELECT 1 FROM programmeLayer pl JOIN layer l ON l.id=pl.layerId WHERE pl.programmeId=e.id
- AND l.projectId=p.id AND l.isPublished AND NOT l.isArchived))
+ AND (e.projectId!='hypeIndex001' OR EXISTS(SELECT 1 FROM eventClaimable WHERE id=e.id))
  UNION ALL
  SELECT '',p.id,l.id,p.code,json_extract(j.value,'$.micrositeTemplate'),coalesce(nullif(pi.name,''),i.name),coalesce(nullif(loc.description,''),li.description),json_extract(j.value,'$.date'),json_extract(j.value,'$.date'),
  NULL,p.timeZone,substr(json_extract(j.value,'$.date'),1,4),NULL
@@ -90,7 +88,7 @@ const listings = `WITH members AS (
  UNION ALL
  SELECT ef.featureId,r.start FROM event r JOIN eventPublic pub ON pub.id=r.id
  JOIN eventFeature ef ON ef.eventId=r.id
- WHERE (r.parentId=?2 OR r.id=?2) AND (r.scheduleId IS NULL OR EXISTS(
+ WHERE ((r.scheduleId IS NULL AND (r.parentId=?2 OR r.id=?2)) OR EXISTS(
  SELECT 1 FROM programmeStop st WHERE st.scheduleId=r.scheduleId AND st.programmeId=?2 AND st.featureId=ef.featureId))
  )
  SELECT f.id,f.layerId,(SELECT code FROM project WHERE id=f.projectId) projectCode,CASE WHEN f.nameTemplate IS NULL THEN i.title ELSE i.baseName END title,
