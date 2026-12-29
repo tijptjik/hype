@@ -24,25 +24,25 @@ test('Czechia professional profile link in editor and listing', async ({ page })
   await expect(page.getByText(/Read by Jason Lee/).first()).toBeVisible()
 })
 
-test('2024 performer credits use the edition introductions', async ({ page }) => {
-  for (const [country, name, intro] of [
+test('2024 performer credits inherit shared biographies', async ({ page }) => {
+  for (const [country, name, excerpt] of [
     [
       'germany',
       'Yik-Sau Chung',
-      'an actor from Hong Kong with passion for theatre and dance.',
+      'Yik-Sau Chung is an actor, dancer, theatre-maker and teacher',
     ],
-    ['czechia', 'Jason Lee', 'a lecturer at Hong Kong Baptist University.'],
+    ['czechia', 'Jason Lee', 'Jason Eng Hun Lee is a Senior Lecturer'],
+    ['italy', 'Rachel Smith', 'Rachel Smith is an artist, storyteller and educator.'],
     [
-      'italy',
-      'Rachel Smith',
-      'a producer, workshop host, podcast producer and international storyteller.',
+      'france',
+      'Angela Yu',
+      'Angela Yu is a Hong Kong poet who writes in Chinese, English and French.',
     ],
-    ['france', 'Angela Yu', 'a Hong Kong born and raised poet.'],
   ]) {
     await page.goto('/event-preview/eln/2024/' + country)
     await expect(
       page.getByText('Read by ' + name, { exact: true }).first(),
     ).toBeVisible()
-    await expect(page.getByText(intro, { exact: true })).toBeVisible()
+    await expect(page.getByText(excerpt)).toBeVisible()
   }
 })

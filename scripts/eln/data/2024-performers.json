@@ -8,8 +8,7 @@
       "country": "Germany",
       "personId": "eln-reader-eln2027BookDE",
       "profileName": "Chung Yik Sau",
-      "name": "Yik-Sau Chung",
-      "intro": "an actor from Hong Kong with passion for theatre and dance."
+      "name": "Yik-Sau Chung"
     },
     {
       "featureId": "eln2024Spot002",
@@ -18,8 +17,7 @@
       "country": "Czechia",
       "personId": "eln-reader-eln2024Spot002",
       "profileName": "Jason Eng Hun Lee",
-      "name": "Jason Lee",
-      "intro": "a lecturer at Hong Kong Baptist University."
+      "name": "Jason Lee"
     },
     {
       "featureId": "eln2024Spot003",
@@ -28,8 +26,7 @@
       "country": "Italy",
       "personId": "eln-reader-elnBook00001",
       "profileName": "Rachel Smith",
-      "name": "Rachel Smith",
-      "intro": "a producer, workshop host, podcast producer and international storyteller."
+      "name": "Rachel Smith"
     },
     {
       "featureId": "eln2024Spot004",
@@ -38,8 +35,8 @@
       "country": "France",
       "personId": "eln-reader-eln2027Slot02",
       "profileName": "Angela Yu",
-      "name": "Angela Yu",
-      "intro": "a Hong Kong born and raised poet."
+      "name": "Angela Yu"
     }
-  ]
+  ],
+  "biographySource": "Inherit the shared Person profile. Keep only the supplied 2024 display names as overrides."
 }
