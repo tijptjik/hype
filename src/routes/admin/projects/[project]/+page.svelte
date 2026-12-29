@@ -3020,6 +3020,13 @@ $effect(() => {
     >
       <FormSurface>
         <SectionHeaderPrimitive.Issues issues={formLevelIssues} />
+        {#if activeProjectData?.id && !isNewProjectRef}
+          <a
+            class="mx-6 mb-3 inline-flex w-fit text-sm underline"
+            href={`/events/${activeProjectData.id}`}
+            >Event calendar</a
+          >
+        {/if}
         <FormI18nDescriptorProfile
           bind:expanded={multilingualExpanded}
           bind:localeSelection={contentLocaleSelection}
