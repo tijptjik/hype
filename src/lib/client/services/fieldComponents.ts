@@ -19,6 +19,7 @@ export const specifierComponentTypes = [
   'InputField',
   'PhoneField',
   'TextareaField',
+  'ListField',
 ] as const
 
 export type FieldComponentType = (typeof fieldComponentTypes)[number]

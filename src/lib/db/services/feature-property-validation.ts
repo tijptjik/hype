@@ -8,7 +8,11 @@ import { layerProperty } from '../schema/layer'
 import { normalizeRangeValue, isRangeProperty } from '#lib/properties/range.js'
 import { normalizePhoneNumber, readPhoneNumbers } from '#lib/utils/phone-property.js'
 import * as m from '#lib/paraglide/messages.js'
-import { normalizeLinkValue, propertyValueRegistry } from '#lib/properties/value.js'
+import {
+  normalizeDate,
+  normalizeLinkValue,
+  propertyValueRegistry,
+} from '#lib/properties/value.js'
 // TYPES
 import type { Database } from '#lib/types.js'
 // PROPERTY SELECTION
@@ -140,6 +144,7 @@ export async function validateFeaturePhoneProperties<T extends PropertyInput>(
           'Structured values require a link, range or multi-select property',
         )
       if (
+        definition?.dataType === 'list' ||
         definition?.dataType === 'number' ||
         definition?.dataType === 'date' ||
         definition?.dataType === 'boolean'
@@ -157,7 +162,10 @@ export async function validateFeaturePhoneProperties<T extends PropertyInput>(
           )
         return {
           ...row,
-          value: propertyValueRegistry[definition.dataType].normalize(row.value),
+          value:
+            definition.dataType === 'date'
+              ? normalizeDate(row.value, definition.dateResolution)
+              : propertyValueRegistry[definition.dataType].normalize(row.value),
           valueJson: null,
         }
       }

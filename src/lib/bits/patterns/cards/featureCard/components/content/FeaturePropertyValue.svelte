@@ -4,7 +4,13 @@ import type { PropertyDisplay } from '#lib/properties/value.js'
 let { display, value = '' }: { display?: PropertyDisplay; value?: string } = $props()
 </script>
 
-{#if display?.kind === 'links'}
+{#if display?.kind === 'list'}
+  <ul class="list-disc space-y-1 pl-5">
+    {#each display.items as entry}
+      <li>{entry}</li>
+    {/each}
+  </ul>
+{:else if display?.kind === 'links'}
   <div
     class={[
       'flex max-h-[88px] overflow-y-auto overscroll-contain',

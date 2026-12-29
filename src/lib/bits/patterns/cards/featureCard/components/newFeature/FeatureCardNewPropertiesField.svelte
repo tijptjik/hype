@@ -154,7 +154,8 @@ function cancelEditing(propertyId: Id): void {
                   <option value={id}>{localisedValue}</option>
                 {/each}
               </select>
-            {:else if property.component === 'TextareaField'}
+            {:else if property.component === 'TextareaField' ||
+              property.dataType === 'list'}
               {#if editingStates[propertyId]}
                 <div class="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
                   <textarea
@@ -191,8 +192,14 @@ function cancelEditing(propertyId: Id): void {
                   <span
                     class={`text-sm leading-6 ${displayValue ? 'text-muted-foreground' : 'text-muted-foreground font-semibold'}`}
                   >
-                    {displayValue ||
-                      `Enter ${getI18n(property, 'label', userPreferences)}`}
+                    {#if property.dataType === 'list' && displayValue}
+                      {#each displayValue.split(/\r?\n/).filter(Boolean) as line}
+                        <span class="block">• {line}</span>
+                      {/each}
+                    {:else}
+                      {displayValue ||
+                        `Enter ${getI18n(property, 'label', userPreferences)}`}
+                    {/if}
                   </span>
                   <Icon
                     src={PencilSquare}

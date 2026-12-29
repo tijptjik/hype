@@ -25,7 +25,12 @@ import {
   normalizeRangeValue,
   rangeText,
 } from '#lib/properties/range.js'
-import { normalizeLinkValue, displayLinkValue } from '#lib/properties/value.js'
+import {
+  propertyValueRegistry,
+  normalizeDate,
+  normalizeLinkValue,
+  displayLinkValue,
+} from '#lib/properties/value.js'
 import { encodePropertySelection } from '#lib/properties/selection.js'
 // SERVICES
 import {
@@ -126,6 +131,12 @@ async function prepareRecordingFields(
           valueJson: normalizeRangeValue(property, String(value)),
         })
         values['properties.' + propertyId] = rangeText(property, String(value))
+      } else if (property.dataType === 'list' || property.dataType === 'date') {
+        const normalized =
+          property.dataType === 'date'
+            ? normalizeDate(String(value), property.dateResolution)
+            : propertyValueRegistry.list.normalize(String(value))
+        if (normalized) properties.push({ propertyId, value: normalized })
       } else if (property.dataType === 'link') {
         properties.push({
           propertyId,

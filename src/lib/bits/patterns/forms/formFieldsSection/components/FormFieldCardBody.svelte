@@ -124,6 +124,7 @@ const componentOrder: readonly string[] = [
   'SelectField',
   'InputField',
   'TextareaField',
+  'ListField',
   'ToggleField',
   'RangeField',
   'DateRangeField',
@@ -135,6 +136,7 @@ const componentLabels: Record<string, string> = {
   SelectField: 'Dropdown',
   InputField: 'Text input',
   TextareaField: 'Long text',
+  ListField: 'List',
   ToggleField: 'On / off',
   RangeField: 'Number range',
   DateRangeField: 'Date range',
@@ -148,6 +150,7 @@ const componentOptions = $derived<SelectItem[]>(
       ...classifierComponents,
       'ToggleField',
       'LinkField',
+      'ListField',
       'DateRangeField',
       'TimeRangeField',
       ...specifierComponents,
@@ -1384,6 +1387,22 @@ $effect(() => {
               {isEditing}
               contentClass="w-[var(--bits-select-anchor-width)]"
               onValueChange={value => onUpdateBase(property.id, 'dataType', value)}
+            />
+          {/if}
+          {#if property.dataType === 'date'}
+            <SelectField
+              label="Minimum precision"
+              {...settingSelectAppearance}
+              value={property.dateResolution ?? 'day'}
+              items={[
+                { value: 'year', label: 'Year' },
+                { value: 'month', label: 'Month' },
+                { value: 'day', label: 'Day' },
+              ]}
+              itemPreview={settingPreview}
+              {isEditing}
+              onValueChange={value =>
+                onUpdateBase(property.id, 'dateResolution', value)}
             />
           {/if}
           {#if property.dataType === 'dateRange'}

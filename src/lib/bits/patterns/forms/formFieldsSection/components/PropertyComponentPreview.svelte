@@ -40,6 +40,11 @@ let { component }: { component: string } = $props()
     <svg aria-hidden="true" x="60%" y="10" width="6" height="8">
       <path d="m1 1 3 3-3 3" opacity=".5" />
     </svg>
+  {:else if component === 'ListField'}
+    {#each [6, 14, 22] as y}
+      <circle cx="6%" cy={y} r="2" fill="currentColor" />
+      <line x1="16%" x2="92%" y1={y} y2={y} />
+    {/each}
   {:else if component === 'LinkField'}
     <svg aria-hidden="true" x="2%" y="3" width="24" height="24" viewBox="0 0 24 24">
       <path d="m9 15 6-6m-7 3-3 3a4 4 0 0 0 6 6l4-4m-6-10 4-4a4 4 0 0 1 6 6l-3 3" />

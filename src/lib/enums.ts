@@ -244,6 +244,7 @@ export enum FieldDiscriminator {
 // COMPONENT TYPES
 /* -------- */
 export enum PropertyComponentType {
+  ListField = 'ListField',
   LinkField = 'LinkField',
   DateRangeField = 'DateRangeField',
   TimeRangeField = 'TimeRangeField',

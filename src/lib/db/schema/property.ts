@@ -65,7 +65,16 @@ export const property = sqliteTable(
       .default(FieldDiscriminator.classifier),
     key: text('key').notNull(),
     dataType: text('dataType', {
-      enum: ['text', 'number', 'date', 'boolean', 'link', 'dateRange', 'timeRange'],
+      enum: [
+        'text',
+        'list',
+        'number',
+        'date',
+        'boolean',
+        'link',
+        'dateRange',
+        'timeRange',
+      ],
     })
       .notNull()
       .default('text'),
