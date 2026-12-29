@@ -36,29 +36,35 @@ const evidence = {
 }
 
 describe('community Location policy', () => {
-  test('reviews identity while communications default to acceptance', () => {
-    expect(
-      evaluateLocationAdoption({ ...evidence, establishmentChanged: true }).facts,
-    ).toBe('review')
-    expect(
-      evaluateLocationAdoption({ ...evidence, communicationsChanged: true }).facts,
-    ).toBe('adopt')
-  })
-  test('upstream follow does not opt community into follow', () => {
-    const policy = {
-      ...DEFAULT_PROJECT_LOCATION_POLICY,
-      establishment: 'follow' as const,
+  test('follows community changes independently of SaanSeoi unless explicitly tied', () => {
+    const changed = {
+      ...evidence,
+      after: {
+        ...location,
+        geometry: { ...location.geometry, coordinates: [115, 23] as [number, number] },
+      },
+      establishmentChanged: true,
+      addressChanged: true,
+      unitChanged: true,
+      communicationsChanged: true,
     }
+    expect(evaluateLocationAdoption(changed)).toMatchObject({
+      facts: 'adopt',
+      location: 'adopt',
+    })
     expect(
-      evaluateLocationAdoption({ ...evidence, establishmentChanged: true }, policy)
-        .facts,
-    ).toBe('review')
-    expect(
-      evaluateLocationAdoption(
-        { ...evidence, establishmentChanged: true },
-        { ...policy, sameSources: true },
-      ).facts,
-    ).toBe('adopt')
+      locationRulesForOrigin(DEFAULT_PROJECT_LOCATION_POLICY, 'community').relocation,
+    ).toBe('follow')
+    const upstream = evaluateLocationAdoption({ ...changed, origin: 'saanseoi' })
+    expect(upstream.reasons).toEqual([
+      'coordinates',
+      'address',
+      'unit',
+      'establishment',
+    ])
+    const tied = { ...DEFAULT_PROJECT_LOCATION_POLICY, sameSources: true }
+    expect(evaluateLocationAdoption(changed, tied)).toEqual(upstream)
+    expect(locationRulesForOrigin(tied, 'community').relocation).toBe('review')
   })
   test('allows independent communications review without holding geometry', () => {
     const { version: _, ...community } = DEFAULT_PROJECT_LOCATION_POLICY

@@ -6021,6 +6021,9 @@ describe('Organisation-wide Location corrections', () => {
         ],
       },
     }
+    sqlite
+      .prepare("UPDATE project SET locationPolicy=? WHERE id='other'")
+      .run(JSON.stringify({ ...DEFAULT_PROJECT_LOCATION_POLICY, sameSources: true }))
     await link('g', 'other')
     const correction = await updateLocalLocationAddress(db, {
       allowSharedBaseline: true,
@@ -6168,6 +6171,9 @@ describe('Organisation-wide Location corrections', () => {
   it('reuses corrections across Projects and lets Project policy hold or adopt revisions', async () => {
     const { db, sqlite, local, link } = await fixture()
     await link('f', 'p')
+    sqlite
+      .prepare("UPDATE project SET locationPolicy=? WHERE id='other'")
+      .run(JSON.stringify({ ...DEFAULT_PROJECT_LOCATION_POLICY, sameSources: true }))
     await link('g', 'other')
     const correction = await updateLocalLocationAddress(db, {
       allowSharedBaseline: true,
@@ -6235,19 +6241,7 @@ describe('Organisation-wide Location corrections', () => {
     const { db, sqlite, local, link } = await fixture()
     sqlite.exec(readFileSync('migrations/0209_shared_location_corrections.sql', 'utf8'))
     await link('g', 'other')
-    await saveProjectLocationSettings(
-      db,
-      'other',
-      {
-        ...DEFAULT_PROJECT_LOCATION_POLICY,
-        sameSources: true,
-        coordinates: { mode: 'follow' },
-        address: 'follow',
-        unit: 'follow',
-        establishment: 'follow',
-      },
-      0,
-    )
+    // Existing projects without saved rules follow each new shared revision.
     const { prepareSharedLocationCorrection } = await import(
       '#lib/db/services/locationShared.js'
     )

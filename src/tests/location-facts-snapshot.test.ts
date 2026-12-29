@@ -255,6 +255,7 @@ describe('typed Location facts snapshots', () => {
       rawSource: {},
     }
     const policy = {
+      sameSources: true,
       version: 1,
       relocation: 'review',
       coordinates: { mode: 'follow' },

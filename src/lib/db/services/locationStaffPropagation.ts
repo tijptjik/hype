@@ -11,10 +11,7 @@ import { and, eq, sql, type SQL } from 'drizzle-orm'
 import { locationRefreshItem } from '../schema/locationRefresh'
 // SERVICES
 import { getProjectLocationSettings } from './location'
-import {
-  readOrganisationLocation,
-  prepareOrganisationLocationWrite,
-} from './organisationLocation'
+import { readOrganisationLocation } from './organisationLocation'
 import { locationRulesForOrigin } from '#lib/locations/model.js'
 import { evaluateLocationAdoption } from '#lib/locations/policy.js'
 import { addressContent, unitContent } from '#lib/locations/adoption.js'
@@ -43,7 +40,7 @@ import type { LocationFacts } from '#lib/locations/model.js'
  * @param input Exact staff-authored fields and immutable shared revision being saved.
  * @returns Association-set fence and atomic Feature/history/refresh statements.
  * @remarks Call only after shared-resource authorization. Community policy controls each consumer.
- * Accepted fields release Organisation customizations for every consumer; independent Feature names and explicit placements remain independent.
+ * Automatic acceptance preserves Organisation customizations; independent Feature names and explicit placements remain independent.
  */
 export async function prepareStaffLocationPropagation(
   db: Database,
@@ -54,8 +51,9 @@ export async function prepareStaffLocationPropagation(
     actorId: string
     facts: LocationFacts
     fields: string[]
-    /** Preserve the authoring Organisation override until a later community revision. */
+    /** Preserve the authoring Organisation override across community revisions. */
     authorOrganisation?: {
+      featureId?: string
       id: string
       revision: string | null
       overrides: import('#lib/locations/model.js').FeatureLocationOverrides
@@ -87,7 +85,7 @@ export async function prepareStaffLocationPropagation(
   const guard = sql`(SELECT json_group_array(json_array(id,projectId,organisationId,version,projectPolicy,organisationSettings)) FROM (${subjects}))=${signature}`
   const statements: BatchItem<'sqlite'>[] = []
   let needsReview = false
-  const organisationFields = new Map<string, Set<string>>()
+  const consumerFields = new Map<string, string[]>()
   for (const row of rows) {
     const settings = await getProjectLocationSettings(db, row.projectId)
     const rules = locationRulesForOrigin(settings.policy, 'community')
@@ -134,7 +132,8 @@ export async function prepareStaffLocationPropagation(
           binding.acceptedGeometry,
         )
     const fields =
-      input.authorOrganisation?.id === row.organisationId
+      input.authorOrganisation?.id === row.organisationId &&
+      input.authorOrganisation.featureId === row.id
         ? input.fields
         : input.fields.filter(field => {
             const previous =
@@ -206,16 +205,16 @@ export async function prepareStaffLocationPropagation(
             }
             return false
           })
-    const acceptedFields =
-      organisationFields.get(row.organisationId) ?? new Set<string>()
-    for (const field of fields) acceptedFields.add(field)
-    organisationFields.set(row.organisationId, acceptedFields)
-  }
-  // Acceptance belongs to the Organisation: one accepting Project releases that field for all its consumers.
-  for (const [organisationId, acceptedFields] of organisationFields) {
-    const fields = [...acceptedFields]
+    consumerFields.set(row.id, fields)
     needsReview ||= fields.length !== input.fields.length
-    if (!fields.length) continue
+  }
+  // Each Feature follows its own policy. Automatic acceptance must not retire a customization.
+  for (const organisationId of new Set(rows.map(row => row.organisationId))) {
+    const consumers = rows.filter(
+      row =>
+        row.organisationId === organisationId && consumerFields.get(row.id)?.length,
+    )
+    if (!consumers.length) continue
     const author =
       input.authorOrganisation?.id === organisationId
         ? input.authorOrganisation
@@ -241,37 +240,25 @@ export async function prepareStaffLocationPropagation(
         organisationId,
         input.locationId,
       )
-      const overrides = structuredClone(current?.overrides ?? {})
-      for (const field of fields) {
-        delete (overrides as Record<string, unknown>)[field]
-        if (overrides.freshness) delete overrides.freshness[field]
-      }
       const headFence = current
         ? sql`(SELECT revision FROM organisationLocationHead WHERE organisationId=${organisationId} AND locationId=${input.locationId})=${current.revision}`
         : sql`NOT EXISTS(SELECT 1 FROM organisationLocationHead WHERE organisationId=${organisationId} AND locationId=${input.locationId})`
-      const write = await prepareOrganisationLocationWrite(db, {
-        organisationId,
-        locationId: input.locationId,
-        actorId: input.actorId,
-        overrides,
-        guard: headFence,
-        provenance: {
-          kind: 'community-acceptance',
-          sharedRevisionId: input.sharedRevisionId,
-          fields,
-        },
-      })
-      statements.push(prepareRevisionCheck(db, headFence), ...write.queries)
-      organisation = { revision: write.revision, overrides }
+      statements.push(prepareRevisionCheck(db, headFence))
+      organisation = {
+        revision: current?.revision ?? null,
+        overrides: current?.overrides ?? {},
+      }
     }
-    for (const row of rows.filter(row => row.organisationId === organisationId)) {
+    for (const row of consumers) {
+      const fields = consumerFields.get(row.id)!
       const prepared = await prepareSharedFeatureAdoption(db, {
         ...input,
         action: 'staff-update',
         featureId: row.id,
         projectId: row.projectId,
         fields,
-        organisation,
+        // Older links can own overrides directly without an Organisation head.
+        organisation: author || organisation.revision ? organisation : undefined,
         includeLocation: fields.includes('location'),
         guard: sql`EXISTS(SELECT 1 FROM feature f JOIN featureLocation b ON b.featureId=f.id
         WHERE f.id=${row.id} AND f.projectId=${row.projectId} AND f.isDraft=0
@@ -352,6 +339,7 @@ export async function replayStaffLocationCorrection(
     ...(author
       ? {
           authorOrganisation: {
+            featureId: provenance.featureId,
             id: provenance.authorOrganisationId,
             revision: author.revision,
             overrides: author.overrides,

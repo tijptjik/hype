@@ -62,7 +62,7 @@ function displacement(before: LocationPosition, after: LocationPosition): number
 /**
  * Evaluate one project's adoption independently of shared source mirror refresh.
  * @param evidence Changes relative to this Feature's accepted revision.
- * @param input Validated project policy; absence uses review as the default.
+ * @param input Validated project policy; absence uses the defaults for the evidence origin.
  * @returns Decisions for facts and the atomic geometry/address/unit group.
  * @remarks Identity review holds all source facts. Other review holds only location.
  * Callers must not automatically reconsider previously rejected revisions.

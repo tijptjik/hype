@@ -199,16 +199,21 @@ export async function applyOrganisationLocationAdoption(
       return !equalLocationValue(before, candidate[field as keyof typeof candidate])
     },
   )
+  // An automatic community decision belongs only to the assessed link, even in a shared Organisation.
+  const automaticCommunity =
+    input.mode === 'automatic' && preview.plan.comparison.origin === 'community'
   const overrides: FeatureLocationOverrides = structuredClone(current?.overrides ?? {})
-  for (const field of fields) {
-    const before =
-      field === 'location'
-        ? preview.plan.source.beforeLocation
-        : preview.plan.source.beforeFacts[field as keyof typeof candidate]
-    if (equalLocationValue(before, candidate[field as keyof typeof candidate])) continue
-    delete (overrides as Record<string, unknown>)[field]
-    if (overrides.freshness) delete overrides.freshness[field]
-  }
+  if (!automaticCommunity)
+    for (const field of fields) {
+      const before =
+        field === 'location'
+          ? preview.plan.source.beforeLocation
+          : preview.plan.source.beforeFacts[field as keyof typeof candidate]
+      if (equalLocationValue(before, candidate[field as keyof typeof candidate]))
+        continue
+      delete (overrides as Record<string, unknown>)[field]
+      if (overrides.freshness) delete overrides.freshness[field]
+    }
   if (keepCurrent) {
     const before = preview.plan.before
     for (const field of fields) {
@@ -241,20 +246,23 @@ export async function applyOrganisationLocationAdoption(
         })
     }
   }
-  const authored = await prepareOrganisationLocationWrite(db, {
-    organisationId,
-    locationId: proposal.locationId,
-    actorId: input.actorId,
-    overrides,
-    guard,
-    provenance: {
-      kind: keepCurrent ? 'location-keep-current' : 'location-acceptance',
-      proposalId: proposal.id,
-      fields,
-    },
-  })
+  const authored = automaticCommunity
+    ? { revision: current?.revision ?? null, queries: [] }
+    : await prepareOrganisationLocationWrite(db, {
+        organisationId,
+        locationId: proposal.locationId,
+        actorId: input.actorId,
+        overrides,
+        guard,
+        provenance: {
+          kind: keepCurrent ? 'location-keep-current' : 'location-acceptance',
+          proposalId: proposal.id,
+          fields,
+        },
+      })
   const statements: BatchItem<'sqlite'>[] = [...authored.queries]
   for (const consumer of consumers) {
+    if (automaticCommunity && consumer.id !== input.featureId) continue
     const prepared = await prepareSharedFeatureAdoption(db, {
       featureId: consumer.id,
       projectId: consumer.projectId,
@@ -268,7 +276,11 @@ export async function applyOrganisationLocationAdoption(
       fields,
       includeLocation: input.fieldGroup === 'location',
       acceptSourceFacts: input.fieldGroup === 'facts',
-      organisation: { revision: authored.revision, overrides },
+      // Keep a legacy link's own accepted overrides when there is no Organisation snapshot.
+      organisation:
+        automaticCommunity && !current
+          ? undefined
+          : { revision: authored.revision, overrides },
       guard: sql`EXISTS(SELECT 1 FROM feature f JOIN featureLocation b ON b.featureId=f.id WHERE f.id=${consumer.id} AND f.projectId=${consumer.projectId} AND f.modifiedAt=${consumer.modifiedAt} AND b.locationId=${proposal.locationId} AND b.version=${consumer.version})`,
     })
     if (!prepared) return { status: 'conflict' }
@@ -286,6 +298,7 @@ export async function applyOrganisationLocationAdoption(
       .where(sql`locationId=${proposal.locationId} AND candidateRevisionId=${proposal.candidateRevisionId}
     AND json_extract(evidence,'$.sharedRevision') IS ${shared?.id ?? null}
     AND ${input.fieldGroup === 'facts' ? sql`factsDecision` : sql`locationDecision`} IS NULL
+    AND (${Number(!automaticCommunity)} OR id=${proposal.id})
     AND featureId IN (SELECT f.id FROM feature f JOIN project p ON p.id=f.projectId WHERE p.organisationId=${organisationId})`),
   )
   if (!(await executeRevisionBatch(db, guard, statements)))

@@ -441,7 +441,11 @@ export async function proposeLocationPlacement(db: Database, input: Target) {
     (existing?.associationRevision === binding.version &&
       existing.policyRevision === settings.revision &&
       existing.layerPolicyRevision === layerSettings.revision &&
-      equalLocationValue(existing.evidence.placement, placement))
+      // A new fallback alone must never promote an existing pending assessment.
+      equalLocationValue(existing.evidence.placement, {
+        ...placement,
+        policy: existing.evidence.placement?.policy,
+      }))
   )
     return existing
   // Placement uses retained accepted snapshots even when its publisher no longer lists the entity.
@@ -577,7 +581,7 @@ export async function decideLocationPlacement(
     proposal.layerId !== parent.layerId ||
     proposal.policyRevision !== settings.revision ||
     proposal.layerPolicyRevision !== layerSettings.revision ||
-    !equalLocationValue(retained, placement)
+    !equalLocationValue(retained, { ...placement, policy: retained.policy })
   )
     return { status: 'conflict' as const }
   if (decision.action === 'later') return { status: 'deferred' as const }
@@ -616,7 +620,8 @@ export async function decideLocationPlacement(
     hard.length ||
     (placement.kind === 'relocation' && placement.policy === 'fixed') ||
     (input.automatic &&
-      (placement.policy !== 'follow' ||
+      (proposal.evidence.plan.decision.location !== 'adopt' ||
+        placement.policy !== 'follow' ||
         placement.blockers.length ||
         Object.keys(
           reconcileAddressFields(

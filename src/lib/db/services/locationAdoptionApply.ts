@@ -190,7 +190,12 @@ export async function applyLocationAdoptionGroup(
     .select()
     .from(featureI18n)
     .where(eq(featureI18n.featureId, input.featureId))
-  const proposedOverrides = proposal.evidence.candidateOverrides ?? current.overrides
+  const proposedOverrides =
+    input.mode === 'automatic' &&
+    !proposal.organisationRevision &&
+    preview.plan.comparison.origin === 'community'
+      ? current.overrides
+      : (proposal.evidence.candidateOverrides ?? current.overrides)
   const nextOverrides = { ...current.overrides }
   if (input.fieldGroup === 'facts') {
     for (const key of [

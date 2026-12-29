@@ -511,27 +511,16 @@ describe('occupancy and canonical address acceptance', () => {
     })
     expect(p?.evidence.placement?.policy).toBe('review')
   })
-  it('follows verified occupancy atomically, captures history and is replay safe', async () => {
-    const s = await setup('follow')
-    const result = await reconcileLocationPlacements(s.db, {
-      locationId: 'shop',
-      actorId: 'worker',
-    })
-    expect(result.applied).toBe(1)
-    const b = required(s.sqlite.prepare('SELECT * FROM featureLocation').get())
-    expect(b.occupancyRevisionId).toBe('move')
-    const history = required(
-      s.sqlite
-        .prepare("SELECT * FROM featureLocationHistory WHERE action='update'")
-        .get(),
+  it('follows new community moves but leaves previously assessed reviews pending', async () => {
+    const s = await setup()
+    const pending = required(
+      await proposeLocationPlacement(s.db, {
+        featureId: 'f',
+        projectId: 'p',
+        occupancyRevisionId: 'move',
+      }),
     )
-    expect(JSON.parse(String(history.geometry)).coordinates).toEqual([114.1, 22.1])
-    expect(history.adoptionProposalId).toBeTruthy()
-    expect(
-      s.sqlite
-        .prepare('SELECT containerLocationId FROM featureLocationMembership')
-        .get()?.containerLocationId,
-    ).toBe('new')
+    s.sqlite.exec('UPDATE project SET locationPolicy=NULL')
     expect(
       (
         await reconcileLocationPlacements(s.db, {
@@ -540,7 +529,44 @@ describe('occupancy and canonical address acceptance', () => {
         })
       ).applied,
     ).toBe(0)
+    expect(
+      (await decideLocationPlacement(s.db, decision(pending, 'later'))).status,
+    ).toBe('deferred')
   })
+  it.each(['explicit', 'default'])(
+    'follows verified occupancy under %s policy, captures history and is replay safe',
+    async mode => {
+      const s = await setup('follow')
+      if (mode === 'default') s.sqlite.exec('UPDATE project SET locationPolicy=NULL')
+      const result = await reconcileLocationPlacements(s.db, {
+        locationId: 'shop',
+        actorId: 'worker',
+      })
+      expect(result.applied).toBe(1)
+      const b = required(s.sqlite.prepare('SELECT * FROM featureLocation').get())
+      expect(b.occupancyRevisionId).toBe('move')
+      const history = required(
+        s.sqlite
+          .prepare("SELECT * FROM featureLocationHistory WHERE action='update'")
+          .get(),
+      )
+      expect(JSON.parse(String(history.geometry)).coordinates).toEqual([114.1, 22.1])
+      expect(history.adoptionProposalId).toBeTruthy()
+      expect(
+        s.sqlite
+          .prepare('SELECT containerLocationId FROM featureLocationMembership')
+          .get()?.containerLocationId,
+      ).toBe('new')
+      expect(
+        (
+          await reconcileLocationPlacements(s.db, {
+            locationId: 'shop',
+            actorId: 'worker',
+          })
+        ).applied,
+      ).toBe(0)
+    },
+  )
   it('review later retains pending state; keep is durable across policy changes', async () => {
     const s = await setup()
     const p = required(

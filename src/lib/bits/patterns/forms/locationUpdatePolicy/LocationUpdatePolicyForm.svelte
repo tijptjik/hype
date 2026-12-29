@@ -14,7 +14,7 @@ import ShopIcon from 'virtual:icons/lucide/store'
 import ContactIcon from 'virtual:icons/lucide/contact'
 // DOMAIN
 import {
-  DEFAULT_PROJECT_LOCATION_POLICY,
+  DEFAULT_COMMUNITY_LOCATION_RULES,
   ProjectLocationPolicySchema,
 } from '#lib/locations/model.js'
 import { stageProjectPolicyDraft } from '#lib/locations/policyDraft.js'
@@ -147,18 +147,15 @@ const coordinateItems = $derived([
               <input
                 type="checkbox"
                 disabled={!isEditing || saving}
-                checked={(origin === 'community' ? policy.community : policy)?.[
-                  exception.key as 'acceptMissing' | 'acceptUnresolved'
-                ] ?? false}
+                checked={(origin === 'community'
+                  ? (policy.community ?? DEFAULT_COMMUNITY_LOCATION_RULES)
+                  : policy)[exception.key as 'acceptMissing' | 'acceptUnresolved'] ??
+                  false}
                 onchange={event => {
                   if (origin === 'community') {
-                    policy.community ??= {
-                      coordinates: { mode: 'review' },
-                      address: 'review',
-                      unit: 'review',
-                      establishment: 'review',
-                      relocation: 'review',
-                    }
+                    policy.community ??= structuredClone(
+                      DEFAULT_COMMUNITY_LOCATION_RULES,
+                    )
                     policy.community[
                       exception.key as 'acceptMissing' | 'acceptUnresolved'
                     ] = event.currentTarget.checked
@@ -325,7 +322,7 @@ const coordinateItems = $derived([
             />
           {/if}
           {#if setting.key !== 'radius' && !policy.sameSources}
-            {@const community = policy.community ?? DEFAULT_PROJECT_LOCATION_POLICY}
+            {@const community = policy.community ?? DEFAULT_COMMUNITY_LOCATION_RULES}
             <span class="text-muted-foreground text-xs">Community changes</span>
             <Select
               triggerClass="relative shrink-0 cursor-pointer bg-background/50! border-[var(--form-control-border)]!"
@@ -353,7 +350,7 @@ const coordinateItems = $derived([
               disabled={saving}
               onValueChange={value => {
                 const next = structuredClone(
-                  $state.snapshot(policy.community ?? DEFAULT_PROJECT_LOCATION_POLICY),
+                  $state.snapshot(policy.community ?? DEFAULT_COMMUNITY_LOCATION_RULES),
                 )
                 if (setting.key === 'coordinates')
                   next.coordinates =
@@ -371,10 +368,7 @@ const coordinateItems = $derived([
                       | 'communications'
                   ] = value as 'review' | 'follow'
                 if (setting.key === 'address') next.unit = next.address
-                const { version: _version, ...rules } = next as typeof next & {
-                  version?: number
-                }
-                policy.community = rules
+                policy.community = next
                 stagePolicy()
               }}
             />

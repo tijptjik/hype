@@ -132,7 +132,19 @@ export const ProjectLocationPolicySchema = LocationChangeRulesSchema.extend({
 
 export type ProjectLocationPolicy = z.infer<typeof ProjectLocationPolicySchema>
 
-/** Unconfigured projects never silently accept a changed location or identity. */
+/** Community changes follow by default, including empty and newly matched addresses. */
+export const DEFAULT_COMMUNITY_LOCATION_RULES: LocationChangeRules = {
+  coordinates: { mode: 'follow' },
+  address: 'follow',
+  unit: 'follow',
+  establishment: 'follow',
+  communications: 'follow',
+  relocation: 'follow',
+  acceptMissing: true,
+  acceptUnresolved: true,
+}
+
+/** Unconfigured projects review SaanSeoi location and identity changes. */
 export const DEFAULT_PROJECT_LOCATION_POLICY: ProjectLocationPolicy = {
   version: 1,
   coordinates: { mode: 'review' },
@@ -164,13 +176,13 @@ export function resolveRelocationPolicy(
 /** Resolve the selected origin without conflating a shared correction with publisher evidence.
  * @param policy Validated effective Organisation/Project policy.
  * @param origin Authenticated revision provenance, never a client-selected bypass.
- * @returns Independent rules with conservative identity defaults and automatic communications.
+ * @returns Explicit or inherited source rules, falling back to automatic community adoption.
  */
 export function locationRulesForOrigin(
   policy: ProjectLocationPolicy,
   origin: 'saanseoi' | 'community',
 ): LocationChangeRules {
   return origin === 'community' && !policy.sameSources
-    ? (policy.community ?? DEFAULT_PROJECT_LOCATION_POLICY)
+    ? (policy.community ?? DEFAULT_COMMUNITY_LOCATION_RULES)
     : policy
 }

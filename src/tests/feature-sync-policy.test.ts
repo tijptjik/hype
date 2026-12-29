@@ -49,10 +49,25 @@ it('projects effective policy through persisted ancestry without crossing projec
         i18n: { en: { name: 'Closed bookstores' } },
       },
     })
+    const defaults = await getFeatureSyncPolicy(db, 'f', 'p')
+    if (!defaults) throw new Error('Missing default policy')
+    expect(locationRulesForOrigin(defaults.policy, 'community')).toMatchObject({
+      acceptMissing: true,
+      acceptUnresolved: true,
+      relocation: 'follow',
+    })
+    expect(
+      locationRulesForOrigin(defaults.policy, 'saanseoi').acceptMissing,
+    ).toBeUndefined()
+    expect(
+      locationRulesForOrigin(defaults.policy, 'saanseoi').acceptUnresolved,
+    ).toBeUndefined()
     const inherited = {
       ...DEFAULT_PROJECT_LOCATION_POLICY,
       address: 'follow',
       community: {
+        acceptMissing: false,
+        acceptUnresolved: false,
         coordinates: { mode: 'review' },
         address: 'review',
         unit: 'review',
@@ -79,6 +94,10 @@ it('projects effective policy through persisted ancestry without crossing projec
     expect(
       locationRulesForOrigin(organisation.policy, 'community').communications,
     ).toBe('review')
+    expect(locationRulesForOrigin(organisation.policy, 'community')).toMatchObject({
+      acceptMissing: false,
+      acceptUnresolved: false,
+    })
     sqlite
       .prepare('UPDATE project SET locationPolicy=?')
       .run(JSON.stringify(DEFAULT_PROJECT_LOCATION_POLICY))
