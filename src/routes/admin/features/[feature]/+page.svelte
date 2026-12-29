@@ -8,15 +8,16 @@ import { translationPromptAttributes } from '#lib/forms/translationReview.js'
 import LocationCommunications from '#lib/bits/patterns/forms/featureLocation/LocationCommunications.svelte'
 import type { LocationProfileEdit } from '#lib/locations/profileEdit.js'
 import { UNKNOWN_ACCESSIBILITY } from '#lib/locations/accessibility.js'
+import LocationBrands from '#lib/bits/patterns/forms/featureLocation/LocationBrands.svelte'
 import LocationBrandEditor from '#lib/bits/patterns/forms/featureLocation/LocationBrandEditor.svelte'
 // LINKED FIELD CONTROLS
+import { restoreAddressText } from '#lib/addresses/revertedAddress.js'
 import { equalLocationValue } from '#lib/locations/baseline.js'
 import { LocationBrandEditSchema } from '#lib/locations/brandEdit.js'
 import {
   LinkedFields,
   provideLinkedFields,
 } from '#lib/bits/patterns/forms/linkedFields/linkedFields.svelte.js'
-import LinkedFieldsToolbar from '#lib/bits/patterns/forms/linkedFields/LinkedFieldsToolbar.svelte'
 // API
 import { getEventIndexPage } from '#lib/api/eventIndex.remote.js'
 import { eventPageSize, eventLabels, purposeLabels } from '#lib/events/indexQuery.js'
@@ -2339,7 +2340,7 @@ function restoreFeatureCheckpoint(
   draftLocationAccepted = saved.accepted ?? Boolean(saved.selectionBefore)
   draftFindMode = saved.findMode ?? 'search'
   if (saved.editing !== undefined) headerCtrl.setEditing(saved.editing)
-  hasProgrammaticDirtyChanges = saved.dirty ?? true
+  hasProgrammaticDirtyChanges = isNewFeatureRef && (saved.dirty ?? true)
   // Back to a hashless setup entry means Profile even when the checkpoint captured Location.
   const facet =
     (page.shallow?.url ?? page.url).hash.slice(1) ||
@@ -2726,8 +2727,8 @@ const linkedFields = provideLinkedFields(
       if (field === 'location') {
         if (pendingReset?.address) return true
         // Marker drags can invalidate the match badge without editing address text.
-        const before = { ...featureFormSource.data.addressMeta?.address }
-        const after = { ...currentFeatureData.addressMeta?.address }
+        const before = { ...savedAddress }
+        const after = { ...editorAddress }
         for (const address of [before, after]) {
           delete address.markerCoordinates
           if (
@@ -2786,23 +2787,41 @@ const profileLocationEdit = $derived(
 function stageLocationProfile(values: LocationProfileEdit['values']): void {
   const source = acceptedNameSource?.current
   if (!source) return
-  updateFeatureData(data => ({
-    ...data,
-    locationProfileEdit: {
-      expectedRevision: profileLocationEdit?.expectedRevision ?? source.version,
-      values: { ...profileLocationEdit?.values, ...values },
-    },
-    ...(values.phoneNumber
+  updateFeatureData(data => {
+    const edits = { ...profileLocationEdit?.values, ...values }
+    // Drop only reverted fields, retaining the original write token for pending edits.
+    for (const field of Object.keys(values) as (keyof typeof values)[]) {
+      const saved = source.effective[field]
+      const unchanged =
+        field === 'accessibility'
+          ? equalLocationValue(
+              { ...UNKNOWN_ACCESSIBILITY, ...edits.accessibility },
+              { ...UNKNOWN_ACCESSIBILITY, ...source.effective.accessibility },
+            )
+          : equalLocationValue(edits[field], saved ?? (field === 'socials' ? {} : []))
+      if (unchanged) delete edits[field]
+    }
+    const { locationProfileEdit: _profile, ...rest } = data
+    if (values.phoneNumber)
+      rest.properties = (data.properties ?? []).map(property =>
+        property.property?.key !== 'phoneNumber'
+          ? property
+          : edits.phoneNumber
+            ? { ...property, value: JSON.stringify(edits.phoneNumber) }
+            : (featureFormSource.data.properties?.find(
+                row => row.property?.key === 'phoneNumber',
+              ) ?? property),
+      )
+    return Object.keys(edits).length
       ? {
-          properties: (data.properties ?? []).map(property =>
-            property.property?.key === 'phoneNumber'
-              ? { ...property, value: JSON.stringify(values.phoneNumber) }
-              : property,
-          ),
+          ...rest,
+          locationProfileEdit: {
+            expectedRevision: profileLocationEdit?.expectedRevision ?? source.version,
+            values: edits,
+          },
         }
-      : {}),
-  }))
-  hasProgrammaticDirtyChanges = true
+      : rest
+  })
 }
 const profileLocationNames = $derived.by(() => {
   const names: Record<string, string> =
@@ -3520,10 +3539,13 @@ $effect(() => {
     previewAddressCandidate(null)
 })
 
-const editorAddress = $derived.by((): FeatureAddress => {
-  if (currentFeatureData.addressMeta?.address)
+/** Resolve the address shown for a form snapshot, including inherited locations.
+ * @param data Feature fields. @returns The editable address.
+ */
+function addressForForm(data: FeatureFormInput['data']): FeatureAddress {
+  if (data.addressMeta?.address)
     return {
-      ...currentFeatureData.addressMeta.address,
+      ...data.addressMeta.address,
     }
   // A capture can have an accepted Location without an independently authored Feature address.
   const accepted = acceptedNameSource?.current
@@ -3543,17 +3565,18 @@ const editorAddress = $derived.by((): FeatureAddress => {
   const fallback = Object.fromEntries(
     Object.entries(ADDRESS_LOCALES).map(([locale, tag]) => [
       tag,
-      currentFeatureData.i18n?.[locale as keyof typeof ADDRESS_LOCALES]
-        ?.displayAddress ?? '',
+      data.i18n?.[locale as keyof typeof ADDRESS_LOCALES]?.displayAddress ?? '',
     ]),
   )
   const address = emptyFeatureAddress(fallback)
   address.legacy = {
-    addressMeta: currentFeatureData.addressMeta ?? {},
-    i18n: currentFeatureData.i18n ?? {},
+    addressMeta: data.addressMeta ?? {},
+    i18n: data.i18n ?? {},
   }
   return address
-})
+}
+const editorAddress = $derived(addressForForm(currentFeatureData))
+const savedAddress = $derived(addressForForm(featureFormSource.data))
 
 $effect(() => {
   featureRef
@@ -3570,11 +3593,10 @@ $effect(() => {
  * @returns Nothing; persistence uses the existing authorized Save/Cancel workflow.
  */
 function updateAddressDraft(address: FeatureAddress): void {
-  address = {
-    ...address,
-    locationDisplayMode:
-      address.locationDisplayMode ?? editorAddress.locationDisplayMode,
-  }
+  if (!address.locationDisplayMode && editorAddress.locationDisplayMode)
+    address = { ...address, locationDisplayMode: editorAddress.locationDisplayMode }
+  if (!isNewFeatureRef) address = restoreAddressText(address, savedAddress)
+  const reverted = !isNewFeatureRef && equalLocationValue(address, savedAddress)
   // Reviewed Location identity survives Feature-owned address corrections; unreviewed map matches remain exact.
   if (
     draftAddressIdentity &&
@@ -3589,26 +3611,42 @@ function updateAddressDraft(address: FeatureAddress): void {
   streetCandidates = []
   updateFeatureData(data => ({
     ...data,
-    addressMeta: { ...data.addressMeta, address },
+    addressMeta: reverted
+      ? featureFormSource.data.addressMeta
+      : { ...data.addressMeta, address },
     i18n: Object.fromEntries(
       Object.entries(data.i18n).map(([locale, value]) => [
         locale,
         {
           ...value,
-          displayAddress: getAddressDisplay(
-            address,
-            locale as keyof typeof ADDRESS_LOCALES,
-            [],
-            undefined,
-            featureCoordinates,
-          ),
-          displayAddressGen:
-            Object.keys(
-              address.overrides[
-                ADDRESS_LOCALES[locale as keyof typeof ADDRESS_LOCALES]
-              ] ?? {},
-            ).length === 0,
-          addressProperties: {},
+          ...(reverted
+            ? {
+                displayAddress:
+                  featureFormSource.data.i18n[locale as keyof typeof ADDRESS_LOCALES]
+                    ?.displayAddress,
+                displayAddressGen:
+                  featureFormSource.data.i18n[locale as keyof typeof ADDRESS_LOCALES]
+                    ?.displayAddressGen,
+                addressProperties:
+                  featureFormSource.data.i18n[locale as keyof typeof ADDRESS_LOCALES]
+                    ?.addressProperties,
+              }
+            : {
+                displayAddress: getAddressDisplay(
+                  address,
+                  locale as keyof typeof ADDRESS_LOCALES,
+                  [],
+                  undefined,
+                  featureCoordinates,
+                ),
+                displayAddressGen:
+                  Object.keys(
+                    address.overrides[
+                      ADDRESS_LOCALES[locale as keyof typeof ADDRESS_LOCALES]
+                    ] ?? {},
+                  ).length === 0,
+                addressProperties: {},
+              }),
         },
       ]),
     ) as typeof data.i18n,
@@ -4343,7 +4381,6 @@ function updateFeatureData(
   options: { revalidate?: boolean } = {},
 ): void {
   updateFormData(formCtx.form, data => mutator(data as FeatureFormInput['data']))
-  hasProgrammaticDirtyChanges = true
   if (options.revalidate) revalidateAfterProgrammaticChange()
 }
 
@@ -5620,7 +5657,6 @@ async function refreshLocationSource(): Promise<void> {
           </div>
         {:else}
           <FormSurface class={`${FEATURE_EDITOR_CONTENT_PAD_CLASS} pt-9! pb-12`}>
-            <LinkedFieldsToolbar />
             <!-- Feature navigation retires field-local async work even when property IDs match. -->
             {#key currentFeatureId}
               <FormFeatureFields
@@ -5773,39 +5809,62 @@ async function refreshLocationSource(): Promise<void> {
                             ([locale, value]) => value !== profileLocationNames[locale],
                           ),
                         )
-                        updateFeatureData(data => ({
-                          ...data,
-                          locationNames: {
+                        updateFeatureData(data => {
+                          const edits = {
                             ...(data.locationNames as
                               | Record<string, string>
                               | undefined),
                             ...changed,
-                          },
-                        }))
-                        hasProgrammaticDirtyChanges = true
+                          }
+                          const saved =
+                            acceptedNameSource?.current?.effective.names ?? {}
+                          for (const [tag, value] of Object.entries(edits))
+                            if (
+                              value ===
+                              (saved[canonicalContentTag(tag)] ?? saved[tag] ?? '')
+                            )
+                              delete edits[tag]
+                          const { locationNames: _names, ...rest } = data
+                          return Object.keys(edits).length
+                            ? { ...rest, locationNames: edits }
+                            : rest
+                        })
                       }}
                     />
                   {/if}
                 {/snippet}
                 {#snippet savedContactFields(translations: boolean)}
                   {#if acceptedNameSource?.current?.kind === 'establishment'}
-                    <div class="col-span-6 min-w-0">
-                      <LocationBrandEditor
-                        inline
-                        association={acceptedNameSource.current}
-                        edit={currentFeatureData.locationBrandEdit}
-                        localeState={profileLocaleState}
-                        {translations}
-                        {isEditing}
-                        onChange={edit => {
-                          updateFeatureData(data => ({
-                            ...data,
-                            locationBrandEdit: edit,
-                          }))
-                          hasProgrammaticDirtyChanges = true
-                        }}
+                    {#if isEditing}
+                      <div class="col-span-6 min-w-0">
+                        <LocationBrandEditor
+                          inline
+                          association={acceptedNameSource.current}
+                          edit={currentFeatureData.locationBrandEdit}
+                          localeState={profileLocaleState}
+                          {translations}
+                          {isEditing}
+                          onChange={edit => {
+                            const source = acceptedNameSource?.current
+                            const reverted =
+                              edit.choice.mode === 'override'
+                                ? equalLocationValue(
+                                    edit.choice.value,
+                                    source?.effective.brands ?? [],
+                                  )
+                                : edit.choice.mode === source?.brandMode
+                            updateFeatureData(
+                              ({ locationBrandEdit: _edit, ...data }) =>
+                                reverted ? data : { ...data, locationBrandEdit: edit },
+                            )
+                          }}
+                        />
+                      </div>
+                    {:else}
+                      <LocationBrands
+                        brands={acceptedNameSource.current.effective.brands ?? []}
                       />
-                    </div>
+                    {/if}
                     <LocationCommunications
                       value={{
                         ...acceptedNameSource.current.effective,
