@@ -27,19 +27,16 @@ COUNTRY = "j608565AMXfN"
 RULE = dict(base="feature", conditions=[], registry=dict(id=TOKEN, version=1))
 FIELDS = {
     "bookTitle": "Book title",
-    "readerName": "Reader name",
-    "readerBio": "Reader biography",
     "publisher": "Publisher",
     "translator": "Translator",
     "language": "Edition language",
-    "editionSources": "Edition sources",
 }
 HOSTS = {
     "CZ": "Consulate General of Czechia",
     "DE": "Goethe-Institut Hongkong",
     "HU": "Consulate General of Hungary in Hong Kong",
     "IE": "Consulate General of Ireland in Hong Kong",
-    "IT": "Istituto Italiano di Cultura Hong Kong",
+    "IT": "Italian Cultural Institute of Hong Kong",
     "NL": "Consulate General of the Netherlands in Hong Kong",
     "ES": "Consulate General of Spain in Hong Kong and Macao",
     "UA": "The Ukrainian Society of Hong Kong",
@@ -77,24 +74,14 @@ def catalogue(db):
             f"INSERT INTO {table}RevisionWrite VALUES(?,?,?,?)",
             (key, TOKEN, TOKEN, old),
         )
-    # The legacy numeric year cannot carry month/day precision. All existing
-    # year strings are already valid dates at the minimum supported resolution.
-    date_patch = dict(dataType="date", dateResolution="year", min=None, max=None)
-    catalog["eln_publicationDate"]["record"].update(date_patch)
-    db.execute(
-        "UPDATE property SET dataType='date',dateResolution='year',min=NULL,max=NULL WHERE id='eln_publicationDate' AND projectId=?",
-        (PROJECT,),
-    )
+    # The legacy numeric year cannot carry source precision. Leave publication
+    # dates and edition URLs in the source workbook, outside the active catalogue.
     for label in HOSTS.values():
         host_option(db, catalog, label)
     rank = max(p["rank"] for p in project["properties"].values())
     for name, label in FIELDS.items():
         pid = "eln_" + name
-        component = (
-            "TextareaField"
-            if name in ("readerBio", "editionSources")
-            else "InputField"
-        )
+        component = "InputField"
         record = dict(
             catalog["eln_awards"]["record"],
             key=name,
@@ -202,10 +189,10 @@ def stop(db, row, fields, prior):
         )
     values = dict(
         bookTitle=book["title"],
-        readerName=speaker["name"],
-        readerBio=speaker["bio"],
-        publicationDate=book["publicationDate"],
-        editionSources="\n".join(book["sources"]),
+        language="English",
+        # Pre-0301 only. Use the original credits, never create duplicate reader definitions.
+        performer=speaker["name"],
+        performerBio=speaker["bio"],
     )
     for key in (
         "author",
@@ -213,7 +200,6 @@ def stop(db, row, fields, prior):
         "synopsis",
         "publisher",
         "translator",
-        "language",
         "isbn",
         "awards",
     ):
@@ -363,8 +349,11 @@ def withdraw(db, fid, country):
             "en"
         ]["value"]
         == country
-        and ("eln_nominationStatus" not in props or props["eln_nominationStatus"]["selection"]["value"]
-        == "Book and performer to be confirmed; Wyndham Social is provisional."),
+        and (
+            "eln_nominationStatus" not in props
+            or props["eln_nominationStatus"]["selection"]["value"]
+            == "Book and performer to be confirmed; Wyndham Social is provisional."
+        ),
         fid,
     )
     require(
@@ -684,6 +673,19 @@ def timetable(db, actor, rows, day):
 
 def migrate(db, actor, day=EDITION_DAY):
     """Use a dedicated migrated connection. Commit only complete, guarded imports."""
+    # A replay after the People migration must not touch accepted profiles or reintroduce fields.
+    if db.execute(
+        "SELECT 1 FROM revisionChangeSet WHERE id='eln-catalogue-v2'"
+    ).fetchone():
+        require(
+            db.execute(
+                "SELECT count(*) FROM personAppearance WHERE projectId=? AND role='author' AND edition=?",
+                (PROJECT, PROGRAMME),
+            ).fetchone()
+            == (9,),
+            "Review migrated author credits",
+        )
+        return
     rows = json.loads((DATA / "2027/manifest.json").read_text())["records"]
     prior = {
         r["id"]: r for r in json.loads((DATA / "backfill.json").read_text())["books"]
@@ -758,18 +760,17 @@ def verify(db, before, day):
             == (expected,),
             fid,
         )
-        for key, value in (
-            ("readerName", row["speaker"]["name"]),
-            ("readerBio", row["speaker"]["bio"]),
+        for pid, value in (
+            ("Wvsnoy64ilyJ", row["speaker"]["name"]),
+            ("K0ceBm5NQFlF", row["speaker"]["bio"]),
         ):
-            require(
-                db.execute(
-                    "SELECT value FROM featureProperty WHERE featureId=? AND propertyId=?",
-                    (fid, "eln_" + key),
-                ).fetchall()
-                == ([(value,)] if value else []),
-                key,
-            )
+            saved = db.execute(
+                """SELECT coalesce(t.value,v.value) FROM featureProperty v
+                LEFT JOIN featurePropertyI18n t ON t.featureId=v.featureId AND t.propertyId=v.propertyId AND t.locale='en'
+                WHERE v.featureId=? AND v.propertyId=?""",
+                (fid, pid),
+            ).fetchall()
+            require(saved == ([(value,)] if value else []), pid)
         schedule = "reading-" + fid
         (raw,) = db.execute(
             "SELECT content FROM eventSchedule WHERE id=? AND programmeId=?",

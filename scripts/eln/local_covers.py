@@ -37,14 +37,20 @@ def install(db, rows):
     (actor,) = db.execute(
         "SELECT actorId FROM revisionChangeSet WHERE id='eln-2027-books-v1'"
     ).fetchone()
+    # Before 0300 only the legacy author field exists.
+    author_sql = "(SELECT value FROM featureProperty WHERE featureId=f.id AND propertyId='PLifDO417BbU')"
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name='personAppearance'").fetchone():
+        author_sql = f"""coalesce((SELECT coalesce(json_extract(a.overrides,'$.name.en'),
+            json_extract(p.profile,'$.name.en')) FROM personAppearance a JOIN person p ON p.id=a.personId
+            WHERE a.featureId=f.id AND a.role='author'), {author_sql})"""
     count = 0
     for fid, (book, image, path) in rows.items():
         (layer,) = [lid for lid, ids in LAYERS.items() if fid in ids]
         prev, raw, state, version, title, author = db.execute(
-            """
+            f"""
         SELECT r.id,r.content,r.recordState,f.revisionVersion,
         coalesce((SELECT value FROM featureProperty WHERE featureId=f.id AND propertyId='eln_bookTitle'),i.title),
-        (SELECT value FROM featureProperty WHERE featureId=f.id AND propertyId='PLifDO417BbU')
+        {author_sql}
         FROM feature f JOIN featureRevision r ON f.currentRevisionId=r.id AND r.featureId=f.id
         LEFT JOIN featureI18n i ON i.featureId=f.id AND i.locale='en'
         WHERE f.id=? AND f.projectId=? AND f.layerId=? AND NOT f.isArchived""",
