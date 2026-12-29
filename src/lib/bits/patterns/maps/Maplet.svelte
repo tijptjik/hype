@@ -55,6 +55,7 @@ type MapProps = {
   initialCenter?: [number, number] | null
   addressMeta: AddressMeta | null
   mapStyleCode?: string | null
+  markerClickTolerance?: number
   draggable?: boolean
   /** Prevents camera panning and marker dragging while pin notices need attention. */
   draggingLocked?: boolean
@@ -125,6 +126,7 @@ $effect(() => {
 // STATE : MAP
 let feature = $state<Marker | null>(null)
 let featureMap: MaplibreMap | undefined
+let markerTolerance: number | undefined
 let isMapLoaded = $state(false)
 let hasSyncedViewport = $state(false)
 let lastCoordinateKey = $state('')
@@ -534,15 +536,19 @@ $effect(() => {
     featureMap = undefined
     return
   }
-  if (feature && featureMap !== map) {
+  if (
+    feature &&
+    (featureMap !== map || markerTolerance !== mapProps.markerClickTolerance)
+  ) {
     feature.remove()
     feature = null
     featureMap = undefined
   }
   if (feature) return
+  markerTolerance = mapProps.markerClickTolerance
   feature = new maplibregl.Marker({
     color: '#F04D7F',
-    clickTolerance: 24,
+    clickTolerance: markerTolerance ?? 24,
     draggable: (mapProps.draggable ?? true) && !mapProps.draggingLocked,
   })
     .setLngLat(coordinateTuple)

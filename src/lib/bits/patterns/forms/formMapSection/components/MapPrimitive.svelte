@@ -27,6 +27,7 @@ type Props = {
   initialZoom?: number
   initialCenter?: [number, number] | null
   addressMeta: AddressMeta | null
+  markerClickTolerance?: number
   draggable?: boolean
   draggingLocked?: boolean
   onCoordinateChange?: (coordinates: number[]) => void
@@ -47,6 +48,7 @@ let {
   premisesMapId,
   initialZoom = 20,
   addressMeta,
+  markerClickTolerance,
   draggable = false,
   draggingLocked = false,
   onCoordinateChange,
@@ -78,6 +80,7 @@ const mapProps = $derived({
   premisesMapId,
   addressMeta,
   mapStyleCode,
+  markerClickTolerance,
   draggable,
   draggingLocked,
   initialCollapsed,
