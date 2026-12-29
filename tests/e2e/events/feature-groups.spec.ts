@@ -61,13 +61,14 @@ test('ELN groups all 81 readings and keeps programme and individual links', asyn
           el.getBoundingClientRect().left +
           parseFloat(getComputedStyle(el).paddingLeft),
       )
-    const time = await cz
+    // A distinct session title can precede the time. Measure the leading content.
+    const leading = await cz
       .getByRole('link')
       .first()
-      .locator('.tabular-nums')
+      .locator(':scope > span:first-child')
       .evaluate(el => el.getBoundingClientRect().left)
-    expect(time - heading).toBeGreaterThanOrEqual(12)
-    expect(time - heading).toBeLessThanOrEqual(20)
+    expect(leading - heading).toBeGreaterThanOrEqual(12)
+    expect(leading - heading).toBeLessThanOrEqual(20)
   }
   await cz.locator('[aria-expanded]').click()
   await expect(cz.getByRole('link')).toHaveCount(9)
@@ -245,14 +246,23 @@ test('Events sorts matching entries without exposing the retired purpose filter'
   const first = events.locator('[data-event-item]').first()
   await expect(first).toBeVisible({ timeout: 30000 })
   await events.getByRole('button', { name: 'Sort', exact: true }).click()
+  // The ELN fixture uses book titles for Features, independently of country names.
+  const groups = events.locator('[data-event-item^="feature:"] [data-index-action]')
+  await expect(groups).toHaveCount(9)
+  const titles = await groups.evaluateAll(nodes =>
+    nodes.map(node => node.getAttribute('aria-label')!.split(' · ')[0]),
+  )
+  const sorted = [...titles].sort((a, b) => a.localeCompare(b, 'en'))
   let previous = 'Start time'
   for (const field of ['Title', 'End time', 'Age', 'Updated', 'Start time']) {
     await events.getByText(previous, { exact: true }).first().click()
     await page.getByRole('option', { name: field, exact: true }).click()
     await expect(first).toBeVisible()
-    if (field === 'Title') await expect(first).toContainText('Czechia')
+    if (field === 'Title')
+      await expect(groups.first()).toHaveAccessibleName(sorted[0] + ' · 9 events')
     await events.locator('[data-tooltip="asc"]').click()
-    if (field === 'Title') await expect(first).toContainText('Ukraine')
+    if (field === 'Title')
+      await expect(groups.first()).toHaveAccessibleName(sorted[8] + ' · 9 events')
     await events.locator('[data-tooltip="desc"]').click()
     previous = field
   }
