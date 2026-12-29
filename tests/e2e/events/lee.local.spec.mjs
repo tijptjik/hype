@@ -21,5 +21,28 @@ test('Czechia professional profile link in editor and listing', async ({ page })
   await expect(
     page.getByRole('link', { name: /Professional profile/ }),
   ).toHaveAttribute('href', url)
-  await expect(page.getByText(/Read by Jason Eng Hun Lee/).first()).toBeVisible()
+  await expect(page.getByText(/Read by Jason Lee/).first()).toBeVisible()
+})
+
+test('2024 performer credits use the edition introductions', async ({ page }) => {
+  for (const [country, name, intro] of [
+    [
+      'germany',
+      'Yik-Sau Chung',
+      'an actor from Hong Kong with passion for theatre and dance.',
+    ],
+    ['czechia', 'Jason Lee', 'a lecturer at Hong Kong Baptist University.'],
+    [
+      'italy',
+      'Rachel Smith',
+      'a producer, workshop host, podcast producer and international storyteller.',
+    ],
+    ['france', 'Angela Yu', 'a Hong Kong born and raised poet.'],
+  ]) {
+    await page.goto('/event-preview/eln/2024/' + country)
+    await expect(
+      page.getByText('Read by ' + name, { exact: true }).first(),
+    ).toBeVisible()
+    await expect(page.getByText(intro, { exact: true })).toBeVisible()
+  }
 })
