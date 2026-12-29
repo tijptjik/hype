@@ -15,7 +15,8 @@ export const ContactUrlSchema = z
   .url()
   .max(2000)
   .refine(value => {
-    const url = new URL(value)
+    const url = URL.parse(value)
+    if (!url) return false
     return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password
   }, 'Use a public HTTP or HTTPS URL')
 export const WebsitesSchema = z.array(ContactUrlSchema).max(30)
