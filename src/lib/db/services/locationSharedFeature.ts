@@ -1,3 +1,4 @@
+import { refreshAutomaticAddress } from './automaticAddress'
 import { FeatureAddressSchema } from '#lib/addresses/featureAddress.js'
 import { SharedFieldPinsSchema } from '#lib/locations/sharedCorrection.js'
 import { readLocationFacts } from '#lib/locations/factsSnapshot.js'
@@ -143,7 +144,7 @@ export async function prepareSharedFeatureAdoption(
           content.placement.location?.acceptedOverrides ?? {},
         ),
       ),
-    derive: (before, captured) => {
+    derive: async (before, captured) => {
       const next = structuredClone(before)
       const association = next.placement.location
       if (!association) throw new Error('Feature Location changed')
@@ -240,6 +241,12 @@ export async function prepareSharedFeatureAdoption(
             source.translations.map(row => [String(row.locale), row]),
           ) as never,
         })
+        await refreshAutomaticAddress(
+          db,
+          projected.data,
+          projected.i18n,
+          facts.entity?.kind,
+        )
         next.placement.geometry = projected.data
           .geometry as typeof next.placement.geometry
         next.placement.addressMeta = projected.data
@@ -248,8 +255,8 @@ export async function prepareSharedFeatureAdoption(
           .geometry as typeof association.acceptedGeometry
         delete association.acceptancePolicy.locationMode
         for (const [locale, row] of Object.entries(projected.i18n)) {
-          if (next.translations[locale])
-            next.translations[locale].address = {
+          if (next.translations[contentStorageTag(locale)])
+            next.translations[contentStorageTag(locale)].address = {
               value: row.displayAddress ?? '',
               generated: Boolean(row.displayAddressGen),
               properties: row.addressProperties ?? {},

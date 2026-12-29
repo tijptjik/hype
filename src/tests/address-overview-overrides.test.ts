@@ -55,3 +55,41 @@ it('limits dots to displayed locales on linked Features with nonempty overrides'
   )
   expect(showsAddressOverride({}, address, 'buildingName', rows)).toBe(false)
 })
+
+it('drops inherited streets on relink, preserves genuine differences and resets only the street', async () => {
+  const { pruneInheritedStreets } = await import('#lib/addresses/overviewOverrides.js')
+  const { resetAddressComponent } = await import('#lib/addresses/addressExpressions.js')
+  const address = emptyFeatureAddress()
+  address.source.rawSource = {
+    data: {
+      attributes: {
+        i18n: {
+          en: { streetName: 'Chancery Lane' },
+          'zh-hant': { streetName: '贊善里' },
+        },
+      },
+    },
+  }
+  address.overrides = {
+    en: { streetName: 'Chancery Lane', buildingName: 'Gallery' },
+    'zh-hant': { streetName: '修正' },
+  }
+  const rows = [{ tag: 'en' }]
+  expect(showsAddressOverride({}, address, 'streetName', rows)).toBe(false)
+  const cleaned = pruneInheritedStreets(address, address.source)
+  expect(cleaned.overrides).toEqual({
+    en: { buildingName: 'Gallery' },
+    'zh-hant': { streetName: '修正' },
+  })
+  expect(showsAddressOverride({}, cleaned, 'streetName', [{ tag: 'zh-Hant' }])).toBe(
+    true,
+  )
+  expect(
+    showsAddressOverride(
+      {},
+      resetAddressComponent(cleaned, 'streetName'),
+      'streetName',
+      [{ tag: 'zh-Hant' }],
+    ),
+  ).toBe(false)
+})

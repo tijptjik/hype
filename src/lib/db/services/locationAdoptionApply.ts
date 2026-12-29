@@ -1,3 +1,4 @@
+import { refreshAutomaticAddress } from './automaticAddress'
 import { readSharedLocationCorrection, sharedLocationFacts } from './locationShared'
 // DRIZZLE
 import { and, eq, sql } from 'drizzle-orm'
@@ -249,6 +250,13 @@ export async function applyLocationAdoptionGroup(
       reason: error instanceof Error ? error.message : 'Invalid source values',
     }
   }
+  if (input.fieldGroup === 'location')
+    await refreshAutomaticAddress(
+      db,
+      materialized.data,
+      materialized.i18n,
+      sources.facts.entity?.kind,
+    )
   // A pending group may follow the other group's application, never an unrelated edit.
   const sharedStorage = await db.get<{ n: number }>(
     sql`SELECT count(*) n FROM sqlite_master WHERE name='locationSharedRevision' AND type='table'`,

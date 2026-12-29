@@ -1,6 +1,7 @@
 // ADDRESS
 import {
   EDITABLE_ADDRESS_FIELDS,
+  resetAddressComponent,
   type EditableAddressField,
 } from './addressExpressions'
 import {
@@ -84,6 +85,62 @@ export function showsAddressOverride(
   if (field === 'unitPortion' && unit?.unitPortion != null) return true
   return rows.some(({ tag }) => {
     const locale = tag.toLowerCase()
-    return address.overrides[locale]?.[field] != null || linked[locale]?.includes(field)
+    if (linked[locale]?.includes(field)) return true
+    if (address.overrides[locale]?.[field] == null) return false
+    const key = (Object.keys(ADDRESS_LOCALES) as LocaleKey[]).find(
+      key => ADDRESS_LOCALES[key] === locale,
+    )
+    return (
+      !key ||
+      field === 'formattedAddress' ||
+      componentDiffers(address, resetAddressComponent(address, field), key, field)
+    )
   })
+}
+
+/** Compare visible editor values against a reset, including script-specific source values.
+ * @param address Current editor envelope.
+ * @param reset Same envelope with the component reset.
+ * @param locale Editor language.
+ * @param field Component under review.
+ * @returns Whether reset would change the displayed value.
+ */
+export function componentDiffers(
+  address: FeatureAddress,
+  reset: FeatureAddress,
+  locale: LocaleKey,
+  field: EditableAddressField,
+): boolean {
+  return (
+    addressComponentValue(address, locale, field) !==
+    addressComponentValue(reset, locale, field)
+  )
+}
+
+/** Drop copied street names only when both the retained source and new accepted street agree.
+ * @param address Reviewed Feature address.
+ * @param inherited Effective linked address.
+ * @returns A fresh envelope preserving genuine edits, explicit clears and unrelated components.
+ */
+export function pruneInheritedStreets(
+  address: FeatureAddress,
+  inherited: LocationAddress,
+): FeatureAddress {
+  const base = { ...emptyFeatureAddress(), source: inherited }
+  const reset = resetAddressComponent(address, 'streetName')
+  const overrides = { ...address.overrides }
+  for (const key of Object.keys(ADDRESS_LOCALES) as LocaleKey[]) {
+    const tag = ADDRESS_LOCALES[key]
+    const fields = overrides[tag]
+    if (
+      !fields?.streetName ||
+      componentDiffers(address, reset, key, 'streetName') ||
+      componentDiffers(address, base, key, 'streetName')
+    )
+      continue
+    const { streetName: _street, ...remaining } = fields
+    if (Object.keys(remaining).length) overrides[tag] = remaining
+    else delete overrides[tag]
+  }
+  return { ...address, overrides }
 }

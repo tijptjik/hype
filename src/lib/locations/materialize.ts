@@ -1,6 +1,7 @@
 // CONTENT LOCALES
-import { adaptContentMap, contentStorageTag } from '#lib/i18n/contentRecords.js'
+import { adaptContentMap } from '#lib/i18n/contentRecords.js'
 // ADDRESS
+import { pruneInheritedStreets } from '#lib/addresses/overviewOverrides.js'
 import { addressSourceCoordinates } from '#lib/addresses/sourceCoordinates.js'
 import {
   ADDRESS_LOCALES,
@@ -34,12 +35,9 @@ export function materializeEffectiveLocation(input: {
   phones?: string[]
 } {
   const effective = resolveFeatureLocation(
-    { ...input.facts, names: adaptContentMap(input.facts.names, contentStorageTag) },
+    input.facts,
     input.locationFacts.location,
-    {
-      ...input.overrides,
-      names: adaptContentMap(input.overrides.names ?? {}, contentStorageTag),
-    },
+    input.overrides,
   )
   if (!effective.location) throw new Error('A Feature requires Location coordinates')
   const retainedAddress = FeatureAddressSchema.safeParse(
@@ -51,7 +49,9 @@ export function materializeEffectiveLocation(input: {
     (!input.inheritPlacement || retainedAddress.data.association?.mode === 'manual')
   const address =
     independentPlacement && retainedAddress.success
-      ? retainedAddress.data
+      ? retainedAddress.data.association?.mode === 'linked'
+        ? pruneInheritedStreets(retainedAddress.data, effective.location.address)
+        : retainedAddress.data
       : FeatureAddressSchema.parse({
           ...(input.inheritPlacement && retainedAddress.success
             ? retainedAddress.data
@@ -89,7 +89,12 @@ export function materializeEffectiveLocation(input: {
             ? input.data.geometry.coordinates
             : effective.location.geometry.coordinates,
         ),
-        displayAddressGen: input.facts.entity?.kind === 'building',
+        displayAddressGen:
+          address.overrides[ADDRESS_LOCALES[locale as keyof typeof ADDRESS_LOCALES]]
+            ?.formattedAddress === undefined &&
+          address.source.displayOverrides?.[
+            ADDRESS_LOCALES[locale as keyof typeof ADDRESS_LOCALES]
+          ] === undefined,
         addressProperties: {},
       }
   return {

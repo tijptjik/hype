@@ -768,6 +768,7 @@ export function getAddressUnits(
 
 /** Materializes display-only locale columns from canonical data at a write boundary.
  * @param data Feature payload with its geometry and locale records.
+ * @param divisions Effective divisions at the submitted marker.
  * @returns A copy with stale pin state and canonical display projections synchronized.
  * @remarks Legacy payloads without a canonical envelope remain accepted during migration.
  * Explicit manual display edits become local overrides, never mutations of source records.
@@ -785,7 +786,7 @@ export function projectFeatureAddress<
       }
     >
   },
->(data: T): T {
+>(data: T, divisions: AddressDivision[] = []): T {
   if (!data.addressMeta?.address) return data
   const geometry = data.geometry as { type?: string; coordinates?: number[] }
   const metadata =
@@ -806,7 +807,10 @@ export function projectFeatureAddress<
         translation.displayAddressGen === 'false') &&
       translation.displayAddress != null &&
       translation.displayAddress !==
-        getAddressDisplay(address, locale, [], undefined, markerCoordinates)
+        getAddressDisplay(address, locale, divisions, undefined, markerCoordinates) &&
+      (Object.keys(address.overrides[ADDRESS_LOCALES[locale]] ?? {}).length === 0 ||
+        translation.displayAddress !==
+          getAddressDisplay(address, locale, [], undefined, markerCoordinates))
     )
       address = setAddressOverride(
         address,
@@ -828,7 +832,7 @@ export function projectFeatureAddress<
               displayAddress: getAddressDisplay(
                 address,
                 locale as LocaleKey,
-                [],
+                divisions,
                 undefined,
                 markerCoordinates,
               ),

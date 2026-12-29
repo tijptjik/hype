@@ -1853,7 +1853,7 @@ describe('persisted Feature baseline and initial linking', () => {
     expect(baseline.status).toBe('ready')
     if (baseline.status !== 'ready') throw new Error('Expected persisted baseline')
     expect(baseline.baseline.effective).toMatchObject({
-      names: { en: 'Collection counter', 'zh-hant': '麵包店' },
+      names: { en: 'Collection counter', 'zh-Hant': '麵包店' },
       phoneNumber: ['2345 6789'],
       brands: [
         {
@@ -2760,6 +2760,124 @@ describe('private local Location discovery', () => {
 })
 
 describe('explicit Location reassociation', () => {
+  it.each([true, false])(
+    'reloads reviewed replacement with provider sync %s',
+    async synced => {
+      const { db, sqlite } = setup()
+      const { getTableColumns } = await import('drizzle-orm')
+      const { feature, featureI18n } = await import('#lib/db/schema/feature.js')
+      // Add the real schema columns to this lightweight D1 fixture for full-row RETURNING.
+      for (const [name, table] of [
+        ['feature', feature],
+        ['featureI18n', featureI18n],
+      ] as const) {
+        const existing = new Set(
+          sqlite
+            .prepare(`PRAGMA table_info(${name})`)
+            .all()
+            .map(row => row.name),
+        )
+        for (const column of Object.values(getTableColumns(table)))
+          if (!existing.has(column.name))
+            sqlite.exec(
+              `ALTER TABLE ${name} ADD COLUMN "${column.name}" ${column.getSQLType()}`,
+            )
+      }
+      sqlite.exec(`CREATE TABLE featurePropertyI18n(featureId TEXT,propertyId TEXT,locale TEXT,value TEXT,valueGen INTEGER);
+      INSERT INTO featureI18n(featureId,locale,title,displayAddress) VALUES ('f','en','Bakery','Original address');
+      INSERT INTO hub VALUES ('core','core');
+      INSERT INTO property(id,key,scope,hubId) VALUES ('phone','phoneNumber','hub','core');
+      INSERT INTO property(id,key,scope,hubId) VALUES ('brand','brand','organisation',NULL);`)
+
+      const { emptyFeatureAddress, setAddressOverride } = await import(
+        '#lib/addresses/featureAddress.js'
+      )
+      const { localIdentityFromAddress } = await import(
+        '#lib/locations/addressIdentity.js'
+      )
+      const address = setAddressOverride(
+        emptyFeatureAddress(),
+        'en',
+        'streetName',
+        'Reviewed Lane',
+      )
+      address.coordinates = [114, 22]
+      address.association = {
+        originKind: 'establishment',
+        kind: 'establishment',
+        mode: synced ? 'linked' : 'manual',
+        lookup: synced ? 'matched' : 'not-checked',
+        names: { en: 'Reviewed shop' },
+      }
+      sqlite
+        .prepare('UPDATE feature SET geometry=?,addressMeta=? WHERE id=?')
+        .run(
+          JSON.stringify({ type: 'Point', coordinates: address.coordinates }),
+          JSON.stringify({ address }),
+          'f',
+        )
+      const original = await createLocalLocation(
+        db,
+        'p',
+        { state: 'unresolved', facts },
+        'creator',
+      )
+      const write = prepareFeatureLocationAssociationWrite(db, {
+        featureId: 'f',
+        projectId: 'p',
+        expectedFeatureModifiedAt: 'original',
+        expectedRevision: null,
+        locationId: original.locationId,
+        factsRevisionId: original.revisionId,
+        locationRevisionId: original.revisionId,
+        actorId: 'editor',
+        overrides: {},
+      })
+      await write.query
+      const destination = synced
+        ? await persistSaanSeoiPlace(db, {
+            ssId: 'canonical-shop',
+            apiVersion: 'api-places-v0.1',
+            releaseId: 'release',
+            snapshotId: 'snapshot',
+            facts: LocationFactsSchema.parse(facts),
+            issues: [],
+            rawSource: { resource: { id: 'canonical-shop' } },
+          })
+        : await createLocalLocation(
+            db,
+            'p',
+            localIdentityFromAddress(
+              'establishment',
+              address.association.names,
+              address,
+              'exclusive',
+            ),
+            'creator',
+          )
+      const changed = await relinkFeatureLocation(db, {
+        featureId: 'f',
+        projectId: 'p',
+        locationId: destination.locationId,
+        revisionId: destination.revisionId,
+        expectedFeatureModifiedAt: 'original',
+        expectedRevision: write.version,
+        actorId: 'editor',
+        nameMode: 'independent',
+      })
+      expect(changed.status).toBe('linked')
+      const loaded = await getAcceptedFeatureLocation(db, 'f', 'p')
+      expect(loaded?.locationId).toBe(destination.locationId)
+      expect(loaded?.ssId).toBe(synced ? 'canonical-shop' : null)
+      if (!synced) expect(loaded?.effective.names.en).toBe('Reviewed shop')
+      const meta = sqlite.prepare("select addressMeta from feature where id='f'").get()
+      expect(JSON.parse(String(meta?.addressMeta)).address).toMatchObject({
+        association: { mode: synced ? 'linked' : 'manual' },
+        overrides: { en: { streetName: 'Reviewed Lane' } },
+      })
+    },
+  )
+
   it('preserves effective facts and explicit choices, records the actor, and rejects stale retries', async () => {
     const { db, sqlite } = setup()
     sqlite
@@ -2810,7 +2928,7 @@ describe('explicit Location reassociation', () => {
     const after = await getAcceptedFeatureLocation(db, 'f', 'p')
     expect(after?.effective).toEqual({
       ...before?.effective,
-      names: { ...before?.effective.names, 'zh-hant': null },
+      names: { ...before?.effective.names, 'zh-Hant': null },
     })
     expect(after?.locationId).toBe(destination.locationId)
     const overrides = JSON.parse(
@@ -2826,7 +2944,7 @@ describe('explicit Location reassociation', () => {
     })
     expect(overrides.brands).toEqual({ mode: 'clear' })
     expect(overrides.names.en).toEqual({ mode: 'override', value: 'Bakery' })
-    expect(overrides.names['zh-hant']).toEqual({ mode: 'clear' })
+    expect(overrides.names['zh-Hant']).toEqual({ mode: 'clear' })
     expect(sqlite.prepare('SELECT * FROM feature').all()).toEqual(featureBefore)
     expect(
       sqlite
@@ -5787,7 +5905,11 @@ describe('structured Location address editor writes', () => {
     const resource = (
       await listLocationResources(db, { id: created.locationId, organisationId: 'p' })
     ).data[0]
-    expect(resource.facts?.names).toEqual({ ...input.names, en: 'Updated bakery' })
+    expect(resource.facts?.names).toEqual({
+      en: 'Updated bakery',
+      ja: 'パン屋',
+      'zh-Hant': '麵包店',
+    })
     expect(resource.facts?.location).toEqual(originalFacts.location)
     expect(
       await updateLocalLocationAddress(db, { ...input, allowSharedBaseline: true }),
@@ -5853,18 +5975,25 @@ describe('structured Location address editor writes', () => {
     const scoped = (
       await listLocationResources(db, { id: source.locationId, organisationId: 'p' })
     ).data[0]
-    expect(scoped.facts?.names).toEqual(input.names)
+    expect(scoped.facts?.names).toEqual({
+      en: 'Reviewed bakery',
+      ja: 'パン屋',
+      'zh-Hans': '面包店',
+    })
     expect(scoped.facts?.location).toEqual(sourceFacts.location)
     const shared = (await listLocationResources(db, { id: source.locationId })).data[0]
-    expect(shared.facts).toEqual(sourceFacts)
+    expect(shared.facts).toEqual({
+      ...sourceFacts,
+      names: { en: 'Bakery', ja: 'パン屋', 'zh-Hant': '麵包店' },
+    })
     const correction = sqlite
       .prepare('SELECT overrides FROM organisationLocationHead WHERE locationId=?')
       .get(source.locationId)
     expect(JSON.parse(correction?.overrides as string)).toEqual({
       names: {
         en: { mode: 'override', value: 'Reviewed bakery' },
-        'zh-hant': { mode: 'clear' },
-        'zh-hans': { mode: 'override', value: '面包店' },
+        'zh-Hant': { mode: 'clear' },
+        'zh-Hans': { mode: 'override', value: '面包店' },
       },
     })
     expect(sqlite.prepare('SELECT count(*) n FROM locationRevision').get()?.n).toBe(1)
@@ -5912,7 +6041,7 @@ describe('structured Location address editor writes', () => {
       await listLocationResources(db, { id: created.locationId, organisationId: 'p' })
     ).data[0]
     expect(resource.facts?.location.geometry.coordinates).toEqual([114.18, 22.31])
-    expect(resource.facts?.names).toEqual({ en: 'New name', 'zh-hant': '新名稱' })
+    expect(resource.facts?.names).toEqual({ en: 'New name', 'zh-Hant': '新名稱' })
     expect(resource.facts?.location.address.authored?.i18n.en).toMatchObject({
       buildingNumberFrom: '12',
       buildingNumberTo: '14',

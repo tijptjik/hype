@@ -9,7 +9,7 @@ import {
 // DRIZZLE
 import { and, or, eq, sql, type SQL } from 'drizzle-orm'
 // ADDRESS
-import { projectFeatureAddress } from '#lib/addresses/featureAddress.js'
+import { projectAutomaticAddress } from '#lib/db/services/automaticAddress.js'
 // API
 import { applyQueryFilters, removeExcludedColumns } from '#lib/api/index.js'
 import { toBooleanOrUndefined } from '#lib/api/services/index.js'
@@ -1035,7 +1035,8 @@ const prepareUserContributedFeatureDraft = async (
     i18n: enrichedI18n as FeatureNew['i18n'],
     properties: enrichedProperties,
   }
-  const validatedFeature = projectFeatureAddress(
+  const validatedFeature = await projectAutomaticAddress(
+    db,
     stage === 'final'
       ? FeatureEntityFormData.parse(draftPayload)
       : FeatureDraftEntityFormData.parse(draftPayload),

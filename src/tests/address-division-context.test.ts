@@ -339,3 +339,31 @@ it('retries rather than combining memberships and options from different publish
   expect(result.options.map(row => row.id)).toEqual(['new'])
   expect(result.memberships.map(row => row.id)).toEqual(['new'])
 })
+
+it('uses the marker catalogue for generated labels while preserving a manual translation', async () => {
+  const { db, insert } = setup()
+  insert('Central', 'macrohood', square)
+  const { refreshAutomaticAddress } = await import(
+    '#lib/db/services/automaticAddress.js'
+  )
+  const { emptyFeatureAddress, setAddressOverride } = await import(
+    '#lib/addresses/featureAddress.js'
+  )
+  const address = setAddressOverride(
+    setAddressOverride(emptyFeatureAddress({}), 'en', 'streetName', 'Chancery Lane'),
+    'en',
+    'buildingNumberExpression',
+    '10',
+  )
+  const rows = {
+    en: { displayAddress: '', displayAddressGen: true },
+    'zh-hant': { displayAddress: 'manual', displayAddressGen: false },
+  }
+  await refreshAutomaticAddress(
+    db,
+    { addressMeta: { address }, geometry: { type: 'Point', coordinates: [1, 1] } },
+    rows,
+  )
+  expect(rows.en.displayAddress).toContain('Central')
+  expect(rows['zh-hant'].displayAddress).toBe('manual')
+})

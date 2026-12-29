@@ -52,6 +52,9 @@ async function setup(
   brands: import('#lib/locations/model.js').LocationBrand[] = [],
 ) {
   const s = setupLifecycleDatabase(true)
+  s.sqlite.exec(
+    'ALTER TABLE featureI18n ADD COLUMN displayAddressGen INTEGER NOT NULL DEFAULT 1',
+  )
   stores.push(s)
   const columns = new Set(
     s.sqlite

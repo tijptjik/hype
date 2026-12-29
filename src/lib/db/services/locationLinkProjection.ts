@@ -1,3 +1,4 @@
+import { refreshAutomaticAddress } from './automaticAddress'
 // DRIZZLE
 import { and, eq, sql } from 'drizzle-orm'
 // SCHEMA
@@ -49,6 +50,12 @@ export async function prepareLinkedLocationProjection(
     data: { geometry: parent.geometry, addressMeta: parent.addressMeta ?? {} },
     i18n: Object.fromEntries(translations.map(row => [row.locale, row])),
   })
+  await refreshAutomaticAddress(
+    db,
+    projection.data,
+    projection.i18n,
+    input.facts.entity?.kind,
+  )
   const guard = sql`EXISTS(SELECT 1 FROM featureLocation WHERE featureId=${input.featureId} AND version=${input.revision})`
   return {
     projection,

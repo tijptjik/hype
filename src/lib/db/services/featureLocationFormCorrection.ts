@@ -1,3 +1,5 @@
+import { canonicalLocationNames } from '#lib/locations/canonicalNames.js'
+import { automaticDivisions } from './automaticAddress'
 // DRIZZLE
 import { sql, type SQL } from 'drizzle-orm'
 // DOMAIN
@@ -107,6 +109,7 @@ export async function prepareFeatureLocationFormCorrection(
   if (profileEdit && profileEdit.expectedRevision !== original.associationVersion)
     throw new Error('LOCATION_CHANGED')
   let overrides = FeatureLocationOverridesSchema.parse(association.acceptedOverrides)
+  if (overrides.names) overrides.names = canonicalLocationNames(overrides.names)
   const beforeOverrides = structuredClone(overrides)
   let organisationChanged = false,
     authorized = false
@@ -197,7 +200,10 @@ export async function prepareFeatureLocationFormCorrection(
       const prior = input.previous.translations[locale]
       if (equalRevisionValue(prior?.title ?? null, row.title)) continue
       overrides.names ??= {}
-      overrides.names[locale] = { mode: 'override', value: row.title.value ?? '' }
+      overrides.names[canonicalContentTag(locale)] = {
+        mode: 'override',
+        value: row.title.value ?? '',
+      }
       organisationChanged = true
       if (comparison.translations[locale])
         comparison.translations[locale].title = structuredClone(row.title)
@@ -206,7 +212,7 @@ export async function prepareFeatureLocationFormCorrection(
   if (input.names) {
     overrides.names ??= {}
     for (const [locale, value] of Object.entries(input.names)) {
-      overrides.names[locale] = { mode: 'override', value }
+      overrides.names[canonicalContentTag(locale)] = { mode: 'override', value }
       if (association.acceptancePolicy?.nameMode !== 'independent') {
         const key = Object.keys(input.content.translations).find(
           key => canonicalContentTag(key) === canonicalContentTag(locale),
@@ -493,8 +499,8 @@ export async function prepareFeatureLocationFormCorrection(
         head?.id ?? null,
       )
       patch.names.value = {
-        ...community.facts.names,
-        ...(patch.names.value as Record<string, string>),
+        ...canonicalLocationNames(community.facts.names),
+        ...canonicalLocationNames(patch.names.value as Record<string, string>),
       }
     }
     const shared = await prepareSharedLocationCorrection(db, {
@@ -564,7 +570,7 @@ export async function prepareFeatureLocationFormCorrection(
       )
         throw new Error('LOCATION_CHANGED')
       if (field === 'names') {
-        merged.names ??= {}
+        merged.names = canonicalLocationNames(merged.names ?? {})
         for (const [locale, choice] of Object.entries(overrides.names ?? {})) {
           if (!equalLocationValue(beforeOverrides.names?.[locale] ?? null, choice))
             merged.names[locale] = choice
@@ -672,19 +678,31 @@ export async function prepareFeatureLocationFormCorrection(
           matchStatus: effective.location.address.status,
           overrides: {},
         })
+        input.content.placement.addressMeta = {
+          ...input.content.placement.addressMeta,
+          address,
+        } as typeof input.content.placement.addressMeta
+      }
+      const address = FeatureAddressSchema.safeParse(
+        input.content.placement.addressMeta?.address,
+      ).data
+      if (address) {
+        const geometry = input.content.placement.geometry
+        const divisions = await automaticDivisions(db, address, geometry)
         for (const [locale, tag] of Object.entries(ADDRESS_LOCALES)) {
           const key = Object.keys(input.content.translations).find(
             key => canonicalContentTag(key) === canonicalContentTag(tag),
           )
           if (!key) continue
           const row = input.content.translations[key]
+          if (!resetAddress && !row.address.generated) continue
           row.address = {
             value: getAddressDisplay(
               address,
               locale as keyof typeof ADDRESS_LOCALES,
-              [],
+              divisions,
               sources.facts.entity?.kind,
-              effective.location.geometry.coordinates,
+              geometry.type === 'Point' ? geometry.coordinates : null,
             ),
             generated: true,
             properties: {},
@@ -692,10 +710,6 @@ export async function prepareFeatureLocationFormCorrection(
           if (comparison.translations[key])
             comparison.translations[key].address = structuredClone(row.address)
         }
-        input.content.placement.addressMeta = {
-          ...input.content.placement.addressMeta,
-          address,
-        } as typeof input.content.placement.addressMeta
       }
       comparison.placement = structuredClone(input.content.placement)
     }

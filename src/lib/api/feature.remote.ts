@@ -40,7 +40,7 @@ import { nanoid } from 'nanoid'
 import { updateFeatureRevisionState } from '#lib/db/services/featureStateRevision.js'
 // ADDRESS
 import { validateAddressDivisionOverrides } from '#lib/db/services/addressDivisions.js'
-import { projectFeatureAddress } from '#lib/addresses/featureAddress.js'
+import { projectAutomaticAddress } from '#lib/db/services/automaticAddress.js'
 // API
 import { publicationPreviewConditions } from './services/publicationPreview.js'
 import { scheduleFeatureMtr } from '#lib/api/services/feature-mtr.js'
@@ -594,8 +594,16 @@ export const featureForm = guardedForm('unchecked', async (input, ctx) => {
   let data: FeatureFormPatch = { ...params.data }
   if (params.meta?.mode === 'create' || data.geometry !== undefined)
     data.geometry = normalizeFeatureFormGeometry(data.geometry)
-  if (data.geometry !== undefined && data.i18n !== undefined)
-    data = projectFeatureAddress({ ...data, geometry: data.geometry, i18n: data.i18n })
+  if (
+    params.meta?.mode === 'create' &&
+    data.geometry !== undefined &&
+    data.i18n !== undefined
+  )
+    data = await projectAutomaticAddress(db, {
+      ...data,
+      geometry: data.geometry,
+      i18n: data.i18n,
+    })
   const hasSubmittedProperties = suppliedModelTab(params, 'fields', 'properties')
 
   if (
@@ -929,7 +937,7 @@ export const featureForm = guardedForm('unchecked', async (input, ctx) => {
     submittedProperties = (currentEntity.properties ?? []) as typeof submittedProperties
   // Project a submitted location against accepted translations without requiring Profile controls.
   if (data.geometry !== undefined || data.addressMeta !== undefined) {
-    const projected = projectFeatureAddress({
+    const projected = await projectAutomaticAddress(db, {
       ...data,
       geometry: data.geometry ?? current.geometry ?? {},
       addressMeta:

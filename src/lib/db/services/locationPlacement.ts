@@ -1,3 +1,4 @@
+import { automaticDivisions } from './automaticAddress'
 import { locationRulesForOrigin } from '#lib/locations/model.js'
 import { canonicalLocationSQL } from './locationRedirect'
 import { RelationshipEvidenceSchema } from '#lib/locations/relationships.js'
@@ -773,6 +774,7 @@ export async function decideLocationPlacement(
       })
       .where(and(eq(feature.id, parent.id), applied)),
   ]
+  const divisions = await automaticDivisions(db, nextAddress, newGeometry)
   // Locale address projections are updated without changing titles, descriptions or other translations.
   for (const [locale] of Object.entries(ADDRESS_LOCALES))
     queries.push(
@@ -782,7 +784,7 @@ export async function decideLocationPlacement(
           displayAddress: getAddressDisplay(
             nextAddress,
             locale as keyof typeof ADDRESS_LOCALES,
-            [],
+            divisions,
             undefined,
             newGeometry.coordinates,
           ),
@@ -790,7 +792,13 @@ export async function decideLocationPlacement(
         .where(
           and(
             eq(featureI18n.featureId, parent.id),
-            eq(featureI18n.locale, locale as keyof typeof ADDRESS_LOCALES),
+            eq(
+              featureI18n.locale,
+              ADDRESS_LOCALES[
+                locale as keyof typeof ADDRESS_LOCALES
+              ] as typeof featureI18n.$inferSelect.locale,
+            ),
+            eq(featureI18n.displayAddressGen, true),
             applied,
           ),
         ),
@@ -846,11 +854,15 @@ export async function decideLocationPlacement(
       })
       accepted.memberships = await readFeatureLocationRevisionMemberships(db, accepted)
       for (const locale of Object.keys(ADDRESS_LOCALES)) {
-        if (content.translations[locale])
-          content.translations[locale].address.value = getAddressDisplay(
+        const row =
+          content.translations[
+            ADDRESS_LOCALES[locale as keyof typeof ADDRESS_LOCALES]
+          ] ?? content.translations[locale]
+        if (row?.address.generated)
+          row.address.value = getAddressDisplay(
             nextAddress,
             locale as keyof typeof ADDRESS_LOCALES,
-            [],
+            divisions,
             undefined,
             newGeometry.coordinates,
           )
