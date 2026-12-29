@@ -54,6 +54,22 @@ describe('People appearance boundaries', () => {
     })
     expect(person.name['zh-hant']).toBe('甲')
   })
+  it('inherits, replaces and hides professional links without exposing private contacts', () => {
+    const record = profile.parse({
+      ...person,
+      socials: { professionalProfile: 'https://example.org/staff' },
+    })
+    const resolve = (socials: typeof credit.socials) =>
+      resolveAppearance(record, { ...credit, socials })
+    expect(resolve({})?.socials).toEqual([
+      { key: 'professionalProfile', url: 'https://example.org/staff' },
+    ])
+    expect(resolve({ professionalProfile: null })?.socials).toEqual([])
+    expect(
+      resolve({ professionalProfile: 'https://example.org/guest' })?.socials[0]?.url,
+    ).toBe('https://example.org/guest')
+    expect(resolve({})).not.toHaveProperty('email')
+  })
   it('rejects invalid contact fields and image selections', () => {
     for (const patch of [
       { email: 'bad' },

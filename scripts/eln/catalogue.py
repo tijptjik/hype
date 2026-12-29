@@ -223,7 +223,7 @@ def rehearse(path, actor):
             apply_file(db, number)
     upgrade(db, actor)
     for n in range(2):
-        for number in ["0301", "0302", "0303", "0304", "0305", "0306", "0307", "0308", "0309", "0310", "0311"]:
+        for number in ["0301", "0302", "0303", "0304", "0305", "0306", "0307", "0308", "0309", "0310", "0311", "0312"]:
             apply_file(db, number)
         stats = [
             db.execute(query).fetchall()

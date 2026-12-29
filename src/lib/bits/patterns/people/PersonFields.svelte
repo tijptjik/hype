@@ -151,14 +151,16 @@ const stored = $derived([
     <summary>Social links</summary>
     {#each socialKeys as key (key)}
       <div class="my-2 flex flex-wrap items-center gap-2">
-        <span class="capitalize">{key}</span>
+        <span class="capitalize"
+          >{key === 'professionalProfile' ? 'Professional profile' : key}</span
+        >
         {#if override}
           {@render mode(value.socials, key, '')}
         {/if}
         {#if !override || value.socials[key] != null}
           <input
             type="url"
-            aria-label={key}
+            aria-label={key === 'professionalProfile' ? 'Professional profile' : key}
             placeholder="https://"
             class={input}
             value={value.socials[key] ?? ''}

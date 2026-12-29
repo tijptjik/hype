@@ -14,6 +14,7 @@ const image = z
   .regex(/^[a-zA-Z0-9_-]*$/)
 export const socialKeys = [
   'website',
+  'professionalProfile',
   'instagram',
   'facebook',
   'linkedin',

@@ -203,7 +203,11 @@ const text = [
             {#each credit.socials as social (social.key)}
               <p>
                 <a href={social.url} rel="noopener noreferrer"
-                  >{localized(credit.name)} · {social.key} ↗</a
+                  >{localized(credit.name)} ·
+                  {social.key === 'professionalProfile'
+                    ? t('Professional profile')
+                    : social.key}
+                  ↗</a
                 >
               </p>
             {/each}

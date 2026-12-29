@@ -36,6 +36,7 @@ const translations = {
   Awards: ['獎項', '奖项'],
   'About the author': ['作者簡介', '作者简介'],
   'Portrait of': ['肖像', '肖像'],
+  'Professional profile': ['專業簡介', '专业简介'],
   'Read by': ['朗讀者', '朗读者'],
   'Performed by': ['演出者', '演出者'],
   'Edition sources': ['版本資料來源', '版本资料来源'],
