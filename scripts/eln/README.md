@@ -206,3 +206,38 @@ Migration `0133_project_image_publication.sql` was applied only to the local dat
 with backup `/tmp/hype-before-image-policy-20261020T173647.sqlite`. Both policies are
 enabled for ELN. Ghostsigns and Independent Bookstores retain automatic publication but
 have automatic first-image classification disabled. No production state changed.
+
+## Annual programmes and historical timetables
+
+Run `dev-check python3 scripts/eln/editions.py COPY.sqlite` after 0295 for a dry run.
+Add `--rehearse` for two imports and a restore. The CLI opens the supplied database
+read-only and works on a temporary backup. The migration entry point is
+`migrate(db, apply=True)` on an explicitly selected migrated connection. Stop writers,
+take a consistent backup and verify the inventory before rollout. Restore that backup
+with writers still stopped for rollback. Never delete immutable revisions. After writers
+resume, use compensating revisions instead. No Feature, translation, image, URL or
+Location is replaced. Missing current bindings are reported separately from the venue
+evidence in venue-names.json. There is no verified annual artwork in the import, so
+leave it unset. Book covers belong to their stops.
+
+Dates use Asia/Hong_Kong. The revised editorial instruction supersedes historical
+session patterns. Each stop has nine starts from 18:00 through 22:00 inclusive. Duration
+is unknown. Programme date bounds represent the calendar day only. The schedule
+references the programme independently of marker presentation. The previous session
+patterns remain documented below as source discrepancies.
+
+- [16 November 2024](https://iichongkong.esteri.it/en/gli_eventi/calendario/literature-night-hong-kong-2024-free-event/)
+  had six explicitly timed 30-minute sessions starting at 15:30 through 18:00.
+- [17 September 2025](https://www.festival.org.hk/newsdetails/european-literature-night-2025/)
+  and [Bookazine](https://bookazine.com.hk/pages/european-literature-night-2025) agree
+  on 18:00–22:30 at half-hour intervals. Use the nine common starts through 22:00.
+  [Spain](https://www.exteriores.gob.es/Consulados/hongkong/en/Comunicacion/Noticias/Paginas/Articulos/20250818_not1.aspx)
+  explicitly describes ten-minute performances but also lists 17:30. Defer that disputed
+  extra start. The festival describes the ten minutes as approximate.
+- [27 February 2026](https://www.goethe.de/ins/hon/en/bib/el6.html) explicitly lists ten
+  readings of ten minutes from 18:00 through 22:30, ending 22:40.
+- The separate [2027 reconciliation](import-2027.md) supplies 20 February 2027. Preserve
+  the nine linked schedules and their existing override revisions. Do not infer a
+  duration for newly generated readings from those existing overrides. Retain
+  publication states. Defer unreconciled placeholders, withdrawn Belgium and Finland and
+  the unmatched Bookazine Social record.
