@@ -1,6 +1,8 @@
 <script lang="ts">
 // SVELTE
 import { untrack } from 'svelte'
+// SITE
+import { languages, labels } from './language'
 // FEATURES
 import { countryFlagCodes } from '../../features/countryFlags'
 // TYPES
@@ -10,33 +12,56 @@ let {
   prefix,
 }: { data: NonNullable<Awaited<ReturnType<typeof programme>>>; prefix: string } =
   $props()
-const { edition: e, stops, selected, base, code, years } = untrack(() => data)
-const date = new Intl.DateTimeFormat('en-GB', {
-  dateStyle: 'full',
-  timeZone: 'UTC',
-}).format(new Date(e.start.slice(0, 10)))
+const { locale, edition: e, stops, selected, base, code, years } = untrack(() => data)
+const t = labels(locale)
+const suffix = locale === 'en' ? '' : '?lang=' + locale
+const regions = new Intl.DisplayNames([locale], { type: 'region' })
+const countryName = (name: string, original?: string): string => {
+  if (locale === 'en' || name !== original) return name
+  const codes = countryFlagCodes(name)
+  return codes.length
+    ? codes.map(code => regions.of(code.toUpperCase())).join('、')
+    : name
+}
+const localized = (values?: Record<string, string>) =>
+  values?.[locale]?.trim() || values?.en
+const admission = e.admission === 'Free admission' ? t('Free admission') : e.admission
+const formatDate = (raw: string): string =>
+  new Intl.DateTimeFormat(locale === 'en' ? 'en-GB' : locale, {
+    dateStyle: 'full',
+    timeZone: 'UTC',
+  }).format(new Date(raw.slice(0, 10)))
+const date = formatDate(e.start)
+const publication = (raw: string) =>
+  locale === 'en'
+    ? raw
+    : raw.replace(
+        /^(\d{4})(?:-(\d\d))?(?:-(\d\d))?$/,
+        (_, y, m, d) =>
+          y + '年' + (m ? Number(m) + '月' : '') + (d ? Number(d) + '日' : ''),
+      )
 const archived =
   e.end.slice(0, 10) <
   new Intl.DateTimeFormat('sv-SE', { timeZone: e.zone || 'Asia/Hong_Kong' }).format(
     new Date(),
   )
 const listing = selected ? '/' + selected.slug : ''
-const link = untrack(() => prefix) + base + listing
+const link = untrack(() => prefix) + base + listing + suffix
 const times = [...new Set(stops.flatMap(s => s.times))].sort()
 const title = selected?.title || e.title
 const books = stops.some(s => s.author || s.reader)
 const text = [
   e.title,
   date,
-  selected?.country,
+  selected?.country && countryName(selected.country, selected.originalCountry),
   selected?.title,
-  selected?.author && 'By ' + selected.author,
-  selected?.reader && 'Read by ' + selected.reader,
+  selected?.author && t('By') + ' ' + selected.author,
+  selected?.reader && t('Read by') + ' ' + selected.reader,
   selected?.bio,
   selected?.venue,
   selected?.map,
   selected?.times.join(' · '),
-  e.admission,
+  admission,
 ]
   .filter(Boolean)
   .join('\n')
@@ -47,8 +72,8 @@ const text = [
   <link rel="canonical" href={'https://events.hype.hk' + base + listing}>
   <meta name="description" content={selected?.synopsis || e.intro || title}>
 </svelte:head>
-{#snippet country(name: string)}
-  {#each countryFlagCodes(name) as code (code)}
+{#snippet country(name: string, original?: string)}
+  {#each countryFlagCodes(original || name) as code (code)}
     <img
       src={'/flags/' + code + '.svg'}
       width="22"
@@ -57,19 +82,57 @@ const text = [
       aria-hidden="true"
     >
   {/each}
-  {name}
+  {countryName(name, original)}
 {/snippet}
 <header>
-  <a href={prefix + base}>HYPE <span> / Events</span></a>
-  <span>{archived ? 'Archive' : 'Programme'} · {e.year || e.start.slice(0, 4)}</span>
+  <a href={prefix + base + suffix}>HYPE <span> / {t('Events')}</span></a>
+  <span
+    >{archived ? t('Archive') : t('Programme')} · {e.year || e.start.slice(0, 4)}</span
+  >
+  <details data-preferences>
+    <summary aria-label={t('Preferences')} title={t('Preferences')}>
+      <svg
+        aria-hidden="true"
+        width="23"
+        height="23"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.8"
+        stroke-linecap="round"
+      >
+        <path d="M3 6h5m4 0h9M3 12h11m4 0h3M3 18h3m4 0h11" />
+        <circle cx="10" cy="6" r="2" />
+        <circle cx="16" cy="12" r="2" />
+        <circle cx="8" cy="18" r="2" />
+      </svg>
+    </summary>
+    <div>
+      <label
+        >{t('Language')}
+        <select aria-label={t('Language')} data-language>
+          {#each Object.entries(languages) as [tag, label]}
+            <option lang={tag} selected={locale === tag} value={tag}>{label}</option>
+          {/each}
+        </select></label
+      >
+      <button type="button" aria-pressed="false" data-theme-toggle>
+        {t('Dark mode')}
+      </button>
+    </div>
+  </details>
 </header>
 <main>
   <div class="mast">
-    <h1><a href={prefix + base}>{e.title}</a></h1>
+    <h1><a href={prefix + base + suffix}>{e.title}</a></h1>
     {#if years.length > 1}
       <label
-        >Edition
-        <select aria-label="Edition" data-root={prefix + '/' + code + '/'}>
+        >{t('Edition')}
+        <select
+          aria-label={t('Edition')}
+          data-suffix={suffix}
+          data-root={prefix + '/' + code + '/'}
+        >
           {#each years as year (year)}
             <option selected={e.year === year}>{year}</option>
           {/each}
@@ -82,35 +145,44 @@ const text = [
     {#if e.start.length > 10 && e.start.slice(11, 16) !== '00:00'}
       <span
         >{e.start.slice(11, 16)} –
-        {e.end.slice(0, 10) !== e.start.slice(0, 10) ? e.end.slice(0, 10) : ''}
+        {e.end.slice(0, 10) !== e.start.slice(0, 10) ? formatDate(e.end) : ''}
         {e.end.slice(11, 16)}</span
       >
     {/if}
-    <span>{e.admission || 'Admission · Not specified'}</span>
+    <span>{admission || t('Admission · Not specified')}</span>
     {#if e.venue}
       <span>{e.venue}</span>
     {/if}
   </div>
   {#if selected}
-    <a class="back" href={prefix + base}>← Full programme</a>
+    <a class="back" href={prefix + base + suffix}>← {t('Full programme')}</a>
     <article>
       <div>
-        <small>{@render country(selected.country || 'Programme')}</small>
+        <small
+          >{@render country(
+            selected.country || t('Programme'),
+            selected.originalCountry,
+          )}</small
+        >
         {#if selected.cover}
-          <img src={selected.cover} alt={'Cover of ' + selected.title} decoding="async">
+          <img
+            src={selected.cover}
+            alt={t('Cover of') + ' ' + selected.title}
+            decoding="async"
+          >
         {/if}
         <h2>{selected.title}</h2>
         {#if selected.author}
-          <em>by {selected.author}</em>
+          <em>{t('By')} {selected.author}</em>
         {/if}
         {#if selected.publicationDate}
-          <p>Published {selected.publicationDate}</p>
+          <p>{t('Published')} {publication(selected.publicationDate)}</p>
         {/if}
         {#if selected.host}
-          <p>Hosted by {selected.host}</p>
+          <p>{t('Hosted by')} {selected.host}</p>
         {/if}
         {#if selected.awards.length}
-          <h3>Awards</h3>
+          <h3>{t('Awards')}</h3>
           <ul>
             {#each selected.awards as award}
               <li>{award}</li>
@@ -122,7 +194,7 @@ const text = [
         {/if}
         {#if selected.authorBio}
           <details>
-            <summary>About the author</summary>
+            <summary>{t('About the author')}</summary>
             <p>{selected.authorBio}</p>
           </details>
         {/if}
@@ -131,34 +203,34 @@ const text = [
             {#if selected.portrait}
               <img
                 src={selected.portrait}
-                alt={'Portrait of ' + selected.reader}
+                alt={t('Portrait of') + ' ' + selected.reader}
                 decoding="async"
               >
             {/if}
-            Read by {selected.reader}
+            {t('Read by')} {selected.reader}
           </h3>
         {/if}
-        {#if selected.performer?.name.en}
-          <h3>Performed by {selected.performer.name.en}</h3>
-          <p>{selected.performer.bio.en || ''}</p>
+        {#if selected.performer && localized(selected.performer.name)}
+          <h3>{t('Performed by')} {localized(selected.performer.name)}</h3>
+          <p>{localized(selected.performer.bio) || ''}</p>
         {/if}
         {#each [selected.writer, selected.readerCredit, selected.performer] as credit}
-          {#if credit?.name.en}
-            {#if credit.title.en}
-              <p>{credit.name.en} · {credit.title.en}</p>
+          {#if credit && localized(credit.name)}
+            {#if localized(credit.title)}
+              <p>{localized(credit.name)} · {localized(credit.title)}</p>
             {/if}
             {#if credit.portrait && credit !== selected.readerCredit}
               <img
                 src={'https://hype.hk/api/images/revisions/' +
                   encodeURIComponent(credit.portrait) +
                   '?t=c_fill,h_256,w_256'}
-                alt={'Portrait of ' + credit.name.en}
+                alt={t('Portrait of') + ' ' + localized(credit.name)}
               >
             {/if}
             {#each credit.socials as social (social.key)}
               <p>
                 <a href={social.url} rel="noopener noreferrer"
-                  >{credit.name.en} · {social.key} ↗</a
+                  >{localized(credit.name)} · {social.key} ↗</a
                 >
               </p>
             {/each}
@@ -168,7 +240,7 @@ const text = [
           <p>{selected.bio}</p>
         {/if}
         {#if selected.sources.length}
-          <h3>Edition sources</h3>
+          <h3>{t('Edition sources')}</h3>
           <ul>
             {#each selected.sources as link (link.id)}
               <li><a href={link.url} rel="noopener noreferrer">{link.label} ↗</a></li>
@@ -178,14 +250,14 @@ const text = [
       </div>
       <aside>
         {#if selected.venue}
-          <small>Venue</small>
+          <small>{t('Venue')}</small>
           <h3>{selected.venue}</h3>
         {:else if books}
-          <p>Venue to be confirmed</p>
+          <p>{t('Venue to be confirmed')}</p>
         {/if}
-        <a href={selected.map}>Open on Hype ↗</a>
+        <a href={selected.map}>{t('Open on Hype')} ↗</a>
         {#if selected.times.length}
-          <h3>{books ? 'Reading times' : 'Times'}</h3>
+          <h3>{books ? t('Reading times') : t('Times')}</h3>
           <div class="times">
             {#each selected.times as time}
               <time>{time}</time>
@@ -202,28 +274,32 @@ const text = [
         {/if}
         {#if stops.length}
           <a class="cta" href="#programme"
-            >{books ? 'Explore books' : 'Explore programme'} ↓</a
+            >{books ? t('Explore books') : t('Explore programme')} ↓</a
           >
         {/if}
       </div>
       <div aria-hidden="true" class="print"><i></i><i></i><i></i><i></i><i></i></div>
     </section>
     {#if stops.some(s => s.country)}
-      <nav aria-label="Participating countries">
-        <small>Participating countries</small>
+      <nav aria-label={t('Participating countries')}>
+        <small>{t('Participating countries')}</small>
         {#each stops as s (s.slug)}
           {#if s.country}
-            <a href={prefix + base + '/' + s.slug}>{@render country(s.country)}</a>
+            <a href={prefix + base + '/' + s.slug + suffix}
+              >{@render country(s.country, s.originalCountry)}</a
+            >
           {/if}
         {/each}
       </nav>
     {/if}
     {#if stops.length}
-      <h2 id="programme">{books ? 'Books' : 'Programme'} <sup>{stops.length}</sup></h2>
+      <h2 id="programme">
+        {books ? t('Books') : t('Programme')} <sup>{stops.length}</sup>
+      </h2>
       {#if times.length}
         <div class="times">
-          <small>Filter by time</small
-          ><button type="button" aria-pressed="true" data-time="">All</button>
+          <small>{t('Filter by time')}</small
+          ><button type="button" aria-pressed="true" data-time="">{t('All')}</button>
           {#each times as time}
             <button type="button" aria-pressed="false" data-time={time}>{time}</button>
           {/each}
@@ -233,15 +309,15 @@ const text = [
         {#each stops as s, index (s.slug)}
           <a
             class="book"
-            href={prefix + base + '/' + s.slug}
+            href={prefix + base + '/' + s.slug + suffix}
             data-starts={JSON.stringify(s.times)}
           >
             <small
               >{String(index + 1).padStart(2, '0')} /
-              {@render country(s.country || 'Programme')} ↗</small
+              {@render country(s.country || t('Programme'), s.originalCountry)} ↗</small
             >
             {#if s.cover}
-              <img src={s.cover} alt={'Cover of ' + s.title} decoding="async">
+              <img src={s.cover} alt={t('Cover of') + ' ' + s.title} decoding="async">
             {/if}
             <h3>{s.title}</h3>
             {#if s.author}
@@ -252,15 +328,15 @@ const text = [
                 {#if s.portrait}
                   <img
                     src={s.portrait}
-                    alt={'Portrait of ' + s.reader}
+                    alt={t('Portrait of') + ' ' + s.reader}
                     decoding="async"
                   >
                 {/if}
-                Read by {s.reader}
+                {t('Read by')} {s.reader}
               </p>
             {/if}
             <div>
-              {s.venue || (books ? 'Venue to be confirmed' : '')}
+              {s.venue || (books ? t('Venue to be confirmed') : '')}
               {#if s.times.length}
                 <strong
                   >{s.times[0]}{s.times.length > 1
@@ -276,10 +352,14 @@ const text = [
   {/if}
   <footer>
     {#if selected}
-      <button type="button" data-copy={text}>Copy listing</button>
+      <button type="button" data-copy={text}>{t('Copy listing')}</button>
     {/if}
-    <button type="button" data-link={link}>Copy permanent link</button>
-    <a href={link}>Permalink ↗</a>
-    <output aria-live="polite"></output>
+    <button type="button" data-link={link}>{t('Copy permanent link')}</button>
+    <a href={link}>{t('Permalink')} ↗</a>
+    <output
+      aria-live="polite"
+      data-copied={t('Copied')}
+      data-prompt={t('Copy this text')}
+    ></output>
   </footer>
 </main>

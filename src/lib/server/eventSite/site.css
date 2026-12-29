@@ -1,11 +1,22 @@
 * {
   box-sizing: border-box;
 }
+:root {
+  color-scheme: light dark;
+  --paper: light-dark(#fff8e9, #141429);
+  --ink: light-dark(#191940, #fff8e9);
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
 body {
   margin: auto;
-  width: min(1120px, 90%);
-  background: #fff8e9;
-  color: #191940;
+  width: min(1200px, 90%);
+  background: var(--paper);
+  color: var(--ink);
   font: 17px / 1.5 system-ui;
   overflow-wrap: anywhere;
 }
@@ -24,6 +35,78 @@ header {
   justify-content: space-between;
   padding: 1.2rem 0;
   border-bottom: 2px solid;
+}
+header details {
+  position: relative;
+  margin: 0;
+  white-space: normal;
+}
+header summary {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid;
+  border-radius: 50%;
+  list-style: none;
+}
+header summary::-webkit-details-marker {
+  display: none;
+}
+header details[open] summary {
+  background: var(--ink);
+  color: var(--paper);
+}
+header details > div {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 0.6rem);
+  z-index: 1;
+  display: grid;
+  gap: 1rem;
+  width: min(15rem, 85vw);
+  padding: 1rem;
+  border: 1px solid;
+  border-radius: 1.25rem;
+  background: var(--paper);
+  box-shadow: 0 12px 30px #11112533;
+}
+header button {
+  justify-content: space-between;
+}
+header select {
+  font-size: 0.9rem;
+  min-height: 44px;
+}
+header button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  font-size: 0.85rem;
+}
+header button::after {
+  content: "";
+  width: 1.8rem;
+  height: 1rem;
+  border: 1px solid;
+  border-radius: 1rem;
+  background: radial-gradient(
+    circle at 0.5rem center,
+    currentColor 0.3rem,
+    transparent 0.34rem
+  );
+}
+header button[aria-pressed="true"]::after {
+  background-position: 0.8rem 0;
+}
+:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+}
+section p,
+article p {
+  max-width: 66ch;
 }
 header a,
 small,
@@ -123,8 +206,8 @@ em {
 .cta,
 button:hover,
 button[aria-pressed="true"] {
-  background: #191940;
-  color: white;
+  background: var(--ink);
+  color: var(--paper);
 }
 .cta,
 .back {
@@ -176,7 +259,7 @@ time {
 }
 .book,
 aside {
-  background: #191940;
+  background: light-dark(#191940, #31315b);
   color: #fff8e9;
   padding: 1.6rem;
   border-left: 8px double;
@@ -191,16 +274,16 @@ aside {
 }
 .book:nth-child(3n + 2),
 aside {
-  background: #ff8059;
-  color: #191940;
+  background: light-dark(#ff8059, #542d30);
+  color: var(--ink);
 }
 .book:nth-child(3n) {
-  background: #b9d9fc;
-  color: #191940;
+  background: light-dark(#b9d9fc, #233e5d);
+  color: var(--ink);
 }
 .book:hover,
 .book:focus-visible {
-  outline: 3px solid #191940;
+  outline: 3px solid var(--ink);
   outline-offset: 3px;
 }
 .book div {
@@ -228,6 +311,13 @@ footer {
   margin: 2rem 0;
 }
 @media (max-width: 700px) {
+  header {
+    gap: 0.5rem;
+  }
+  header > span {
+    order: 1;
+    width: 100%;
+  }
   section,
   article {
     grid-template-columns: 1fr;

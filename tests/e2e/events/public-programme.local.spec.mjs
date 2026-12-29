@@ -11,7 +11,12 @@ test('public archive, book links and copy controls @mobile', async ({
   const response = await page.goto('/event-preview/eln')
   expect(response.status()).toBe(200)
   expect(response.headers()['set-cookie']).toBeUndefined()
-  await expect(page.locator('option')).toHaveText(['2027', '2026', '2025', '2024'])
+  await expect(page.locator('select[data-root] option')).toHaveText([
+    '2027',
+    '2026',
+    '2025',
+    '2024',
+  ])
   await expect(page.locator('[data-starts]')).toHaveCount(9)
   await expect(page.getByText('Free admission')).toBeVisible()
   await expect(page.locator('body')).not.toContainText(/Asia\/Hong_Kong|HKT|UTC/)
@@ -88,4 +93,105 @@ test('public archive, book links and copy controls @mobile', async ({
   await page.goto('/event-preview/eln/2026/belgium-slovenia')
   await expect(page.locator('article small img')).toHaveCount(2)
   expect((await page.request.get('/event-preview/eln/2024/spain')).status()).toBe(404)
+})
+
+test('programme width and system or explicit colour scheme', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.goto('/event-preview/eln/2027')
+  const toggle = page.locator('[data-theme-toggle]')
+  const menu = page.locator('header summary')
+  const check = async (dark, width) => {
+    await expect(toggle).toHaveAttribute('aria-pressed', String(dark))
+    await expect(page.locator('body')).toHaveCSS(
+      'background-color',
+      dark ? 'rgb(20, 20, 41)' : 'rgb(255, 248, 233)',
+    )
+    expect(
+      await page.locator('main').evaluate(el => el.getBoundingClientRect().width),
+    ).toBeCloseTo(
+      Math.min(
+        width,
+        await page.evaluate(() => document.documentElement.clientWidth * 0.9),
+      ),
+      1,
+    )
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+    ).toBe(true)
+  }
+  await check(true, 1200)
+  await page.emulateMedia({ colorScheme: 'light' })
+  await check(false, 1200)
+  await menu.press('Enter')
+  await toggle.press('Space')
+  await page.keyboard.press('Escape')
+  await expect(menu).toBeFocused()
+  await check(true, 1200)
+  await page.getByRole('navigation').getByText('Spain').click()
+  await expect(page.locator('article')).toBeVisible()
+  await check(true, 1200)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await check(true, 351)
+  await menu.click()
+  await toggle.click()
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.reload()
+  await check(false, 351)
+  await page.getByText('Full programme', { exact: false }).click()
+  await check(false, 351)
+})
+
+test('guest preferences inherit Hype defaults without changing them @mobile', async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await page.goto('/event-preview/eln/2027')
+  await page.evaluate(() => {
+    localStorage.setItem('hype-theme', 'hype-black')
+    localStorage.setItem('PARAGLIDE_LOCALE', 'zh-hant')
+  })
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.reload()
+  await expect(page.locator('html')).toHaveAttribute('lang', 'zh-hant')
+  await expect(page.getByText('免費入場')).toBeVisible()
+  await expect(page.locator('[data-theme-toggle]')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await page.getByRole('navigation').getByText('西班牙').click()
+  await expect(page).toHaveURL(/2027\/spain\?lang=zh-hant/)
+  await expect(page.getByRole('heading', { name: 'The Family' })).toBeVisible()
+  await page.getByText('複製節目資料').click()
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toContain('2027年2月20日')
+  await expect(page.getByText('已複製')).toBeVisible()
+  await page.setViewportSize({ width: 390, height: 844 })
+  const menu = page.locator('header summary')
+  await menu.click()
+  await page.getByRole('button', { name: '深色模式' }).click()
+  await page.getByLabel('語言').selectOption('zh-hans')
+  await expect(page.getByText('免费入场')).toBeVisible()
+  await page.reload()
+  await expect(page.locator('[data-theme-toggle]')).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  )
+  await page.getByLabel('年份').selectOption('2025')
+  await expect(page).toHaveURL(/eln\/2025\?lang=zh-hans/)
+  await expect(page.getByRole('heading', { name: '欧洲文学之夜' })).toBeVisible()
+  await menu.click()
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+  ).toBe(true)
+  await page.getByLabel('语言').selectOption('en')
+  await expect(page.getByLabel('Edition')).toBeVisible()
+  expect(
+    await page.evaluate(() => [
+      localStorage.getItem('hype-theme'),
+      localStorage.getItem('PARAGLIDE_LOCALE'),
+    ]),
+  ).toEqual(['hype-black', 'zh-hant'])
 })

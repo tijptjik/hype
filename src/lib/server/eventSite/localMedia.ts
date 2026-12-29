@@ -41,11 +41,13 @@ export async function localMedia(stop: {
   reader?: string
   cover?: string
   portrait?: string
+  originalTitle?: string
+  originalReader?: string
   blockPreviewPhoto?: boolean
 }): Promise<void> {
   const inventory = await manifests['/scripts/eln/data/2027/manifest.json']?.()
   const source = inventory?.records.find(
-    r => r.featureId === stop.id && r.book.title === stop.title,
+    r => r.featureId === stop.id && r.book.title === (stop.originalTitle ?? stop.title),
   )
   if (source) {
     stop.cover ??= await inline({
@@ -58,14 +60,17 @@ export async function localMedia(stop: {
       !stop.portrait &&
       photo &&
       stop.reader &&
-      source.speaker.name === stop.reader
+      source.speaker.name === (stop.originalReader ?? stop.reader)
     )
       stop.portrait = await inline({ ...photo, path: '2027/' + photo.path })
     return
   }
   const { books } = await import('../../../../scripts/eln/data/backfill.json')
   const book = books.find(
-    b => b.id === stop.id && b.title === stop.title && b.edition < 2027,
+    b =>
+      b.id === stop.id &&
+      b.title === (stop.originalTitle ?? stop.title) &&
+      b.edition < 2027,
   )
   if (!book) return
   const { default: covers } = await import('../../../../scripts/eln/data/covers.json')

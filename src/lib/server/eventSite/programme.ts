@@ -7,6 +7,7 @@ import { getAdminMapHref } from '../../navigation/adminMapLink'
 import details from './editionDetails.json'
 import legacy from './legacy.json'
 // TYPES
+import type { Language } from './language'
 import type { D1Database } from '@cloudflare/workers-types'
 
 // TOC • public edition discovery • listing projection • permanent links
@@ -29,6 +30,7 @@ type Row = {
   id: string
   cover: string | null
   title: string
+  translatedTitle: string | null
   address: string | null
   venueName: string | null
   venueAddress: string | null
@@ -39,10 +41,10 @@ type Row = {
 
 // An explicit series convention prevents unrelated programmes in a project joining the archive.
 const editions = `SELECT e.id,p.id project,NULL layer,
- json_extract(e.content,'$.translations.en.title') title,
- coalesce(nullif(json_extract(e.content,'$.translations.en.description'),''),(
- SELECT i.description FROM programmeLayer pl JOIN layer l ON l.id=pl.layerId
- JOIN layerI18n i ON i.layerId=l.id AND i.locale='en' WHERE pl.programmeId=e.id
+ coalesce(nullif(json_extract(e.content,'$.translations.'||?3||'.title'),''),json_extract(e.content,'$.translations.en.title')) title,
+ coalesce(nullif(json_extract(e.content,'$.translations.'||?3||'.description'),''),nullif(json_extract(e.content,'$.translations.en.description'),''),(
+ SELECT coalesce(nullif(local.description,''),i.description) FROM programmeLayer pl JOIN layer l ON l.id=pl.layerId
+ JOIN layerI18n i ON i.layerId=l.id AND i.locale='en' LEFT JOIN layerI18n local ON local.layerId=l.id AND local.locale=?3 WHERE pl.programmeId=e.id
  AND l.projectId=p.id AND l.isPublished AND NOT l.isArchived ORDER BY l.rank,l.id LIMIT 1),'') intro,
  e.start,e.end,json_extract(e.content,'$.admission') admission,p.timeZone zone,
  CASE WHEN e.id=?1 THEN '' ELSE substr(e.start,1,4) END year,
@@ -55,13 +57,15 @@ const editions = `SELECT e.id,p.id project,NULL layer,
  SELECT 1 FROM programmeLayer pl JOIN layer l ON l.id=pl.layerId WHERE pl.programmeId=e.id
  AND l.projectId=p.id AND l.isPublished AND NOT l.isArchived))
  UNION ALL
- SELECT '',p.id,l.id,i.name,li.description,json_extract(j.value,'$.date'),json_extract(j.value,'$.date'),
+ SELECT '',p.id,l.id,coalesce(nullif(pi.name,''),i.name),coalesce(nullif(loc.description,''),li.description),json_extract(j.value,'$.date'),json_extract(j.value,'$.date'),
  NULL,p.timeZone,substr(json_extract(j.value,'$.date'),1,4),NULL
  FROM json_each(?2) j JOIN project p ON p.id=json_extract(j.value,'$.project')
  JOIN organisation o ON o.id=p.organisationId AND NOT o.isArchived
  JOIN projectI18n i ON i.projectId=p.id AND i.locale='en'
  JOIN layer l ON l.projectId=p.id AND l.id=json_extract(j.value,'$.layer')
  JOIN layerI18n li ON li.layerId=l.id AND li.locale='en'
+ LEFT JOIN projectI18n pi ON pi.projectId=p.id AND pi.locale=?3
+ LEFT JOIN layerI18n loc ON loc.layerId=l.id AND loc.locale=?3
  WHERE p.code=?1 AND p.isPublished AND NOT p.isArchived AND l.isPublished AND NOT l.isArchived
  AND NOT EXISTS(SELECT 1 FROM event e LEFT JOIN programmeLayer pl ON pl.programmeId=e.id
  WHERE e.projectId=p.id AND (pl.layerId=l.id OR e.id=p.code||'-'||substr(json_extract(j.value,'$.date'),1,4)))
@@ -83,8 +87,9 @@ const listings = `WITH members AS (
  SELECT 1 FROM programmeStop st WHERE st.scheduleId=r.scheduleId AND st.programmeId=?2 AND st.featureId=ef.featureId))
  )
  SELECT f.id,f.layerId,(SELECT code FROM project WHERE id=f.projectId) projectCode,CASE WHEN f.nameTemplate IS NULL THEN i.title ELSE i.baseName END title,
- i.displayAddress address,fl.featureId IS NOT NULL linked,
- factsText.name venueName,placeText.displayAddress venueAddress,json_group_array(DISTINCT m.time) times,
+ CASE WHEN f.nameTemplate IS NULL THEN local.title ELSE local.baseName END translatedTitle,
+ coalesce(nullif(local.displayAddress,''),i.displayAddress) address,fl.featureId IS NOT NULL linked,
+ coalesce(nullif(fn.name,''),factsText.name) venueName,coalesce(nullif(pa.displayAddress,''),placeText.displayAddress) venueAddress,json_group_array(DISTINCT m.time) times,
  (SELECT ir.id FROM featureRevisionImage pin
  JOIN featureRevision r ON r.id=pin.featureRevisionId AND r.featureId=f.id
  JOIN featureImage fi ON fi.featureId=f.id AND fi.imageId=pin.imageId AND fi.isPublished
@@ -97,17 +102,21 @@ const listings = `WITH members AS (
  WHERE pin.featureRevisionId=f.currentRevisionId AND fi.intent='canonical' AND pin.intent='canonical'
  AND json_extract(entry.value,'$.imageRevisionId')=ir.id AND json_extract(entry.value,'$.isPublished')=1
  ORDER BY pin.position LIMIT 1) cover,
- (SELECT json_group_object(p.key,coalesce(vi.value,t.value,fp.value,CASE WHEN p.dataType='link' THEN fp.valueJson END))
+ (SELECT json_group_object(p.key,json_array(coalesce(vi.value,t.value,fp.value,CASE WHEN p.dataType='link' THEN fp.valueJson END),
+  coalesce(nullif(lv.value,''),nullif(lt.value,''))))
  FROM featureProperty fp JOIN property p ON p.id=fp.propertyId AND p.projectId=f.projectId
  JOIN projectProperty pp ON pp.projectId=f.projectId AND pp.propertyId=p.id AND pp.isEnabled
  JOIN layerProperty lp ON lp.layerId=f.layerId AND lp.propertyId=p.id AND lp.isVisible
  LEFT JOIN featurePropertyI18n t ON t.featureId=f.id AND t.propertyId=p.id AND t.locale='en'
  LEFT JOIN propertyValue v ON v.id=fp.propertyValueId AND v.propertyId=p.id
  LEFT JOIN propertyValueI18n vi ON vi.propertyValueId=v.id AND vi.locale='en'
+ LEFT JOIN propertyValueI18n lv ON lv.propertyValueId=v.id AND lv.locale=?4
+ LEFT JOIN featurePropertyI18n lt ON lt.featureId=f.id AND lt.propertyId=p.id AND lt.locale=?4
  WHERE fp.featureId=f.id AND p.audience='public' AND p.key IN
  ('country','bookTitle','author','authorBio','synopsis','readerName','readerBio','performer','performerBio','host','publicationDate','awards','editionSources')) fields
  FROM members m JOIN feature f ON f.id=m.id JOIN layer l ON l.id=f.layerId AND l.projectId=f.projectId
  JOIN featureI18n i ON i.featureId=f.id AND i.locale='en'
+ LEFT JOIN featureI18n local ON local.featureId=f.id AND local.locale=?4
  -- Use accepted revisions for the linked identity and the public event venue boundary.
  LEFT JOIN featureLocation fl ON fl.featureId=f.id
  LEFT JOIN eventVenue visible ON visible.id=fl.locationId
@@ -115,6 +124,8 @@ const listings = `WITH members AS (
  LEFT JOIN locationRevision place ON place.id=fl.locationRevisionId AND place.locationId=visible.id AND place.origin='saanseoi'
  LEFT JOIN locationRevisionI18n factsText ON factsText.revisionId=facts.id AND factsText.locale='en'
  LEFT JOIN locationRevisionI18n placeText ON placeText.revisionId=place.id AND placeText.locale='en'
+ LEFT JOIN locationRevisionI18n fn ON fn.revisionId=facts.id AND fn.locale=?4
+ LEFT JOIN locationRevisionI18n pa ON pa.revisionId=place.id AND pa.locale=?4
  WHERE f.projectId=?3 AND f.isPublished AND NOT f.isArchived AND NOT f.isDraft
  AND l.isPublished AND NOT l.isArchived GROUP BY f.id ORDER BY i.title,f.id`
 
@@ -132,13 +143,18 @@ function slug(value: string): string {
 
 /** Load just the published material for one route.
  * @param db Request binding
+ * @param locale Requested public content language
  * @param path Validated code, optional year and listing
  * @returns Public view or null for every missing or ineligible route
  */
-export async function programme(db: D1Database, path: string[]) {
+export async function programme(
+  db: D1Database,
+  path: string[],
+  locale: Language = 'en',
+) {
   const [code, segment, detail] = path
   const rows = (
-    await db.prepare(editions).bind(code, JSON.stringify(legacy)).all<Edition>()
+    await db.prepare(editions).bind(code, JSON.stringify(legacy), locale).all<Edition>()
   ).results.filter(e => e.title)
   const annual = rows.filter(e => e.year)
   const options = annual.length ? annual : rows
@@ -222,15 +238,27 @@ export async function programme(db: D1Database, path: string[]) {
   const stops = (
     await db
       .prepare(listings)
-      .bind(edition.layer, edition.id, edition.project)
+      .bind(edition.layer, edition.id, edition.project, locale)
       .all<Row>()
   ).results.map(row => {
-    const p: Record<string, string> = JSON.parse(row.fields)
-    const title = p.bookTitle || row.title || 'Listing'
+    // Keep English identity keys stable across translated titles and country labels.
+    const fields: Record<string, [string, string]> = JSON.parse(row.fields)
+    const p: Record<string, string> = Object.fromEntries(
+      Object.entries(fields).map(([key, [original, translated]]) => [
+        key,
+        translated?.trim() || original,
+      ]),
+    )
+    const originalTitle = fields.bookTitle?.[0] || row.title || 'Listing'
+    const originalCountry = fields.country?.[0]
+    const title = p.bookTitle || row.translatedTitle || originalTitle
     const writer = credits.get(row.id + '/author')
     const reader = credits.get(row.id + '/reader')
     const performer = credits.get(row.id + '/performer')
-    const sources = displayLinkValue({ cardinality: 'many' }, p.editionSources, ['en'])
+    const sources = displayLinkValue({ cardinality: 'many' }, p.editionSources, [
+      locale,
+      'en',
+    ])
     const starts: string[] = JSON.parse(row.times)
     return {
       id: row.id,
@@ -253,7 +281,13 @@ export async function programme(db: D1Database, path: string[]) {
           encodeURIComponent(reader.portrait) +
           '?t=c_fill,h_256,w_256'
         : undefined,
-      slug: slug(p.country || title) || 'listing',
+      originalTitle,
+      originalCountry,
+      originalReader:
+        reader === undefined
+          ? fields.readerName?.[0] || fields.performer?.[0]
+          : reader?.name.en,
+      slug: slug(originalCountry || originalTitle) || 'listing',
       title,
       country: p.country,
       awards: listItems(p.awards),
@@ -263,11 +297,23 @@ export async function programme(db: D1Database, path: string[]) {
       writer,
       readerCredit: reader,
       performer,
-      author: writer === undefined ? p.author : writer?.name.en,
-      authorBio: writer === undefined ? p.authorBio : writer?.bio.en,
+      author:
+        writer === undefined
+          ? p.author
+          : writer?.name[locale]?.trim() || writer?.name.en,
+      authorBio:
+        writer === undefined
+          ? p.authorBio
+          : writer?.bio[locale]?.trim() || writer?.bio.en,
       synopsis: p.synopsis,
-      reader: reader === undefined ? p.readerName || p.performer : reader?.name.en,
-      bio: reader === undefined ? p.readerBio || p.performerBio : reader?.bio.en,
+      reader:
+        reader === undefined
+          ? p.readerName || p.performer
+          : reader?.name[locale]?.trim() || reader?.name.en,
+      bio:
+        reader === undefined
+          ? p.readerBio || p.performerBio
+          : reader?.bio[locale]?.trim() || reader?.bio.en,
       // The archive retains its published address snapshot while awaiting a binding.
       venue:
         edition.project !== 'vGBvWfSZNELM' || fallback
@@ -296,5 +342,13 @@ export async function programme(db: D1Database, path: string[]) {
   }
   const selected = stops.find(s => s.slug === key)
   if (key && !selected) return null
-  return { edition, base, years: annual.map(e => e.year), code, stops, selected }
+  return {
+    locale,
+    edition,
+    base,
+    years: annual.map(e => e.year),
+    code,
+    stops,
+    selected,
+  }
 }

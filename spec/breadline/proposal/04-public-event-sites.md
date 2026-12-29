@@ -90,3 +90,17 @@ retaining saved translations.
 Use `tests/e2e/events/people.local.spec.mjs` only on a disposable migrated copy. Seed a
 private profile named `People check 0` in the ELN project as the fixture marker. This
 test changes a performer assignment and sample Awards on that copy.
+
+## Public preferences
+
+The anonymous header uses a settings icon. There is no session lookup or avatar request.
+The microsite stores language and theme in browser storage under
+`hype.eventSite.language` and `hype.eventSite.theme`. Existing Hype preferences are read
+only when available on the same origin or already visible to this host. Absent
+preferences default to English and the device colour scheme. No account writes or new
+cookies are involved.
+
+Use `?lang=zh-hant` or `?lang=zh-hans` for translated links. Public properties, accepted
+venue text and approved credits retain English fallback. The English country or title
+remains the stable slug source. The programme and listing share a 1200px maximum width
+with 5% gutters and a 66ch prose limit.
