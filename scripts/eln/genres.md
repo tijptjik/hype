@@ -7,11 +7,11 @@ Contemporary Fiction uses Hachette’s Modern & Contemporary Fiction category. G
 Fiction is used only when explicitly classified. A description as a novel alone was
 insufficient.
 
-## Needs review
+## User classification in 0315
 
-| Year | Title         | Author              | Hardcover                                                              | Genre and source                                                                                     |
-| ---- | ------------- | ------------------- | ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| 2027 | Felix Austria | Sophia Andrukhovych | [ISBN search](https://hardcover.app/search?q=9780674291393&type=Books) | [Goodreads](https://www.goodreads.com/book/show/62121744-felix-austria) lists only Ukraine, a place. |
+| Year | Title         | Author              | Hardcover                                                              | Genre and source                                                                                                                                               |
+| ---- | ------------- | ------------------- | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2027 | Felix Austria | Sophia Andrukhovych | [ISBN search](https://hardcover.app/search?q=9780674291393&type=Books) | Historical Fiction, selected by the user as “historical”. [Goodreads](https://www.goodreads.com/book/show/62121744-felix-austria) lists only Ukraine, a place. |
 
 ## Goodreads additions in 0310
 
