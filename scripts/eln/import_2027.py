@@ -671,6 +671,23 @@ def timetable(db, actor, rows, day):
             append(fid + "-" + w["key"], data)
 
 
+def legacy_records():
+    """Reproduce the source snapshot required by 0301. Later credits enter People directly."""
+    rows = json.loads((DATA / "2027/manifest.json").read_text())["records"]
+    additions = json.loads((DATA / "2027-speaker-additions.json").read_text())
+    for row in rows:
+        speaker = additions.get(row["featureId"])
+        if speaker:
+            require(row["book"]["title"] == "Ceilings", "Unexpected Czechia title")
+            require(
+                row["speaker"] == speaker or not any(row["speaker"].values()),
+                "Review changed Czechia credit before applying 0311",
+            )
+            # Never stage the later 0311 credit in obsolete feature properties.
+            row["speaker"] = {"name": None, "bio": None}
+    return rows
+
+
 def migrate(db, actor, day=EDITION_DAY):
     """Use a dedicated migrated connection. Commit only complete, guarded imports."""
     # A replay after the People migration must not touch accepted profiles or reintroduce fields.
@@ -686,7 +703,7 @@ def migrate(db, actor, day=EDITION_DAY):
             "Review migrated author credits",
         )
         return
-    rows = json.loads((DATA / "2027/manifest.json").read_text())["records"]
+    rows = legacy_records()
     prior = {
         r["id"]: r for r in json.loads((DATA / "backfill.json").read_text())["books"]
     }
@@ -742,7 +759,7 @@ def verify(db, before, day):
         ).fetchone(),
         "Withdrawals",
     )
-    rows = json.loads((DATA / "2027/manifest.json").read_text())["records"]
+    rows = legacy_records()
     for row in rows:
         fid = row["featureId"]
         expected = (
@@ -841,7 +858,7 @@ def verify(db, before, day):
         "Unexpected schedules",
     )
     print(
-        "Verified nine stops, seven readers, two withdrawals, preserved earlier editions and Bookazine Social"
+        "Verified nine stops, seven original readers (Czechia follows in 0311), two withdrawals, preserved earlier editions and Bookazine Social"
     )
     print("Verified nine schedules and 81 draft readings on", day)
 

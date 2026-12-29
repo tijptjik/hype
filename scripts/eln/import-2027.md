@@ -23,8 +23,10 @@ The import adds the draft programme, nine directly linked schedules and 81 draft
 programme slots. Existing editorial heads are never replaced on rerun. Do not enable
 publication until venue geometry and location associations have been reviewed. The
 supplied addresses are textual and the original provisional points are retained. Czechia
-and Italy lack venues. Czechia and Ireland lack readers. Cover and portrait permissions
-need separate review.
+and Italy lack venues. Ireland lacks a reader. Czechia’s confirmed performer is supplied
+in `data/2027-speaker-additions.json` for older private manifests. Migration 0311 adds
+the same credit to migrated programmes. Cover and portrait permissions need separate
+review.
 
 ## Catalogue and media replay
 
