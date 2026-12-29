@@ -63,19 +63,17 @@ it('requires review after an ambiguous match and never offers acceptance again',
   expect(onAccept).not.toHaveBeenCalled()
 })
 
-it('keeps move cancellation available while acceptance is in flight', async () => {
-  const onCancel = vi.fn(),
+it('keeps Ignore available while acceptance is in flight', async () => {
+  const onIgnore = vi.fn(),
     onAccept = vi.fn()
   const view = render(MapAddressConflict, {
     conflicts: [{ field: 'number', selected: '79', mapped: '77-81' }],
     busy: true,
     onAccept,
-    onCancel,
+    onIgnore,
     onReview: vi.fn(),
   })
-  await fireEvent.click(
-    view.getByRole('button', { name: 'Cancel move and return marker' }),
-  )
-  expect(onCancel).toHaveBeenCalledOnce()
+  await fireEvent.click(view.getByRole('button', { name: 'Ignore' }))
+  expect(onIgnore).toHaveBeenCalledOnce()
   expect(onAccept).not.toHaveBeenCalled()
 })

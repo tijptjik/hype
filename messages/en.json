@@ -51,6 +51,7 @@
   "association_back_proposal": "Back to proposed location",
   "association_change_action": "Change",
   "association_proposal": "Proposed location",
+  "address_map_ignore": "Ignore",
   "address_map_cancel_move": "Cancel move and return marker",
   "address_number_descending": "The last street number must not be lower than the first.",
   "address_number_invalid": "Enter one street number, a range, or a pair separated by /, & or a comma.",

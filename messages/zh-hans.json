@@ -51,6 +51,7 @@
   "association_back_proposal": "返回建议地点",
   "association_change_action": "更改",
   "association_proposal": "建议地点",
+  "address_map_ignore": "忽略",
   "address_map_cancel_move": "取消移动并还原标记",
   "address_number_descending": "最后的门牌号码不得小于第一个。",
   "address_number_invalid": "请输入一个门牌号码、号码范围，或以 /、& 或逗号分隔的两个号码。",

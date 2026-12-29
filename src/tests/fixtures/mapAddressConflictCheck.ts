@@ -8,6 +8,9 @@ mount(MapAddressConflict, {
   target: document.getElementById('app')!,
   props: {
     conflicts: [{ field: 'number', selected: '238', mapped: '242-244' }],
+    onIgnore: () => {
+      document.body.dataset.ignored = 'true'
+    },
     onReview: () => {
       document.body.dataset.review = 'true'
     },

@@ -4756,7 +4756,14 @@ async function refreshLocationSource(): Promise<void> {
         busy={mapAddressChangeBusy}
         error={mapAddressChangeError}
         reviewRequired={mapPartsSuggestion?.reviewRequired}
-        onCancel={cancelMapAddressMove}
+        onIgnore={() => {
+          // Invalidate pending lookups for this move without restoring the old pin or changing address evidence.
+          mapPartsRequest++
+          mapPartsSuggestion = null
+          mapMoveBefore = null
+          mapAddressChangeBusy = false
+          mapAddressChangeError = ''
+        }}
         onAccept={isNewFeatureRef ? () => void acceptMapAddressChange() : undefined}
         onReview={() => {
           if (mapPartsSuggestion) mapPartsSuggestion.conflictsDismissed = true

@@ -101,17 +101,18 @@ try {
   await info.click()
   await list.evaluate(element => (element.scrollTop += 80))
   await page.locator('.bits-tooltip__content').waitFor({ state: 'hidden' })
-  await actions.getByRole('button', { name: 'Use location only', exact: true }).click()
+  await actions.getByRole('button', { name: 'Use this location', exact: true }).click()
+  await page.getByRole('button', { name: 'Use Location', exact: true }).click()
   const state = page.locator('[data-location-flow]')
   await page.getByRole('button', { name: 'Move selected pin' }).click()
-  await page.getByRole('button', { name: 'Cancel move and return marker' }).click()
+  await page.getByRole('button', { name: 'Ignore' }).click()
   await page.waitForFunction(
     () =>
       JSON.parse(
         document.querySelector('[data-location-flow]')!.getAttribute('data-address')!,
-      ).coordinates[0] === 114.152,
+      ).coordinates[0] === 114.153,
   )
-  await assertRendered([114.152, 22.2835])
+  await assertRendered([114.153, 22.283])
   await page.getByRole('button', { name: 'Move selected pin' }).click()
   await page.getByRole('button', { name: 'Accept Change', exact: true }).click()
   await page.waitForFunction(
