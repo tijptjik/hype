@@ -41,3 +41,8 @@ for The Book of Mother. The remaining missing translation credits are left empty
 - [The Bee Sting](https://bookazine.com.hk/products/the-bee-sting) confirms the 2023
   Nero fiction and An Post Irish Book of the Year wins, 2023 Booker shortlist and 2024
   Writers’ Prize fiction shortlist.
+- [(In)visible](https://books.google.com/books?id=WFQrzwEACAAJ&hl=en) lists Hanna Leliv
+  and Isaac Stackhouse Wheeler as translators of the 2022 Guernica edition, ISBN 9781771838528.
+  For the local 2026 entry, the host follows the country rule and reuses The Ukrainian
+  Society of Hong Kong from the [2027 Ukraine entry](data/2027/books.csv). This is an
+  inference from the country, without independent confirmation of the 2026 host.
