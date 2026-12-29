@@ -9,13 +9,33 @@ import type { Property } from '#lib/db/zod/schema/property.types.js'
 const property = {
   id: 'sources',
   key: 'sources',
+  organisationId: null,
+  hubId: null,
+  projectId: null,
+  scope: 'global',
+  min: null,
+  max: null,
+  isTranslatable: false,
+  isUserContributable: false,
+  isDefaultEnabled: true,
+  createdAt: '2026-01-01T00:00:00Z',
+  modifiedAt: '2026-01-01T00:00:00Z',
   type: 'specifier',
   dataType: 'link',
   component: 'LinkField',
   cardinality: 'many',
   presentation: 'numberedReferences',
-  i18n: { en: { label: 'Sources' } },
-} as Property
+  i18n: {
+    en: {
+      propertyId: 'sources',
+      locale: 'en',
+      label: 'Sources',
+      labelGen: false,
+      placeholder: null,
+      placeholderGen: false,
+    },
+  },
+} satisfies Property
 const key = 'fixture:feature-link-sections'
 let value = $state(
   sessionStorage.getItem(key) ??
