@@ -104,3 +104,25 @@ Use `?lang=zh-hant` or `?lang=zh-hans` for translated links. Public properties, 
 venue text and approved credits retain English fallback. The English country or title
 remains the stable slug source. The programme and listing share a 1200px maximum width
 with 5% gutters and a 66ch prose limit.
+
+## Directory, templates and Reading adoption
+
+The brand opens `/` on the events host and `/event-preview/` locally. Directory and
+detail routes share the public edition query. Only routable top-level sites are listed.
+A series links to its bare code once, using its latest public edition.
+
+Project managers choose **Microsite template** on a programme's admin detail page.
+General is the default. Books enables book artwork and book-specific headings. The
+setting is stored in the programme revision as `micrositeTemplate`. Explicit choices
+override the matching imported ELN configuration, even when readers or authors change.
+Template changes preserve the rest of the accepted snapshot.
+
+Rehearse the scoped data migration using
+`dev-check python scripts/eln/reading.py PATH_TO_SQLITE`. This uses a RAM copy only. The
+transactional entry point is `scripts.eln.reading.upgrade(db, actor)`. It copies the
+existing effective feature catalogue into ELN, appends Reading as an Object with
+optional manual location selection, and adopts only the reviewed 37 untyped stops. It
+refuses conflicting types or existing links for review. Existing naming templates stay
+pinned. It appends Books to eligible published ELN programme revisions when no explicit
+setting exists. Rehearsal checks names, location associations, the unrelated Place,
+schedules, sessions and idempotence.
