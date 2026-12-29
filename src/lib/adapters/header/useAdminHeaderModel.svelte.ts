@@ -451,7 +451,9 @@ export function useAdminHeaderModel(
   const presentationListUi = $derived(
     headerCtrl.state.search?.listUi ?? adminCtx.listUi,
   )
+  const standalone = $derived(headerCtrl.state.search?.indexControls)
   const layoutModes = $derived.by((): HeaderLayoutMode[] => {
+    if (standalone) return ['table', 'card']
     if (isEmbeddedIndex)
       return presentationResourceType === FirstClassResource.feature
         ? ['card', 'table']
@@ -484,14 +486,16 @@ export function useAdminHeaderModel(
       adminCtx.activeResourceType === FirstClassResource.task,
   )
   const layoutMode = $derived(
-    presentationResourceType
-      ? presentationListUi.state.layoutMode[presentationResourceType]
-      : 'card',
+    standalone?.layout ??
+      (presentationResourceType
+        ? presentationListUi.state.layoutMode[presentationResourceType]
+        : 'card'),
   )
   const isControlBarVisible = $derived(
-    presentationResourceType
-      ? presentationListUi.state.isControlBarVisible[presentationResourceType]
-      : false,
+    standalone?.visible ??
+      (presentationResourceType
+        ? presentationListUi.state.isControlBarVisible[presentationResourceType]
+        : false),
   )
   const showAvatar = $derived(!appCtx.panels.state.settings.isOpen)
   const currentUser = $derived(appCtx.user ?? null)
@@ -657,7 +661,9 @@ export function useAdminHeaderModel(
   // Focus the first visible resource row from the header search field.
   function handleAdvanceFromSearch(): void {
     const firstItem = document.querySelector(
-      '[data-entity-index="0"][tabindex], svelte-virtual-list-row [tabindex="0"], svelte-virtual-list-row [tabindex]',
+      standalone
+        ? '[data-index-action]'
+        : '[data-entity-index="0"][tabindex], svelte-virtual-list-row [tabindex="0"], svelte-virtual-list-row [tabindex]',
     ) as HTMLElement | null
 
     firstItem?.focus()
@@ -886,7 +892,8 @@ export function useAdminHeaderModel(
       alwaysHideLabel: true,
       hideLabelInstantly: true,
       disabled: !indexControlsReady,
-      onClick: handleControlsToggle,
+      onClick: standalone?.toggleFilters ?? handleControlsToggle,
+      attrs: standalone ? { 'aria-pressed': standalone.visible } : undefined,
     }
   })
   const layoutAction = $derived.by((): HeaderButtonActionConfig | undefined => {
@@ -903,7 +910,7 @@ export function useAdminHeaderModel(
       alwaysHideLabel: true,
       hideLabelInstantly: true,
       disabled: !indexControlsReady,
-      onClick: handleAdvanceLayout,
+      onClick: standalone?.toggleLayout ?? handleAdvanceLayout,
     }
   })
   const featuresAction = $derived.by((): HeaderButtonActionConfig | null => {
@@ -1167,6 +1174,7 @@ export function useAdminHeaderModel(
         : (headerCtrl.state.search?.onFilter ?? handleFilterChange),
       onFocusChange: handleFilterFocusChange,
       onAdvanceFromSearch: handleAdvanceFromSearch,
+      leading: standalone ? inlineViewActionContent : null,
     },
     facets: {
       items: resolvedVisibility.showFacets ? facetItems : [],
@@ -1188,6 +1196,7 @@ export function useAdminHeaderModel(
             ? customViewActions
             : customViewActions.slice(1),
       content:
+        standalone ||
         isHistoryView ||
         (isIndexFacet && headerResourceType !== FirstClassResource.location)
           ? null

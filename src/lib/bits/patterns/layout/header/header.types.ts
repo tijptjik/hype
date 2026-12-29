@@ -77,6 +77,7 @@ export interface HeaderNewConfig {
 }
 
 export interface HeaderFilterConfig {
+  leading?: HeaderLayoutRegionConfig | null
   isFilterable?: boolean
   placeholder?: string
   debounceMs?: number

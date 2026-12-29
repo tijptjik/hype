@@ -90,6 +90,13 @@ export type HeaderCtrlState = {
     listUi?: ResourceIndexUi
     query: string
     placeholder?: string
+    /** Standalone indexes can own list preferences without borrowing another resource's state. */
+    indexControls?: {
+      layout: 'table' | 'card'
+      visible: boolean
+      toggleLayout: () => void
+      toggleFilters: () => void
+    }
     onFilter: (query: string) => void
   } | null
 
