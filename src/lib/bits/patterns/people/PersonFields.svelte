@@ -120,7 +120,7 @@ const stored = $derived([
           src={'/api/images/revisions/' + value.portrait + '?t=c_fill,h_256,w_256'}
           alt="Featured portrait"
           class="size-32 rounded-md object-cover"
-          onerror={event => (event.currentTarget.hidden = true)}
+          onerror={event => event.currentTarget.setAttribute('hidden', '')}
         >
       {/key}
     {/if}
@@ -132,7 +132,7 @@ const stored = $derived([
             <label class="min-w-0 rounded-md border p-2 break-words"
               ><img
                 loading="lazy"
-                onerror={event => (event.currentTarget.hidden = true)}
+                onerror={event => event.currentTarget.setAttribute('hidden', '')}
                 src={'/api/images/revisions/' + image.id + '?t=c_fill,h_128,w_128'}
                 alt={image.title}
                 width="80"
