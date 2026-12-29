@@ -24,12 +24,14 @@ import type { ProjectLocationSettings } from '#lib/db/services/location.js'
 
 let {
   initial,
+  projectDefaults = false,
   staged,
   isEditing = true,
   saving = false,
   resetVersion = 0,
   onChange,
 }: {
+  projectDefaults?: boolean
   initial: ProjectLocationSettings
   staged?: string
   isEditing?: boolean
@@ -96,6 +98,40 @@ const coordinateItems = $derived([
 ])
 </script>
 
+{#if projectDefaults}
+  <fieldset
+    class="border-border flex flex-wrap items-center gap-3 border-b p-4 sm:p-6"
+    disabled={!isEditing || saving}
+    aria-label={m.location_default_destination()}
+  >
+    <div class="min-w-0 flex-[1_1_20rem]">
+      <h2 class="font-semibold">{m.location_default_destination()}</h2>
+      <p class="text-muted-foreground mt-1 text-sm">
+        {m.location_default_destination_help()}
+      </p>
+    </div>
+    {#each ['community', 'internal'] as destination}
+      <label class="inline-flex min-h-9 items-center gap-2 text-sm">
+        <input
+          type="radio"
+          checked={(policy.defaultSaveDestination ?? 'community') === destination}
+          onchange={() => {
+            if (
+              destination === 'community' &&
+              initial.policy.defaultSaveDestination === undefined
+            )
+              policy.defaultSaveDestination = undefined
+            else
+              policy.defaultSaveDestination =
+                destination === 'internal' ? 'internal' : 'community'
+            stagePolicy()
+          }}
+        >
+        {destination === 'community' ? m.linked_shared() : m.linked_override()}
+      </label>
+    {/each}
+  </fieldset>
+{/if}
 <section>
   <SectionHeader
     title={m.location_policy_title()}

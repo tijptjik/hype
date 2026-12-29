@@ -867,6 +867,20 @@ async function link(): Promise<void> {
 }
 </script>
 
+{#snippet readError()}
+  <span role="alert" class="text-error text-sm"
+    >{m.feature_location_read_failed()}</span
+  >
+  <button
+    type="button"
+    class="text-primary text-sm underline"
+    disabled={accepted.loading}
+    onclick={() => accepted.refresh().catch(() => undefined)}
+  >
+    {m.retry()}
+  </button>
+{/snippet}
+
 {#snippet locationWidget()}
   <div class="flex min-w-0 flex-1 items-center gap-2" data-location-widget>
     {#if associationOrigin}
@@ -891,7 +905,9 @@ async function link(): Promise<void> {
           Object.values(pendingLocation.names).find(Boolean)}</span
       >
     {:else}
-      {#await accepted}
+      {#if accepted.error}
+        {@render readError()}
+      {:else if !accepted.ready}
         <span
           aria-hidden="true"
           class="bg-foreground/10 size-6 shrink-0 rounded"
@@ -899,7 +915,8 @@ async function link(): Promise<void> {
           label={m.feature_location_loading()}
           class="min-w-0 flex-1 text-base font-medium"
         />
-      {:then association}
+      {:else}
+        {@const association = accepted.current}
         {#if creating}
           <LocationIcon class="text-primary size-6 shrink-0" aria-hidden="true" />
           <span class="text-sm font-semibold">{m.feature_location_create()}</span>
@@ -918,7 +935,7 @@ async function link(): Promise<void> {
             />
           {/if}
         {:else}
-          <span class="text-primary shrink-0" aria-hidden="true">
+          <span class="text-primary flex shrink-0 items-center" aria-hidden="true">
             {#if association}
               <SimpleTooltip>
                 {#snippet trigger()}
@@ -1005,11 +1022,7 @@ async function link(): Promise<void> {
             </button>
           {/if}
         {/if}
-      {:catch}
-        <span role="alert" class="text-error text-sm"
-          >{m.feature_location_failed()}</span
-        >
-      {/await}
+      {/if}
     {/if}
   </div>
 {/snippet}
@@ -1140,13 +1153,16 @@ async function link(): Promise<void> {
             {m.feature_location_address_staged()}
           </p>
         {/if}
-        {#await accepted}
+        {#if accepted.error}
+          {@render readError()}
+        {:else if !accepted.ready}
           <ContentSkeleton label={m.feature_location_loading()}
             ><div class="max-w-72">
               <LocationKindField value={intendedKind} disabled onChange={() => {}} />
             </div></ContentSkeleton
           >
-        {:then association}
+        {:else}
+          {@const association = accepted.current}
           {#if isEditing && (!association || replacementRevision)}
             <div class="max-w-72">
               <LocationKindField
@@ -1432,11 +1448,7 @@ async function link(): Promise<void> {
               />
             {/if}
           {/if}
-        {:catch}
-          <p role="alert" class="text-destructive text-sm">
-            {m.feature_location_failed()}
-          </p>
-        {/await}
+        {/if}
         {#if failed}
           <p role="alert" class="text-destructive text-sm">
             {m.feature_location_failed()}

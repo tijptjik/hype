@@ -85,14 +85,15 @@ function rows(rules: LocationChangeRules): {
     },
     {
       group: 'sections',
-      label: m.location_sync_policy_address_section(),
-      icon: ruleIcon(
-        rules.address === 'review' || rules.unit === 'review' ? 'review' : 'follow',
-      ),
-      value:
-        rules.address === rules.unit
-          ? describeRule(rules.address)
-          : `${m.location_policy_address()}: ${describeRule(rules.address)}; ${m.location_policy_unit()}: ${describeRule(rules.unit)}`,
+      label: m.location_policy_address(),
+      icon: ruleIcon(rules.address),
+      value: describeRule(rules.address),
+    },
+    {
+      group: 'sections',
+      label: m.location_policy_unit(),
+      icon: ruleIcon(rules.unit),
+      value: describeRule(rules.unit),
     },
     {
       group: 'sections',
@@ -105,7 +106,7 @@ function rows(rules: LocationChangeRules): {
     },
     {
       group: 'sections',
-      label: m.location_sync_policy_channels(),
+      label: m.location_communications(),
       icon: ruleIcon(rules.communications),
       value: describeRule(rules.communications),
     },
@@ -152,7 +153,7 @@ function rows(rules: LocationChangeRules): {
     </span>
   {/snippet}
   <div
-    class="max-h-[min(calc(100dvh-5rem),calc(var(--bits-popover-content-available-height,100dvh)-2.5rem))] space-y-4 overflow-y-auto"
+    class="@container max-h-[min(calc(100dvh-5rem),calc(var(--bits-popover-content-available-height,100dvh)-2.5rem))] min-w-0 space-y-3 overflow-y-auto [overflow-wrap:anywhere] whitespace-normal"
     data-sync-policy-content
   >
     <header class="space-y-2">
@@ -171,137 +172,105 @@ function rows(rules: LocationChangeRules): {
         aria-label={m.location_policy_loading()}
         class="mt-5 space-y-3"
       >
-        {#each Array(7) as _, index (index)}
+        {#each Array(8) as _, index (index)}
           <Skeleton class="h-8 w-full" />
         {/each}
       </div>
     {:then value}
       {#if value}
-        <div
-          class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2 text-sm"
+        <p
+          class="bg-muted/50 rounded-lg px-3 py-2 text-sm"
+          data-sync-policy-source={value.source}
         >
-          <p class="font-semibold" data-sync-policy-source={value.source}>
+          {#if value.definition}
             {value.source === 'project'
               ? m.location_sync_policy_project()
-              : value.source === 'organisation'
-                ? m.location_sync_policy_organisation()
-                : m.location_sync_policy_default()}
-          </p>
-          <p
-            class="text-muted-foreground ml-auto flex flex-wrap items-baseline justify-end gap-x-1 text-right text-xs"
-          >
-            {m.location_sync_policy_using()}
-            {#if value.definition}
-              <a
-                class="text-primary font-semibold underline underline-offset-2"
-                href={definitionHref(value.definition)}
-                data-sync-policy-definition
-                >{definitionName(value.definition)}</a
-              >
-            {:else}
-              <span class="text-foreground font-semibold"
-                >{m.location_sync_policy_hype_defaults()}</span
-              >
-            {/if}
-          </p>
-        </div>
+              : m.location_sync_policy_organisation()}
+            <a
+              class="text-primary font-semibold underline underline-offset-2"
+              href={definitionHref(value.definition)}
+              data-sync-policy-definition
+              >{definitionName(value.definition)}</a
+            >
+          {:else}
+            <strong>{m.location_sync_policy_hype_defaults()}</strong>
+            {m.location_sync_policy_default()}
+          {/if}
+        </p>
         {@const upstreamRows = rows(locationRulesForOrigin(value.policy, 'saanseoi'))}
         {@const communityRows = rows(locationRulesForOrigin(value.policy, 'community'))}
-        <div class="border-border/50 border-t pt-4">
-          <div class="grid grid-cols-2 gap-4">
-            <div class="space-y-1 text-center">
-              <h3
-                class="flex items-center justify-center gap-2 text-[15px] font-semibold"
-              >
-                <LinkIcon class="size-4" aria-hidden="true" />SaanSeoi
+        <div>
+          <div
+            class="border-border bg-panel sticky top-0 z-10 grid grid-cols-2 items-start gap-x-2 border-y py-2 text-center @min-[29rem]:grid-cols-3"
+          >
+            <div class="min-w-0 @min-[29rem]:col-start-2">
+              <h3 class="flex items-center justify-center gap-1.5 text-sm font-bold">
+                <LinkIcon class="size-4 shrink-0" aria-hidden="true" />SaanSeoi
               </h3>
-              <p class="text-muted-foreground text-xs">
+              <p class="text-muted-foreground mt-1 text-xs">
                 {m.location_sync_policy_upstream_source()}
               </p>
             </div>
-            <div class="space-y-1 text-center">
-              <h3
-                class="flex items-center justify-center gap-2 text-[15px] font-semibold"
-              >
-                <CommunityIcon class="size-4" aria-hidden="true" />
-                {m.location_visibility_shared()}
+            <div class="min-w-0">
+              <h3 class="flex items-center justify-center gap-1.5 text-sm font-bold">
+                <CommunityIcon
+                  class="size-4 shrink-0"
+                  aria-hidden="true"
+                />{m.location_visibility_shared()}
               </h3>
-              <p class="text-muted-foreground text-xs">
+              <p class="text-muted-foreground mt-1 text-xs">
                 {m.location_sync_policy_other_users()}
               </p>
+              {#if value.source !== 'default' &&
+                !value.policy.sameSources &&
+                !value.policy.community}
+                <p class="mt-1 text-xs font-medium">
+                  {m.location_sync_policy_hype_defaults()}
+                </p>
+              {/if}
             </div>
           </div>
           {#each ['sections', 'special'] as const as group}
-            <section class="mt-5 space-y-3" data-sync-policy-group={group}>
-              <h4 class="border-border/50 border-b pb-2 text-sm font-semibold">
+            <section data-sync-policy-group={group}>
+              <h4 class="bg-muted/40 px-2 py-1.5 text-xs font-semibold">
                 {group === 'sections'
                   ? m.location_sync_policy_sections()
                   : m.location_sync_policy_special()}
               </h4>
-              <dl class="space-y-4">
+              <dl class="divide-border/50 divide-y">
                 {#each upstreamRows.filter(row => row.group === group) as row, index}
                   {@const other = communityRows.filter(row => row.group === group)[
                     index
                   ]}
                   {@const shared = row.value === other.value && row.icon === other.icon}
-                  <div data-sync-policy-shared={shared}>
-                    <dt class="text-muted-foreground text-center text-xs">
+                  <div
+                    class="grid grid-cols-2 items-center gap-x-2 gap-y-1.5 py-2 text-sm @min-[29rem]:grid-cols-3"
+                    data-sync-policy-shared={shared}
+                  >
+                    <dt
+                      class="col-span-2 min-w-0 text-center font-medium @min-[29rem]:col-span-1 @min-[29rem]:text-left"
+                    >
                       {row.label}
                     </dt>
-                    {#if shared}
-                      <dd class="mt-1 space-y-1 text-sm">
-                        <div class="flex items-center gap-3">
-                          <span
-                            class="border-border/60 h-2 flex-1 rounded-bl border-b border-l"
-                            aria-hidden="true"
-                          ></span>
-                          <span
-                            class="flex items-center justify-center gap-2"
-                            data-sync-policy-choice
-                          >
-                            <row.icon class="size-4 shrink-0" aria-hidden="true" />
-                            <span>{row.value}</span>
-                          </span>
-                          <span
-                            class="border-border/60 h-2 flex-1 rounded-br border-r border-b"
-                            aria-hidden="true"
-                          ></span>
-                        </div>
-                        {#if row.help}
-                          <p
-                            class="text-muted-foreground mx-auto max-w-sm text-center text-xs leading-relaxed"
-                          >
-                            {row.help}
-                          </p>
-                        {/if}
+                    {#each [row, other] as choice, source}
+                      <dd
+                        class="flex min-w-0 items-center justify-center gap-1.5 text-center"
+                        data-sync-policy-choice
+                      >
+                        <span class="sr-only"
+                          >{source === 0
+                            ? 'SaanSeoi'
+                            : m.location_visibility_shared()}</span
+                        >
+                        <choice.icon class="size-4 shrink-0" aria-hidden="true" />
+                        <span class="min-w-0">{choice.value}</span>
                       </dd>
-                    {:else}
-                      <dd class="mt-2 grid grid-cols-2 gap-4 text-sm">
-                        {#each [row, other] as choice, source}
-                          <div
-                            class="border-primary/20 bg-primary/5 rounded-lg border px-3 py-2 text-center"
-                          >
-                            <span class="sr-only"
-                              >{source === 0
-                                ? 'SaanSeoi'
-                                : m.location_visibility_shared()}:
-                            </span>
-                            <span
-                              class="flex items-center justify-center gap-2"
-                              data-sync-policy-choice
-                            >
-                              <choice.icon class="size-4 shrink-0" aria-hidden="true" />
-                              <span>{choice.value}</span>
-                            </span>
-                            {#if choice.help}
-                              <p
-                                class="text-muted-foreground mt-1 text-xs leading-relaxed"
-                              >
-                                {choice.help}
-                              </p>
-                            {/if}
-                          </div>
-                        {/each}
+                    {/each}
+                    {#if row.help}
+                      <dd
+                        class="text-muted-foreground col-span-full text-xs leading-relaxed"
+                      >
+                        {row.help}
                       </dd>
                     {/if}
                   </div>

@@ -33,7 +33,10 @@ try {
     await page.setViewportSize({ width, height: 1000 })
     for (const editing of [false, true]) {
       if (editing) await page.getByRole('button', { name: 'Edit', exact: true }).click()
-      const trigger = page.getByRole('button', { name: 'Sync policy', exact: true })
+      const trigger = page.getByRole('button', {
+        name: 'Future update policy',
+        exact: true,
+      })
       try {
         await trigger.waitFor({ timeout: 60000 })
       } catch (error) {
@@ -42,12 +45,21 @@ try {
         throw error
       }
       await trigger.click()
-      const tooltip = page.getByRole('tooltip', { name: 'Sync policy', exact: true })
+      const tooltip = page.getByRole('tooltip', {
+        name: 'Future update policy',
+        exact: true,
+      })
       await tooltip.locator('[data-sync-policy-source]').waitFor({ timeout: 30000 })
-      assert.equal(await tooltip.locator('[data-sync-policy-choice] svg').count(), 7)
+      assert.equal(await tooltip.locator('[data-sync-policy-choice] svg').count(), 16)
       assert.deepEqual(
         await tooltip.locator('[data-sync-policy-group=sections] dt').allTextContents(),
-        ['Name & brand', 'Address', 'Map location', 'Channels'],
+        [
+          'Name & brand',
+          'Street address',
+          'Floor & unit',
+          'Map location',
+          'Communications',
+        ],
       )
       assert.deepEqual(
         await tooltip.locator('[data-sync-policy-group=special] dt').allTextContents(),
@@ -125,7 +137,7 @@ try {
         await content.evaluate(node => node.scrollHeight <= node.clientHeight + 1),
         'Full policy is visible at desktop height',
       )
-      await tooltip.getByText('SaanSeoi', { exact: true }).waitFor()
+      await tooltip.locator('h3').first().waitFor()
       await page.screenshot({
         path: `${output}/sync-policy-${width}-${editing ? 'edit' : 'view'}.png`,
       })
@@ -151,7 +163,7 @@ try {
       )
     }
   }
-  await page.getByRole('button', { name: 'Sync policy', exact: true }).click()
+  await page.getByRole('button', { name: 'Future update policy', exact: true }).click()
   await page.locator('[data-sync-policy-source]').waitFor()
   const layerLink = page.locator('[data-sync-policy-layer-definition]')
   if (await layerLink.count()) {
@@ -189,8 +201,11 @@ try {
       form.dataset.submissions = String(Number(form.dataset.submissions) + 1)
     })
   })
-  await page.getByRole('button', { name: 'Sync policy', exact: true }).click()
-  const narrow = page.getByRole('tooltip', { name: 'Sync policy', exact: true })
+  await page.getByRole('button', { name: 'Future update policy', exact: true }).click()
+  const narrow = page.getByRole('tooltip', {
+    name: 'Future update policy',
+    exact: true,
+  })
   await narrow.locator('[data-sync-policy-source]').waitFor()
   assert.equal(
     await narrow.locator('[data-sync-policy-definition]').textContent(),
@@ -200,15 +215,15 @@ try {
     await narrow.locator('[data-sync-policy-definition]').getAttribute('href'),
     '/admin/organisations/o#advanced',
   )
-  assert.equal(await narrow.locator('[data-sync-policy-choice] svg').count(), 8)
+  assert.equal(await narrow.locator('[data-sync-policy-choice] svg').count(), 16)
   assert.equal(await narrow.locator('[data-sync-policy-shared=false]').count(), 1)
-  assert.equal(await narrow.locator('[data-sync-policy-shared=true]').count(), 6)
-  assert.equal(await narrow.getByText('Keep placement', { exact: true }).count(), 1)
+  assert.equal(await narrow.locator('[data-sync-policy-shared=true]').count(), 7)
+  assert.equal(await narrow.getByText('Keep placement', { exact: true }).count(), 2)
   assert.equal(
     await narrow
-      .getByText('Accept moves up to 25 m; review larger moves', { exact: true })
+      .getByText('Auto-update within 25 m. Review larger moves.', { exact: true })
       .count(),
-    1,
+    2,
   )
   await page.waitForTimeout(400)
   const box = await narrow.boundingBox()
@@ -220,7 +235,7 @@ try {
   await narrow.locator('[data-sync-policy-content]').evaluate(node => {
     node.scrollTop = node.scrollHeight
   })
-  await narrow.getByText('SaanSeoi', { exact: true }).waitFor()
+  await narrow.locator('h3').first().waitFor()
   await page.screenshot({ path: `${output}/sync-policy-390.png` })
   await page.keyboard.press('Escape')
   await narrow.waitFor({ state: 'hidden' })
