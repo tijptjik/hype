@@ -10,7 +10,7 @@ const definition = DisplayTemplateDefinitionSchema.parse(
   await Bun.file(import.meta.dir + '/reading-name.json').json(),
 )
 
-test('ELN uses the captured country label and omits missing separators', () => {
+test('ELN reading names track Book title alone', () => {
   const render = (country?: string, title?: string, author?: string) => {
     const field = (value?: string, option?: string) => ({
       selection: {
@@ -35,9 +35,9 @@ test('ELN uses the captured country label and omits missing separators', () => {
     } as unknown as FeatureRevisionContent
     return featureTemplateTitles(content, definition).en
   }
-  expect(render('France', 'Jacaranda', 'Gaël Faye')).toBe('France: Jacaranda by Gaël Faye')
-  expect(render('France', 'Jacaranda')).toBe('France: Jacaranda')
-  expect(render('France', undefined, 'Author')).toBe('France')
+  expect(render('France', 'Jacaranda', 'Gaël Faye')).toBe('Jacaranda')
+  expect(render('France', 'Revised book', 'Gaël Faye')).toBe('Revised book')
+  expect(render('Germany', 'Jacaranda', 'Another credit')).toBe('Jacaranda')
+  expect(render('France', undefined, 'Author')).toBe('')
   expect(render(undefined, 'Jacaranda')).toBe('Jacaranda')
-  expect(render()).toBe('Fallback')
 })

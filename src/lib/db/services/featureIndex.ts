@@ -54,7 +54,15 @@ import type { HubOptsExtended } from '#lib/db/zod/schema/hub.types.js'
 export function featureIndexSearchCondition(q: string, locale: Locale): SQL {
   const search = foldFeatureSearchText(q)
   const storageLocale = contentStorageTag(locale)
+  // Published author names remain searchable even when the display template omits credits.
   return sql`(
+    ${feature.id} in (
+      select a.featureId from personAppearance a join person p on p.id=a.personId and p.projectId=a.projectId
+      join json_each(case when json_type(a.overrides,'$.name') is null
+        then json_extract(p.profile,'$.name') else json_extract(a.overrides,'$.name') end) n
+      where a.role='author' and json_extract(a.overrides,'$.published')=1
+        and json_extract(p.profile,'$.published')=1 and instr(lower(n.value), ${search})>0
+    ) or
     instr(lower(${feature.id}), ${search}) > 0 or
     exists(select 1 from user u where u.id = ${feature.contributorId} and instr(lower(u.name), ${search}) > 0) or
     (${feature.id} in (select d.featureId from featureSearchFts join featureSearchDocument d on d.id = featureSearchFts.rowid

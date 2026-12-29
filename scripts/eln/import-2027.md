@@ -3,7 +3,10 @@
 Use the organiser's private `data/2027/manifest.json` with the existing backfill. Keep
 the source bundle and portraits outside Git. This import creates no media. The 2027
 workbook headers supply the host names, supplemented by Czechia's existing host
-classification. The French organiser remains unknown.
+classification. The user confirmed Alliance Française for France. Penguin credits Sarah
+Ardizzone for
+[the English edition of Jacaranda](https://www.penguin.co.uk/books/470149/jacaranda-by-faye-gael/9781784746063)
+(ISBN 9781784746063). Keep the original edition metadata separate.
 
 After the guarded schema workflow through 0293, run
 `dev-check python3 scripts/eln/import_2027.py COPY.sqlite` for a disposable rehearsal.
@@ -55,3 +58,9 @@ credits Nancy Chui & friends collectively. Keep ensemble credits intact. Hardcov
 evidence uses ISBN matches via hardcover.bookinfo.pro and only the first explicit genre
 for the single-select field. Missing matches remain unassigned. Portrait source URLs and
 digests are recorded in 0305.
+
+Apply through 0320 after the original source import. Revision three of the 2027 reading
+template uses Book title alone. Migration 0317 aligns the four editions, 0318 adds
+Hardcover, 0319 adds [reviewed metadata](edition-evidence.md) and 0320 adds
+[verified Bookazine links](bookazine.md). Refresh stock labels when rechecking the
+retailer. They reflect the dated review.

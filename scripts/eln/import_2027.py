@@ -32,6 +32,7 @@ FIELDS = {
     "language": "Edition language",
 }
 HOSTS = {
+    "FR": "Alliance Francaise",  # Existing option before the 0317 spelling correction.
     "CZ": "Consulate General of Czechia",
     "DE": "Goethe-Institut Hongkong",
     "HU": "Consulate General of Hungary in Hong Kong",
@@ -204,6 +205,10 @@ def stop(db, row, fields, prior):
         "awards",
     ):
         values[key] = book.get(key)
+    if row["countryCode"] == "FR" and book["title"] == "Jacaranda":
+        for edition in book.get("otherEditions", []):
+            if edition.get("isbn") == "9781784746063" and edition.get("language") == "en":
+                values["translator"] = edition["translator"]
     for key, value in values.items():
         if not value:
             continue
@@ -293,11 +298,8 @@ def stop(db, row, fields, prior):
     db.execute(
         "UPDATE feature SET nameTemplate=? WHERE id=?", (json.dumps(template), fid)
     )
-    author = props[fields["author"][0]]["selection"]["value"]
-    title = book["title"] + (" by " + author if author else "")
-    for locale, translation in content["translations"].items():
-        prefix = country["translations"].get(locale, {}).get("value")
-        rendered = (prefix + ": " if prefix else "") + title
+    for locale in content["translations"]:
+        rendered = book["title"]
         db.execute(
             "INSERT INTO featureDisplayTemplateOutput VALUES(?,?,?,1,?)",
             (fid, locale, TOKEN, rendered),
@@ -762,13 +764,7 @@ def verify(db, before, day):
     rows = legacy_records()
     for row in rows:
         fid = row["featureId"]
-        expected = (
-            row["country"]
-            + ": "
-            + row["book"]["title"]
-            + " by "
-            + row["book"]["author"]
-        )
+        expected = row["book"]["title"]
         require(
             db.execute(
                 "SELECT title FROM featureComputedName WHERE featureId=? AND locale='en'",

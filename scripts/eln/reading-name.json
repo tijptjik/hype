@@ -3,8 +3,8 @@
   "name": "ELN 2027 reading",
   "target": "feature",
   "locales": {
-    "en": "{{ join(properties.j608565AMXfN, pair(properties.eln_bookTitle, properties.PLifDO417BbU, \" by \") ?? properties.eln_bookTitle, \": \") ?? feature.name }}",
-    "zh-hans": "{{ join(properties.j608565AMXfN, pair(properties.eln_bookTitle, properties.PLifDO417BbU, \" by \") ?? properties.eln_bookTitle, \": \") ?? feature.name }}",
-    "zh-hant": "{{ join(properties.j608565AMXfN, pair(properties.eln_bookTitle, properties.PLifDO417BbU, \" by \") ?? properties.eln_bookTitle, \": \") ?? feature.name }}"
+    "en": "{{ properties.eln_bookTitle }}",
+    "zh-hans": "{{ properties.eln_bookTitle }}",
+    "zh-hant": "{{ properties.eln_bookTitle }}"
   }
 }

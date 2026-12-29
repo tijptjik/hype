@@ -118,7 +118,7 @@ const listings = `WITH members AS (
  LEFT JOIN propertyValueI18n lv ON lv.propertyValueId=v.id AND lv.locale=?4
  LEFT JOIN featurePropertyI18n lt ON lt.featureId=f.id AND lt.propertyId=p.id AND lt.locale=?4
  WHERE fp.featureId=f.id AND p.audience='public' AND p.key IN
- ('country','bookTitle','author','authorBio','synopsis','readerName','readerBio','performer','performerBio','host','publicationDate','awards','editionSources')) fields
+ ('country','bookTitle','author','authorBio','synopsis','readerName','readerBio','performer','performerBio','host','publicationDate','awards','hardcover','bookazine','editionSources')) fields
  FROM members m JOIN feature f ON f.id=m.id JOIN layer l ON l.id=f.layerId AND l.projectId=f.projectId
  JOIN featureI18n i ON i.featureId=f.id AND i.locale='en'
  LEFT JOIN featureI18n local ON local.featureId=f.id AND local.locale=?4
@@ -326,6 +326,11 @@ export async function programme(
       locale,
       'en',
     ])
+    const linkLocales = [
+      locale === 'zh-hant' ? 'zhHant' : locale === 'zh-hans' ? 'zhHans' : 'en',
+    ]
+    const hardcover = displayLinkValue({ cardinality: 'one' }, p.hardcover, linkLocales)
+    const bookazine = displayLinkValue({ cardinality: 'one' }, p.bookazine, linkLocales)
     const starts: string[] = JSON.parse(row.times)
     return {
       id: row.id,
@@ -358,6 +363,20 @@ export async function programme(
       title,
       country: p.country,
       awards: listItems(p.awards),
+      hardcover:
+        hardcover.kind === 'links' &&
+        /^https:\/\/hardcover\.app\/(books\/|search\?)/.test(
+          hardcover.links[0]?.url ?? '',
+        )
+          ? hardcover.links[0]
+          : undefined,
+      bookazine:
+        bookazine.kind === 'links' &&
+        /^https:\/\/bookazine\.com\.hk\/products\/[a-z0-9-]+$/.test(
+          bookazine.links[0]?.url ?? '',
+        )
+          ? bookazine.links[0]
+          : undefined,
       publicationDate: p.publicationDate,
       host: p.host,
       sources: sources.kind === 'links' ? sources.links : [],

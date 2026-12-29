@@ -146,6 +146,20 @@ const text = [
         {#if selected.author}
           <em>{t('By')} {selected.author}</em>
         {/if}
+        {#if selected.hardcover}
+          <p>
+            <a href={selected.hardcover.url} rel="noreferrer"
+              >{selected.hardcover.label}</a
+            >
+          </p>
+        {/if}
+        {#if selected.bookazine}
+          <p>
+            <a href={selected.bookazine.url} rel="noreferrer"
+              >{selected.bookazine.label}</a
+            >
+          </p>
+        {/if}
         {#if selected.publicationDate}
           <p>{t('Published')} {publication(selected.publicationDate)}</p>
         {/if}
