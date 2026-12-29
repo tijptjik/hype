@@ -43,3 +43,19 @@ and 81 slots. Verify nine programmeStop rows, 81 public child Events and nine pu
 layer Features. Back up before applying. Restore only before further writes, otherwise
 use compensating revisions. The interaction fixture
 `bun run e2e events/public-programme.local` expects the published import.
+
+## Location-backed ELN listings
+
+Migration 0297 disables Grade, Room, Reading venue and Venue address for ELN only and
+detaches the four layer assignments. Explicit disabled defaults prevent inherited Grade
+from returning. It preserves catalogue definitions, existing Feature values, source
+material and revisions. Apply as a single transaction after reviewing missing bindings.
+It does not infer or create Location links.
+
+For current ELN listings the site uses the accepted name and address revisions of the
+linked public event venue. An absent or ineligible link leaves the venue unconfirmed.
+Legacy editions keep their published historical address snapshots. Before rollout,
+inspect every public stop with a left join from programmeStop to featureLocation on
+featureId and eventVenue on locationId. Check shared venues and rooms individually
+against the organiser inventory. Never reuse another Feature's binding based on a
+similar name.

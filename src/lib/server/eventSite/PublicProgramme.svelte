@@ -132,6 +132,8 @@ const text = [
         {#if selected.venue}
           <small>Venue</small>
           <h3>{selected.venue}</h3>
+        {:else if books}
+          <p>Venue to be confirmed</p>
         {/if}
         <a href={selected.map}>Open on Hype ↗</a>
         {#if selected.times.length}
@@ -210,7 +212,7 @@ const text = [
               </p>
             {/if}
             <div>
-              {s.venue}
+              {s.venue || (books ? 'Venue to be confirmed' : '')}
               {#if s.times.length}
                 <strong
                   >{s.times[0]}{s.times.length > 1

@@ -26,7 +26,10 @@ type Row = {
   id: string
   cover: string | null
   title: string
-  address: string
+  address: string | null
+  venueName: string | null
+  venueAddress: string | null
+  linked: number
   fields: string
   times: string
 }
@@ -76,7 +79,9 @@ const listings = `WITH members AS (
  WHERE (r.parentId=?2 OR r.id=?2) AND (r.scheduleId IS NULL OR EXISTS(
  SELECT 1 FROM programmeStop st WHERE st.scheduleId=r.scheduleId AND st.programmeId=?2 AND st.featureId=ef.featureId))
  )
- SELECT f.id,f.layerId,(SELECT code FROM project WHERE id=f.projectId) projectCode,CASE WHEN f.nameTemplate IS NULL THEN i.title ELSE i.baseName END title,i.displayAddress address,json_group_array(DISTINCT m.time) times,
+ SELECT f.id,f.layerId,(SELECT code FROM project WHERE id=f.projectId) projectCode,CASE WHEN f.nameTemplate IS NULL THEN i.title ELSE i.baseName END title,
+ i.displayAddress address,fl.featureId IS NOT NULL linked,
+ factsText.name venueName,placeText.displayAddress venueAddress,json_group_array(DISTINCT m.time) times,
  (SELECT ir.id FROM featureRevisionImage pin
  JOIN featureRevision r ON r.id=pin.featureRevisionId AND r.featureId=f.id
  JOIN featureImage fi ON fi.featureId=f.id AND fi.imageId=pin.imageId AND fi.isPublished
@@ -97,9 +102,16 @@ const listings = `WITH members AS (
  LEFT JOIN propertyValue v ON v.id=fp.propertyValueId AND v.propertyId=p.id
  LEFT JOIN propertyValueI18n vi ON vi.propertyValueId=v.id AND vi.locale='en'
  WHERE fp.featureId=f.id AND p.audience='public' AND p.key IN
- ('country','bookTitle','author','authorBio','synopsis','readerName','readerBio','performer','performerBio','venueName','venueAddress','room')) fields
+ ('country','bookTitle','author','authorBio','synopsis','readerName','readerBio','performer','performerBio')) fields
  FROM members m JOIN feature f ON f.id=m.id JOIN layer l ON l.id=f.layerId AND l.projectId=f.projectId
  JOIN featureI18n i ON i.featureId=f.id AND i.locale='en'
+ -- Use accepted revisions for the linked identity and the public event venue boundary.
+ LEFT JOIN featureLocation fl ON fl.featureId=f.id
+ LEFT JOIN eventVenue visible ON visible.id=fl.locationId
+ LEFT JOIN locationRevision facts ON facts.id=fl.factsRevisionId AND facts.locationId=visible.id AND facts.origin='saanseoi'
+ LEFT JOIN locationRevision place ON place.id=fl.locationRevisionId AND place.locationId=visible.id AND place.origin='saanseoi'
+ LEFT JOIN locationRevisionI18n factsText ON factsText.revisionId=facts.id AND factsText.locale='en'
+ LEFT JOIN locationRevisionI18n placeText ON placeText.revisionId=place.id AND placeText.locale='en'
  WHERE f.projectId=?3 AND f.isPublished AND NOT f.isArchived AND NOT f.isDraft
  AND l.isPublished AND NOT l.isArchived GROUP BY f.id ORDER BY i.title,f.id`
 
@@ -172,8 +184,13 @@ export async function programme(db: D1Database, path: string[]) {
       synopsis: p.synopsis,
       reader: p.readerName || p.performer,
       bio: p.readerBio || p.performerBio,
+      // The archive retains its published address snapshot while awaiting a binding.
       venue:
-        [p.venueName, p.room, p.venueAddress].filter(Boolean).join(', ') || row.address,
+        edition.project !== 'vGBvWfSZNELM' || fallback
+          ? row.address
+          : row.linked
+            ? [row.venueName, row.venueAddress].filter(Boolean).join(', ')
+            : null,
       times:
         fallback?.times ??
         starts
