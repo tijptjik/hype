@@ -42,7 +42,11 @@ let { value }: { value: AddressAssociation } = $props()
   <li>
     <span
       class="inline-flex items-center gap-1.5"
-      data-tooltip={m.association_mode_help()}
+      data-tooltip={value.mode === 'manual'
+        ? m.association_manual_help()
+        : value.mode === 'linked'
+          ? m.association_linked_help()
+          : m.association_unlinked_help()}
       ><LocationAssociationIcon mode={value.mode} class="size-3" />
       <span
         >{value.mode === 'manual'

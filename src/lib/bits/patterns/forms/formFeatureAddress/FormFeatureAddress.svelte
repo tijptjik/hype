@@ -47,6 +47,7 @@ let {
   activeBuildingSource,
   activeLocationNames,
   isLocationReplacementDraft = false,
+  retainedSharedVenue = false,
   onMakeBuildingActive,
   localeState,
   onLocaleStateChange,
@@ -105,6 +106,7 @@ let {
   activeBuildingSource?: BuildingSource
   activeLocationNames?: Record<string, string>
   isLocationReplacementDraft?: boolean
+  retainedSharedVenue?: boolean
   onMakeBuildingActive?: (selection: {
     source: BuildingSource
     address: FeatureAddress
@@ -294,14 +296,15 @@ $effect(() => {
   coordinateError = ''
 })
 const units = $derived(getAddressUnits(divisionAddress, getLocaleKey()))
-const status = $derived(
-  address.matchStatus === 'stale'
-    ? m.feature_address_stale()
-    : address.matchStatus === 'ambiguous'
-      ? m.feature_address_ambiguous()
-      : address.source.status === 'resolved'
-        ? m.feature_address_resolved()
-        : m.feature_address_unresolved(),
+// A pin refinement keeps the accepted venue. Leave stale evidence intact for lookup and save.
+const showStaleNotice = $derived(
+  address.matchStatus === 'stale' &&
+    !(
+      retainedSharedVenue &&
+      !isLocationReplacementDraft &&
+      address.association?.mode === 'linked' &&
+      address.association.lookup === 'matched'
+    ),
 )
 
 /** Formats the idle field without rounding its editable or stored value.
@@ -643,13 +646,15 @@ const linkedFields = getLinkedFields()
     {@render locationContent()}
   {/if}
   {#if !hideDetails}
-    {#if coordinateError || message || address.matchStatus === 'stale'}
+    {#if coordinateError || message || showStaleNotice}
       <div class="px-6 py-3">
         {#if coordinateError}
           <p role="alert" class="text-error text-sm">{coordinateError}</p>
         {/if}
-        {#if message || address.matchStatus === 'stale'}
-          <p role="status" class="text-muted-foreground text-sm">{message || status}</p>
+        {#if message || showStaleNotice}
+          <p role="status" class="text-muted-foreground text-sm">
+            {message || m.feature_address_stale()}
+          </p>
         {/if}
       </div>
     {/if}

@@ -5923,6 +5923,15 @@ async function refreshLocationSource(): Promise<void> {
                       acceptedNameSource?.current?.buildingSource)}
                   activeLocationNames={profileLocationNames}
                   isLocationReplacementDraft={Boolean(draftReplacementLocationId)}
+                  retainedSharedVenue={Boolean(
+                    accessibilityLocationId &&
+                      accessibilityLocationId ===
+                        acceptedNameSource?.current?.locationId &&
+                      acceptedNameSource.current.state === 'linked' &&
+                      acceptedNameSource.current.kind === 'establishment' &&
+                      !mapConflicts.length &&
+                      !pendingMapAddressChange,
+                  )}
                   onMakeBuildingActive={currentFeatureId && !isNewFeatureRef
                     ? selection => {
                         buildingAssociationRequest = {
