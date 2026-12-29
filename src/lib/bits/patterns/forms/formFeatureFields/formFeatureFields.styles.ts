@@ -19,7 +19,7 @@ export const FORM_FEATURE_FIELDS_SECTION_CLASS = 'pb-12'
 
 export const FORM_FEATURE_FIELDS_TRANSLATABLE_SECTION_CLASS = cx(
   'bits-form__i18n-section',
-  'pb-6',
+  'pb-6 [&_[data-locale-toolbar]]:mx-6 [&_[data-locale-toolbar]]:my-3 [&>small]:mx-6 [&>small]:mb-2 [&>small]:text-muted-foreground',
   'block w-full min-w-full self-stretch',
   '[&_.bits-form__i18n-section]:flex',
   '[&_.bits-form__i18n-section]:w-full',
@@ -29,15 +29,11 @@ export const FORM_FEATURE_FIELDS_TRANSLATABLE_SECTION_CLASS = cx(
 )
 
 export const FORM_FEATURE_FIELDS_TRANSLATABLE_GRID_CLASS = cx(
-  'grid w-full grid-cols-3 gap-0',
-  'max-[1200px]:grid-cols-2',
-  'max-[900px]:grid-cols-1',
+  'grid w-full grid-cols-1 @min-[640px]:grid-cols-2 @min-[1050px]:grid-cols-3',
   // Locale cards keep separators when their grid wraps to two or one columns.
-  '[&>article]:border-0 [&>article]:border-border',
-  'min-[1200px]:[&>article:not(:nth-child(3n+1))]:border-l min-[1200px]:[&>article:nth-child(n+4)]:border-t',
-  'min-[900px]:max-[1200px]:[&>article:nth-child(even)]:border-l min-[900px]:max-[1200px]:[&>article:nth-child(n+3)]:border-t',
-  'max-[900px]:[&>article+article]:border-t',
+  '[&>article]:[grid-row:span_var(--locale-rows)] [&>article]:border-0 [&>article]:border-b [&>article]:border-border/50',
+  '@min-[640px]:@max-[1050px]:[&>article:nth-child(odd)]:border-r @min-[1050px]:[&>article:not(:nth-child(3n))]:border-r',
 )
 
 export const FORM_FEATURE_FIELDS_TRANSLATABLE_CARD_CLASS =
-  'bits-form__i18n-card w-full min-w-0 max-w-none'
+  'bits-form__i18n-card grid! w-full min-w-0 max-w-none grid-rows-subgrid rounded-none bg-transparent px-6 py-4'

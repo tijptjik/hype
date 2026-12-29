@@ -274,9 +274,6 @@ const fieldClass = $derived(
           {/each}
         </ul>
       {:else if isTextareaField}
-        {#if property.dataType === 'list'}
-          <small>One item per line</small>
-        {/if}
         <div
           class={[
             'bits-feature-field__control',
@@ -287,6 +284,9 @@ const fieldClass = $derived(
             .join(' ')}
         >
           <FeatureFieldTextArea
+            describedBy={property.dataType === 'list'
+              ? `${idPrefix}-${property.id}-hint`
+              : undefined}
             isPhone={property.component === 'PhoneField'}
             id={`${idPrefix}-${property.id}`}
             value={value ?? ''}
@@ -294,6 +294,14 @@ const fieldClass = $derived(
             {isEditing}
             onChange={nextValue => onChange(nextValue)}
           />
+          {#if property.dataType === 'list'}
+            <p
+              id={`${idPrefix}-${property.id}-hint`}
+              class="text-muted-foreground mt-1.5 text-xs leading-5"
+            >
+              One item per line
+            </p>
+          {/if}
         </div>
       {:else}
         <div

@@ -8,6 +8,7 @@ import { TextArea } from '#lib/bits/custom/index.js'
 
 type Props = {
   isPhone?: boolean
+  describedBy?: string
   id: string
   value?: string | null
   placeholder?: string
@@ -18,6 +19,7 @@ type Props = {
 let {
   isPhone = false,
   id,
+  describedBy,
   value = '',
   placeholder = '',
   isEditing = true,
@@ -29,6 +31,7 @@ const resolvedPlaceholder = $derived(isEditing ? placeholder : '—')
 
 <TextArea
   {id}
+  textareaAttrs={{ 'aria-describedby': describedBy }}
   name=""
   label=""
   value={isPhone && value?.trim().startsWith('[')
