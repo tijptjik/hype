@@ -29,6 +29,7 @@ const query = $derived(projectId ? directory({ projectId, meta }) : null)
 const data = $derived(query?.current)
 let filter = $state('')
 let cards = $state(true)
+let missingPhotos = $state<Record<string, boolean>>({})
 let descending = $state(false)
 let byRole = $state('')
 const matches = $derived(
@@ -154,6 +155,7 @@ async function save(credit = false): Promise<void> {
         onchange={() => {
           person = undefined
           target = ''
+          byRole = ''
           filter = ''
           notice = ''
         }}
@@ -199,7 +201,7 @@ async function save(credit = false): Promise<void> {
           New person
         </button>
         <div class="flex items-center gap-3">
-          <strong>{matches.length} people</strong>
+          <strong>{matches.length} {matches.length === 1 ? 'person' : 'people'}</strong>
           <button
             type="button"
             class="aria-pressed:underline"
@@ -239,6 +241,7 @@ async function save(credit = false): Promise<void> {
             >
               {#if cards}
                 {#if p.profile.portrait &&
+                  !missingPhotos[p.profile.portrait] &&
                   data.images.some(img => img.id === p.profile.portrait)}
                   <img
                     src={'/api/images/revisions/' +
@@ -247,6 +250,7 @@ async function save(credit = false): Promise<void> {
                     class="mb-2 aspect-square w-full rounded-lg object-cover"
                     alt={p.profile.name.en || 'Profile'}
                     loading="lazy"
+                    onerror={() => (missingPhotos[p.profile.portrait] = true)}
                   >
                 {:else}
                   <span
@@ -266,7 +270,10 @@ async function save(credit = false): Promise<void> {
         </div>
       </div>
       {#if person}
-        <fieldset class="grid min-w-0 gap-4" disabled={busy}>
+        <fieldset
+          class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 break-words"
+          disabled={busy}
+        >
           <button
             type="button"
             class="text-left underline"
@@ -275,7 +282,7 @@ async function save(credit = false): Promise<void> {
             Back to people
           </button>
           {#key person.id}
-            <PersonFields images={data.images} value={person.profile} />
+            <PersonFields images={data.images} bind:value={person.profile} />
           {/key}
           <button
             class="bg-primary text-primary-content rounded-md p-3"
@@ -326,7 +333,7 @@ async function save(credit = false): Promise<void> {
                 <strong>Saving replaces an existing credit.</strong>
               {/if}
               {#key target + role}
-                <PersonFields images={data.images} value={settings} override />
+                <PersonFields images={data.images} bind:value={settings} override />
               {/key}
               <button
                 class="rounded-md border p-3"

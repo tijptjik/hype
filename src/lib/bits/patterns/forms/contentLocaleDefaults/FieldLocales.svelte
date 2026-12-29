@@ -22,15 +22,19 @@ let {
 } = $props()
 let expanded = $state(false)
 let choices = $state<string[] | undefined>()
+let visible = $state<string[] | undefined>()
 const initial = $derived(normalizeContentLocales([...locales, ...stored]))
 const selected = $derived(choices ?? (initial.length ? initial : ['en']))
 const shown = $derived(
-  displayedLocales({ selectedLocales: selected, visibleLocales: selected }, expanded),
+  displayedLocales(
+    { selectedLocales: selected, visibleLocales: visible ?? selected },
+    expanded,
+  ),
 )
 </script>
 <LocaleToolbar
   selectedLocales={selected}
-  visibleLocales={selected}
+  visibleLocales={visible ?? selected}
   options={contentLocaleOptions(getLocaleKey())}
   {expanded}
   allowAdd={editing}
@@ -38,6 +42,7 @@ const shown = $derived(
   onExpandedChange={value => (expanded = value)}
   onChange={change => {
     choices = change.selectedLocales
+    visible = change.visibleLocales
     if (change.action === 'add') expanded = true
   }}
 />

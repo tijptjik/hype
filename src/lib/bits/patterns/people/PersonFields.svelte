@@ -6,7 +6,7 @@ import { socialKeys, type Profile, type Appearance } from '#lib/people/model.js'
 import { contentStorageTag } from '#lib/i18n/contentRecords.js'
 
 let {
-  value,
+  value = $bindable(),
   images,
   override = false,
 }: {
@@ -57,7 +57,7 @@ const stored = $derived([
       {#snippet children(shown)}
         {#each shown as locale (locale)}
           {@const tag = contentStorageTag(locale)}
-          <fieldset class="grid gap-3">
+          <fieldset class="grid min-w-0 gap-3">
             <legend class="mb-2 font-semibold">{locale}</legend>
             {#if value.name}
               <label
@@ -114,14 +114,25 @@ const stored = $derived([
         {/each}
       </select>
     </label>
+    {#if value.portrait && images.some(image => image.id === value.portrait)}
+      {#key value.portrait}
+        <img
+          src={'/api/images/revisions/' + value.portrait + '?t=c_fill,h_256,w_256'}
+          alt="Featured portrait"
+          class="size-32 rounded-md object-cover"
+          onerror={event => (event.currentTarget.hidden = true)}
+        >
+      {/key}
+    {/if}
     {#if 'images' in value}
       <details>
         <summary>Additional images ({value.images.length})</summary>
         <div class="grid max-h-72 grid-cols-2 gap-2 overflow-y-auto">
           {#each images as image (image.id)}
-            <label class="rounded-md border p-2"
+            <label class="min-w-0 rounded-md border p-2 break-words"
               ><img
                 loading="lazy"
+                onerror={event => (event.currentTarget.hidden = true)}
                 src={'/api/images/revisions/' + image.id + '?t=c_fill,h_128,w_128'}
                 alt={image.title}
                 width="80"
