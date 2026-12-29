@@ -397,7 +397,7 @@ export function useAdminHeaderModel(
   const isReadOnlyView = $derived(
     /^\/admin\/[^/]+\/[^/]+(?:\/changelog)?\/?$/.test(destinationUrl.pathname) &&
       (destinationUrl.pathname.replace(/\/$/, '').endsWith('/changelog') ||
-        ['features', 'users', 'updates'].includes(destinationFacet || '')),
+        ['features', 'users', 'updates', 'events'].includes(destinationFacet || '')),
   )
   // Mounted or outgoing directories may retain search state; the selected form wins.
   const isFormView = $derived(

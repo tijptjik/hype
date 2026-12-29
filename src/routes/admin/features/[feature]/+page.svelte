@@ -16,6 +16,8 @@ import {
 } from '#lib/bits/patterns/forms/linkedFields/linkedFields.svelte.js'
 import LinkedFieldsToolbar from '#lib/bits/patterns/forms/linkedFields/LinkedFieldsToolbar.svelte'
 // API
+import { getEventIndexPage } from '#lib/api/eventIndex.remote.js'
+import { eventPageSize, eventLabels, purposeLabels } from '#lib/events/indexQuery.js'
 import { getFeatureIntentOptions } from '#lib/api/featureIntents.remote.js'
 import FeatureTitleSource from '#lib/bits/patterns/forms/featureIntent/FeatureTitleSource.svelte'
 import FeatureRuleTitleField from '#lib/bits/patterns/forms/featureIntent/FeatureRuleTitleField.svelte'
@@ -347,6 +349,7 @@ const noopHeaderAction = (): void => {}
 // - isCoreFacet
 // - isFieldsFacet
 // - isLocationFacet
+// - linkedEvents and isEventsFacet
 // - isImagesFacet
 //
 // INTERNAL NAVIGATION ACTIONS
@@ -577,10 +580,33 @@ const activeFacet = $derived(
   adminCtx.activeFacet === false ? 'core' : adminCtx.activeFacet,
 )
 
-// Resolve the canonical facet order once so hash sync and step navigation use the same source.
+// Resolve only persisted associations using the same project and publication gates as Events.
+let eventPage = $state({ ref: '', offset: 0 })
+const eventOffset = $derived(eventPage.ref === featureRef ? eventPage.offset : 0)
+const linkedEvents = $derived(
+  featureRef === NEW_REF
+    ? null
+    : getEventIndexPage({
+        featureId: featureRef,
+        offset: eventOffset,
+        filters: {},
+        prisms: { organisation: [], project: [], layer: [] },
+        meta: { ...adminCtx.view.resources.queryMeta },
+      }),
+)
+const hasEvents = $derived(Boolean(linkedEvents?.current?.totalCount))
+const isEventsFacet = $derived(activeFacet === 'events')
+$effect(() => {
+  if (isEventsFacet && !linkedEvents?.loading && !hasEvents)
+    adminCtx.setFacet('core', featureRef, FirstClassResource.feature)
+})
+
+// Resolve the canonical facet order so hash sync and step navigation use the same source.
 const featureFacetOrder = $derived.by(() =>
-  getAdminFacetOrderForResource(FirstClassResource.feature).filter(
-    facet => featureRef !== NEW_REF || (facet !== 'images' && facet !== 'updates'),
+  getAdminFacetOrderForResource(FirstClassResource.feature).filter(facet =>
+    facet === 'events'
+      ? hasEvents || (featureRef !== NEW_REF && !!linkedEvents?.loading)
+      : featureRef !== NEW_REF || (facet !== 'images' && facet !== 'updates'),
   ),
 )
 
@@ -631,6 +657,7 @@ const buildFacetNavAction = createFacetNavActionBuilder<FacetType>({
   getActiveFacet: () => activeFacet as FacetType,
   navigateToFacet: goToFacet,
   isFacetDisabled: facet =>
+    (facet === 'events' && !hasEvents) ||
     (facet === 'fields' &&
       (!hasSelectedLayer || (isNewFeatureRef && !draftLocationReady))) ||
     (facet === 'location' &&
@@ -743,6 +770,7 @@ $effect(() => {
     .filter(
       facet =>
         !setupPending &&
+        (facet.ref !== 'events' || hasEvents) &&
         (!isNewFeatureRef || (facet.ref !== 'images' && facet.ref !== 'updates')),
     )
     .map(facet => ({
@@ -5984,6 +6012,80 @@ async function refreshLocationSource(): Promise<void> {
               {/if}
             {/key}
           </FormSurface>
+        {/if}
+      </Main.Facet>
+
+      <Main.Facet
+        isVisible={isEventsFacet}
+        transition="fade"
+        class="right-0! left-0!"
+        attrs={{ 'data-facet-id': 'events' }}
+      >
+        {#if isEventsFacet}
+          <section
+            class="mx-auto w-full max-w-4xl px-4 py-6"
+            aria-label="Linked events"
+            aria-busy={linkedEvents?.loading}
+          >
+            {#if linkedEvents?.current}
+              {@const pageData = linkedEvents.current}
+              <h2 class="mb-4 text-xl font-semibold">Events ({pageData.totalCount})</h2>
+              {#each pageData.rows as row, i (row.id)}
+                {#if !i || row.past !== pageData.rows[i - 1].past}
+                  <h3 class="text-base-content/70 mt-5 mb-2 text-sm font-medium">
+                    {row.past ? 'Past' : 'Current and upcoming'}
+                  </h3>
+                {/if}
+                <a
+                  href={`/admin/events/${row.id}`}
+                  class="border-border hover:bg-base-200 focus-visible:outline-primary flex flex-wrap items-center justify-between gap-3 border-b px-3 py-4"
+                >
+                  <span class="min-w-0 flex-1 break-words"
+                    >{row.title}
+                    <span class="text-base-content/65 block text-sm"
+                      >{row.purpose
+                        ? purposeLabels[row.purpose]
+                        : eventLabels[row.type]}
+                      · {row.status}</span
+                    >
+                  </span>
+                  <span class="text-sm tabular-nums"
+                    >{row.start.replace('T', ' ')} –
+                    {row.start.slice(0, 10) === row.end.slice(0, 10)
+                      ? row.end.slice(11)
+                      : row.end.replace('T', ' ')}</span
+                  >
+                </a>
+              {/each}
+              {#if pageData.totalCount > eventPageSize || eventOffset}
+                <nav
+                  class="flex justify-center gap-4 py-4"
+                  aria-label="Linked event pages"
+                >
+                  {#each [-1, 1] as direction}
+                    <button
+                      type="button"
+                      class="disabled:opacity-40"
+                      disabled={direction < 0
+                        ? !eventOffset
+                        : eventOffset + eventPageSize >= pageData.totalCount}
+                      onclick={() =>
+                        (eventPage = {
+                          ref: featureRef,
+                          offset: eventOffset + direction * eventPageSize,
+                        })}
+                    >
+                      {direction < 0 ? 'Previous' : 'Next'}
+                    </button>
+                  {/each}
+                </nav>
+              {/if}
+            {:else}
+              {#each Array(5) as _}
+                <div class="skeleton mb-2 h-20 rounded-lg"></div>
+              {/each}
+            {/if}
+          </section>
         {/if}
       </Main.Facet>
 

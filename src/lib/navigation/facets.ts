@@ -13,6 +13,7 @@ import FileTextIcon from 'virtual:icons/proicons/file-text'
 import ImageIcon from 'virtual:icons/proicons/photo'
 import Layers3Icon from 'virtual:icons/proicons/layers'
 import MapPinIcon from 'virtual:icons/proicons/location'
+import CalendarIcon from 'virtual:icons/proicons/calendar'
 import UpdatesIcon from 'virtual:icons/proicons/arrow-sync'
 import SettingsIcon from 'virtual:icons/proicons/settings'
 import ShieldCheckIcon from 'virtual:icons/proicons/shield-checkmark'
@@ -33,6 +34,7 @@ export const ADMIN_FACETS = {
   messaging: 'messaging',
   users: 'users',
   location: 'location',
+  events: 'events',
   updates: 'updates',
   images: 'images',
   fields: 'fields',
@@ -76,6 +78,7 @@ export type LayerFacet =
   'location' | 'share' | 'features' | 'core' | 'fields' | 'advanced'
 
 export const ADMIN_FACET_DEFINITIONS = {
+  events: { label: () => 'Events', icon: CalendarIcon },
   interior: { label: () => 'Interior', icon: Layers3Icon },
   exterior: { label: () => 'Exterior', icon: MapPinIcon },
   relationships: {
@@ -119,6 +122,7 @@ export const ADMIN_FACET_DEFINITIONS = {
 } as const satisfies Record<FacetType, { label: () => string; icon: Component | null }>
 
 export const ADMIN_FACET_ACTION_LABEL_DEFINITIONS = {
+  events: () => 'Events',
   interior: () => 'Interior',
   exterior: () => 'Exterior',
   relationships: () => m.location_record_relationships(),
@@ -218,6 +222,7 @@ export const ADMIN_SUPPORTED_FACETS_BY_RESOURCE: Partial<
     ADMIN_FACETS.location,
     ADMIN_FACETS.fields,
     ADMIN_FACETS.images,
+    ADMIN_FACETS.events,
     ADMIN_FACETS.updates,
   ],
   location: [
