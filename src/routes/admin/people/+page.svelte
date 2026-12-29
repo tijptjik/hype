@@ -40,9 +40,10 @@ const matches = $derived(
     .filter(
       p =>
         (!byRole || p.roles.some(r => r === byRole)) &&
-        Object.values(p.profile.name).some(n =>
-          n.toLowerCase().includes(filter.toLowerCase()),
-        ),
+        (p.code?.includes(filter.trim().toLowerCase()) ||
+          Object.values(p.profile.name).some(n =>
+            n.toLowerCase().includes(filter.toLowerCase()),
+          )),
     )
     .sort(
       (a, b) =>
@@ -247,7 +248,7 @@ async function save(credit = false): Promise<void> {
                 {/if}
               {/if}
               {p.profile.name.en || Object.values(p.profile.name).find(Boolean)}
-              <small class="block">{p.profile.title.en || p.id}</small>
+              <small class="block">{p.profile.title.en || p.code}</small>
             </button>
           {:else}
             <p>No people match your selection.</p>

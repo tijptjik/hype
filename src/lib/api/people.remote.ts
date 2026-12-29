@@ -129,9 +129,9 @@ export const peopleIndex = guardedQuery(
     roles AS (SELECT DISTINCT a.personId,a.role FROM personAppearance a JOIN scope s ON s.id=a.projectId
       JOIN feature f ON f.id=a.featureId AND f.projectId=a.projectId
       WHERE NOT s.narrow OR f.layerId IN(SELECT id FROM layers))
-    SELECT p.id,p.projectId,p.version,p.profile,
+    SELECT p.id,p.projectId,p.version,p.profile,c.code,
     (SELECT json_group_array(role) FROM roles WHERE personId=p.id) roles
-    FROM person p JOIN scope s ON s.id=p.projectId
+    FROM person p JOIN scope s ON s.id=p.projectId LEFT JOIN personCode c ON c.personId=p.id
     WHERE NOT s.narrow OR EXISTS(SELECT 1 FROM roles WHERE personId=p.id)`)
       .bind(
         JSON.stringify(projects.map(p => p.id)),
@@ -143,6 +143,7 @@ export const peopleIndex = guardedQuery(
       .all<{
         id: string
         projectId: string
+        code: string | null
         version: number
         profile: string
         roles: string
