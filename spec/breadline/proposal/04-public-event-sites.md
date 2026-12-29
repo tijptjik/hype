@@ -19,9 +19,18 @@ label stable once links have been distributed.
 The site requires the event schema through 0293. It uses eventPublic, programmeStop,
 public schedule starts and public replacements. A private claim suppresses its original
 start. Only enabled, layer-visible public catalogue fields in the explicit display list
-are eligible. Media, contact fields, booking and account data are excluded. English
+are eligible. Contact fields, booking and account data are excluded. English
 descriptions, admission and historical venue addresses come from published records.
-Missing admission terms are labelled as unspecified.
+Confirmed terms in editionDetails.json fill missing admission only for the matching
+project and edition. Other missing terms are labelled as unspecified. Map links use the
+Hype Feature and its project and layer selections. Country icons are bundled locally.
+
+Production covers require a published canonical image pinned in the current published
+Feature gallery, with a published organisation. No public reader portrait classification
+is available. The loopback development preview can also render organiser-supplied covers
+and portraits from the local ELN inventories. It checks identity, title, performer and
+file hashes and inlines the bytes without a public asset endpoint. Do not proxy the
+development server to public hosts. No publication rights are implied.
 
 The legacy file is a projection of the dated entries in `scripts/eln/editions.py` and
 its nine approved half-hour starts. It contains no listing copy. Retire those rows after

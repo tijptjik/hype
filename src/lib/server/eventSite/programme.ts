@@ -1,4 +1,7 @@
+// NAVIGATION
+import { getAdminMapHref } from '../../navigation/adminMapLink'
 // DATA
+import details from './editionDetails.json'
 import legacy from './legacy.json'
 // TYPES
 import type { D1Database } from '@cloudflare/workers-types'
@@ -18,6 +21,10 @@ type Edition = {
   venue: string | null
 }
 type Row = {
+  layerId: string
+  projectCode: string
+  id: string
+  cover: string | null
   title: string
   address: string
   fields: string
@@ -69,7 +76,19 @@ const listings = `WITH members AS (
  WHERE (r.parentId=?2 OR r.id=?2) AND (r.scheduleId IS NULL OR EXISTS(
  SELECT 1 FROM programmeStop st WHERE st.scheduleId=r.scheduleId AND st.programmeId=?2 AND st.featureId=ef.featureId))
  )
- SELECT f.id,CASE WHEN f.nameTemplate IS NULL THEN i.title ELSE i.baseName END title,i.displayAddress address,json_group_array(DISTINCT m.time) times,
+ SELECT f.id,f.layerId,(SELECT code FROM project WHERE id=f.projectId) projectCode,CASE WHEN f.nameTemplate IS NULL THEN i.title ELSE i.baseName END title,i.displayAddress address,json_group_array(DISTINCT m.time) times,
+ (SELECT ir.id FROM featureRevisionImage pin
+ JOIN featureRevision r ON r.id=pin.featureRevisionId AND r.featureId=f.id
+ JOIN featureImage fi ON fi.featureId=f.id AND fi.imageId=pin.imageId AND fi.isPublished
+ JOIN image i ON i.id=fi.imageId AND NOT i.isArchived
+ JOIN imageRevision ir ON ir.id=pin.imageRevisionId AND ir.imageId=i.id
+ JOIN imageAssetVersion av ON av.id=ir.assetVersionId AND av.imageId=i.id
+ JOIN project projectOwner ON projectOwner.id=f.projectId AND projectOwner.organisationId=f.organisationId
+ JOIN organisation org ON org.id=f.organisationId AND org.isPublished AND NOT org.isArchived
+ JOIN json_each(r.content,'$.gallery.entries') entry ON entry.key=i.id
+ WHERE pin.featureRevisionId=f.currentRevisionId AND fi.intent='canonical' AND pin.intent='canonical'
+ AND json_extract(entry.value,'$.imageRevisionId')=ir.id AND json_extract(entry.value,'$.isPublished')=1
+ ORDER BY pin.position LIMIT 1) cover,
  (SELECT json_group_object(p.key,coalesce(vi.value,t.value,fp.value))
  FROM featureProperty fp JOIN property p ON p.id=fp.propertyId AND p.projectId=f.projectId
  JOIN projectProperty pp ON pp.projectId=f.projectId AND pp.propertyId=p.id AND pp.isEnabled
@@ -113,6 +132,11 @@ export async function programme(db: D1Database, path: string[]) {
   if (!annual.length && detail) return null
   const edition = options.find(e => year === undefined || e.year === year)
   if (!edition || options.some(e => e.project !== edition.project)) return null
+  // Confirmed edition terms fill gaps in imported snapshots only.
+  const supplement = Object.entries(details).find(
+    ([id, value]) => id === edition.id && value.project === edition.project,
+  )?.[1]
+  if (!edition.admission && supplement) edition.admission = supplement.admission
   const base = '/' + code + (edition.year ? '/' + edition.year : '')
   const fallback = legacy.find(l => l.layer === edition.layer)
   const stops = (
@@ -125,6 +149,21 @@ export async function programme(db: D1Database, path: string[]) {
     const title = p.bookTitle || row.title || 'Listing'
     const starts: string[] = JSON.parse(row.times)
     return {
+      id: row.id,
+      map:
+        'https://hype.hk' +
+        getAdminMapHref(
+          { organisation: [], project: [row.projectCode], layer: [row.layerId] },
+          'feature',
+          row.id,
+        ),
+      cover:
+        row.cover && (p.bookTitle || p.author)
+          ? 'https://hype.hk/api/images/revisions/' +
+            encodeURIComponent(row.cover) +
+            '?t=c_fit,h_1024,w_1024'
+          : undefined,
+      portrait: undefined as string | undefined,
       slug: slug(p.country || title) || 'listing',
       title,
       country: p.country,

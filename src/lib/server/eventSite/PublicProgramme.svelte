@@ -1,6 +1,8 @@
 <script lang="ts">
 // SVELTE
 import { untrack } from 'svelte'
+// FEATURES
+import { countryFlagCodes } from '../../features/countryFlags'
 // TYPES
 import type { programme } from './programme'
 let {
@@ -32,6 +34,7 @@ const text = [
   selected?.reader && 'Read by ' + selected.reader,
   selected?.bio,
   selected?.venue,
+  selected?.map,
   selected?.times.join(' · '),
   e.admission,
 ]
@@ -44,6 +47,18 @@ const text = [
   <link rel="canonical" href={'https://events.hype.hk' + base + listing}>
   <meta name="description" content={selected?.synopsis || e.intro || title}>
 </svelte:head>
+{#snippet country(name: string)}
+  {#each countryFlagCodes(name) as code (code)}
+    <img
+      src={'/flags/' + code + '.svg'}
+      width="22"
+      height="22"
+      alt=""
+      aria-hidden="true"
+    >
+  {/each}
+  {name}
+{/snippet}
 <header>
   <a href={prefix + base}>HYPE <span> / Events</span></a>
   <span>{archived ? 'Archive' : 'Programme'} · {e.year || e.start.slice(0, 4)}</span>
@@ -71,8 +86,7 @@ const text = [
         {e.end.slice(11, 16)}</span
       >
     {/if}
-    <span>{e.zone}</span>
-    <span>Admission · {e.admission || 'Not specified'}</span>
+    <span>{e.admission || 'Admission · Not specified'}</span>
     {#if e.venue}
       <span>{e.venue}</span>
     {/if}
@@ -81,7 +95,10 @@ const text = [
     <a class="back" href={prefix + base}>← Full programme</a>
     <article>
       <div>
-        <small>{selected.country || 'Programme'}</small>
+        <small>{@render country(selected.country || 'Programme')}</small>
+        {#if selected.cover}
+          <img src={selected.cover} alt={'Cover of ' + selected.title} decoding="async">
+        {/if}
         <h2>{selected.title}</h2>
         {#if selected.author}
           <em>by {selected.author}</em>
@@ -96,7 +113,16 @@ const text = [
           </details>
         {/if}
         {#if selected.reader}
-          <h3>Read by {selected.reader}</h3>
+          <h3>
+            {#if selected.portrait}
+              <img
+                src={selected.portrait}
+                alt={'Portrait of ' + selected.reader}
+                decoding="async"
+              >
+            {/if}
+            Read by {selected.reader}
+          </h3>
         {/if}
         {#if selected.bio}
           <p>{selected.bio}</p>
@@ -106,12 +132,8 @@ const text = [
         {#if selected.venue}
           <small>Venue</small>
           <h3>{selected.venue}</h3>
-          <a
-            href={'https://www.google.com/maps/search/?api=1&query=' +
-              encodeURIComponent(selected.venue)}
-            >Open map ↗</a
-          >
         {/if}
+        <a href={selected.map}>Open on Hype ↗</a>
         {#if selected.times.length}
           <h3>{books ? 'Reading times' : 'Times'}</h3>
           <div class="times">
@@ -141,7 +163,7 @@ const text = [
         <small>Participating countries</small>
         {#each stops as s (s.slug)}
           {#if s.country}
-            <a href={prefix + base + '/' + s.slug}>{s.country}</a>
+            <a href={prefix + base + '/' + s.slug}>{@render country(s.country)}</a>
           {/if}
         {/each}
       </nav>
@@ -166,14 +188,26 @@ const text = [
           >
             <small
               >{String(index + 1).padStart(2, '0')} /
-              {s.country || 'Programme'} ↗</small
+              {@render country(s.country || 'Programme')} ↗</small
             >
+            {#if s.cover}
+              <img src={s.cover} alt={'Cover of ' + s.title} decoding="async">
+            {/if}
             <h3>{s.title}</h3>
             {#if s.author}
               <em>{s.author}</em>
             {/if}
             {#if s.reader}
-              <p>Read by {s.reader}</p>
+              <p>
+                {#if s.portrait}
+                  <img
+                    src={s.portrait}
+                    alt={'Portrait of ' + s.reader}
+                    decoding="async"
+                  >
+                {/if}
+                Read by {s.reader}
+              </p>
             {/if}
             <div>
               {s.venue}

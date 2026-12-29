@@ -45,6 +45,16 @@ export const eventSite: Handle = async ({ event, resolve }) => {
     return missing()
   const data = await programme(db, path)
   if (!data) return missing()
+  // Never expose inventory material on a custom domain, LAN host or production Worker.
+  if (
+    import.meta.env.DEV &&
+    prefix &&
+    ['localhost', '127.0.0.1', '[::1]'].includes(hostname) &&
+    data.code === 'eln'
+  ) {
+    const { localMedia } = await import('./localMedia')
+    await Promise.all((data.selected ? [data.selected] : data.stops).map(localMedia))
+  }
   const { head, body } = render(PublicProgramme, { props: { data, prefix } })
   const nonce = crypto.randomUUID()
   return new Response(
@@ -55,7 +65,7 @@ export const eventSite: Handle = async ({ event, resolve }) => {
       headers: {
         'Content-Type': 'text/html; charset=utf-8',
         'Cache-Control': 'no-store',
-        'Content-Security-Policy': `default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; base-uri 'none'; form-action 'none'`,
+        'Content-Security-Policy': `default-src 'none'; img-src 'self' data: https://hype.hk; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; base-uri 'none'; form-action 'none'`,
         'Referrer-Policy': 'no-referrer',
       },
     },
