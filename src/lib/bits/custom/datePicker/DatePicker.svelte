@@ -9,6 +9,7 @@ import CalendarIcon from 'virtual:icons/proicons/calendar'
 let {
   value = '',
   label = 'Choose date',
+  compact = false,
   disabled = false,
   min,
   max,
@@ -16,6 +17,7 @@ let {
 }: {
   value?: string
   label?: string
+  compact?: boolean
   disabled?: boolean
   min?: string
   max?: string
@@ -30,17 +32,31 @@ let open = $state(false)
 {:else}
   <Popover
     bind:open
-    triggerProps={{ 'aria-label': label, role: 'button', tabindex: 0 }}
-    triggerClass="bits-form__control-wrap bits-form__control-wrap--editing flex min-h-12 cursor-pointer items-center justify-between gap-3 rounded-lg w-full px-3 outline-none focus-visible:ring-1 focus-visible:ring-primary data-[state=open]:ring-1 data-[state=open]:ring-primary"
+    triggerProps={{
+      'aria-label': compact && value ? label + ' ' + value : label,
+      role: 'button',
+      tabindex: 0,
+    }}
+    triggerClass={compact
+      ? 'bg-base-100 text-base-content hover:bg-base-300 focus-visible:ring-primary data-[state=open]:ring-primary flex h-9 cursor-pointer items-center gap-2 rounded-full px-3 text-sm whitespace-nowrap outline-none focus-visible:ring-2 data-[state=open]:ring-1'
+      : 'bits-form__control-wrap bits-form__control-wrap--editing flex min-h-12 cursor-pointer items-center justify-between gap-3 rounded-lg w-full px-3 outline-none focus-visible:ring-1 focus-visible:ring-primary data-[state=open]:ring-1 data-[state=open]:ring-primary'}
     contentClass="z-[250] rounded-lg border border-border bg-panel text-foreground shadow-xl"
-    contentProps={{ align: 'start' }}
+    contentProps={{ align: compact ? 'end' : 'start', 'aria-label': label }}
   >
     {#snippet trigger()}
-      <span class="text-sm">{value || 'Choose date'}</span>
+      {#if compact}
+        <span>{label}</span>
+        {#if value}
+          <span class="font-medium tabular-nums">{value}</span>
+        {/if}
+      {:else}
+        <span class="text-sm">{value || 'Choose date'}</span>
+      {/if}
       <CalendarIcon class="text-muted-foreground size-4 shrink-0" />
     {/snippet}
     <Calendar
       {value}
+      initialMonth={compact ? (min ?? max) : undefined}
       {min}
       {max}
       onChange={next => {
