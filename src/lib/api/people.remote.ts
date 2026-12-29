@@ -5,6 +5,7 @@ import { z } from 'zod'
 // API
 import { guardedQuery, guardedCommand } from './server/guarded'
 import {
+  canAccessAdminPanel,
   authorizeProjectReadForProbe,
   authorizeProjectUpdateForSubmission,
 } from './services/authz'
@@ -26,7 +27,12 @@ const version = z.int().nonnegative()
  */
 async function access(ctx: GuardedBaseContext, projectId?: string) {
   const { user, userRoles } = ctx
-  if (user.isAnonymous || !ctx.isAdminRequest) error(403, 'Admin access required')
+  if (
+    user.isAnonymous ||
+    !ctx.isAdminRequest ||
+    !canAccessAdminPanel({ superAdmin: user.superAdmin, userRoles })
+  )
+    error(403, 'Admin access required')
   const db = ctx.event.locals.platform?.env.DB
   if (!db) error(503, 'Database unavailable')
   const rows = await db
@@ -75,7 +81,7 @@ export const peopleProjects = guardedQuery(
 
 // A programme assignment applies to all its readings, never to other events at the same stop.
 const destinations = `SELECT DISTINCT e.id edition,f.id featureId, i.title, e.start FROM event e
- JOIN (SELECT eventId,featureId FROM eventFeature UNION SELECT s.programmeId,j.value FROM eventSchedule s,json_each(s.content,'$.featureIds') j) ef ON ef.eventId=e.id
+ JOIN (SELECT coalesce(c.parentId,c.id) eventId,x.featureId FROM eventFeature x JOIN event c ON c.id=x.eventId WHERE c.projectId=?1 AND c.status!='cancelled' UNION SELECT s.programmeId,j.value FROM eventSchedule s,json_each(s.content,'$.featureIds') j) ef ON ef.eventId=e.id
  JOIN feature f ON f.id=ef.featureId AND f.projectId=e.projectId
  JOIN featureI18n i ON i.featureId=f.id AND i.locale='en'
  WHERE e.projectId=?1 AND e.parentId IS NULL AND NOT f.isArchived AND e.status!='cancelled'

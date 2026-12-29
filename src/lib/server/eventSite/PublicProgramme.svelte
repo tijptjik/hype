@@ -103,6 +103,20 @@ const text = [
         {#if selected.author}
           <em>by {selected.author}</em>
         {/if}
+        {#if selected.publicationDate}
+          <p>Published {selected.publicationDate}</p>
+        {/if}
+        {#if selected.host}
+          <p>Hosted by {selected.host}</p>
+        {/if}
+        {#if selected.awards.length}
+          <h3>Awards</h3>
+          <ul>
+            {#each selected.awards as award}
+              <li>{award}</li>
+            {/each}
+          </ul>
+        {/if}
         {#if selected.synopsis}
           <p>{selected.synopsis}</p>
         {/if}
@@ -124,8 +138,42 @@ const text = [
             Read by {selected.reader}
           </h3>
         {/if}
+        {#if selected.performer?.name.en}
+          <h3>Performed by {selected.performer.name.en}</h3>
+          <p>{selected.performer.bio.en || ''}</p>
+        {/if}
+        {#each [selected.writer, selected.readerCredit, selected.performer] as credit}
+          {#if credit?.name.en}
+            {#if credit.title.en}
+              <p>{credit.name.en} · {credit.title.en}</p>
+            {/if}
+            {#if credit.portrait && credit !== selected.readerCredit}
+              <img
+                src={'https://hype.hk/api/images/revisions/' +
+                  encodeURIComponent(credit.portrait) +
+                  '?t=c_fill,h_256,w_256'}
+                alt={'Portrait of ' + credit.name.en}
+              >
+            {/if}
+            {#each credit.socials as social (social.key)}
+              <p>
+                <a href={social.url} rel="noopener noreferrer"
+                  >{credit.name.en} · {social.key} ↗</a
+                >
+              </p>
+            {/each}
+          {/if}
+        {/each}
         {#if selected.bio}
           <p>{selected.bio}</p>
+        {/if}
+        {#if selected.sources.length}
+          <h3>Edition sources</h3>
+          <ul>
+            {#each selected.sources as link (link.id)}
+              <li><a href={link.url} rel="noopener noreferrer">{link.label} ↗</a></li>
+            {/each}
+          </ul>
         {/if}
       </div>
       <aside>

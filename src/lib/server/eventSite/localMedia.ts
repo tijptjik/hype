@@ -41,6 +41,7 @@ export async function localMedia(stop: {
   reader?: string
   cover?: string
   portrait?: string
+  blockPreviewPhoto?: boolean
 }): Promise<void> {
   const inventory = await manifests['/scripts/eln/data/2027/manifest.json']?.()
   const source = inventory?.records.find(
@@ -52,7 +53,13 @@ export async function localMedia(stop: {
       path: '2027/' + source.images.bookCover.path,
     })
     const photo = source.images.speakerPhoto
-    if (photo && stop.reader && source.speaker.name === stop.reader)
+    if (
+      !stop.blockPreviewPhoto &&
+      !stop.portrait &&
+      photo &&
+      stop.reader &&
+      source.speaker.name === stop.reader
+    )
       stop.portrait = await inline({ ...photo, path: '2027/' + photo.path })
     return
   }

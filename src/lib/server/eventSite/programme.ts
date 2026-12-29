@@ -1,3 +1,6 @@
+// DOMAIN
+import { profile, appearance, resolveAppearance } from '../../people/model'
+import { displayLinkValue, listItems } from '../../properties/value'
 // NAVIGATION
 import { getAdminMapHref } from '../../navigation/adminMapLink'
 // DATA
@@ -94,7 +97,7 @@ const listings = `WITH members AS (
  WHERE pin.featureRevisionId=f.currentRevisionId AND fi.intent='canonical' AND pin.intent='canonical'
  AND json_extract(entry.value,'$.imageRevisionId')=ir.id AND json_extract(entry.value,'$.isPublished')=1
  ORDER BY pin.position LIMIT 1) cover,
- (SELECT json_group_object(p.key,coalesce(vi.value,t.value,fp.value))
+ (SELECT json_group_object(p.key,coalesce(vi.value,t.value,fp.value,CASE WHEN p.dataType='link' THEN fp.valueJson END))
  FROM featureProperty fp JOIN property p ON p.id=fp.propertyId AND p.projectId=f.projectId
  JOIN projectProperty pp ON pp.projectId=f.projectId AND pp.propertyId=p.id AND pp.isEnabled
  JOIN layerProperty lp ON lp.layerId=f.layerId AND lp.propertyId=p.id AND lp.isVisible
@@ -102,7 +105,7 @@ const listings = `WITH members AS (
  LEFT JOIN propertyValue v ON v.id=fp.propertyValueId AND v.propertyId=p.id
  LEFT JOIN propertyValueI18n vi ON vi.propertyValueId=v.id AND vi.locale='en'
  WHERE fp.featureId=f.id AND p.audience='public' AND p.key IN
- ('country','bookTitle','author','authorBio','synopsis','readerName','readerBio','performer','performerBio')) fields
+ ('country','bookTitle','author','authorBio','synopsis','readerName','readerBio','performer','performerBio','host','publicationDate','awards','editionSources')) fields
  FROM members m JOIN feature f ON f.id=m.id JOIN layer l ON l.id=f.layerId AND l.projectId=f.projectId
  JOIN featureI18n i ON i.featureId=f.id AND i.locale='en'
  -- Use accepted revisions for the linked identity and the public event venue boundary.
@@ -151,6 +154,59 @@ export async function programme(db: D1Database, path: string[]) {
   if (!edition.admission && supplement) edition.admission = supplement.admission
   const base = '/' + code + (edition.year ? '/' + edition.year : '')
   const fallback = legacy.find(l => l.layer === edition.layer)
+  // Check schema capability for databases awaiting the additive People migration.
+  const blockedPhotos = new Set<string>()
+  const credits = new Map<string, ReturnType<typeof resolveAppearance>>()
+  if (
+    await db
+      .prepare(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='personAppearance'",
+      )
+      .first()
+  ) {
+    // Never select the private address or the additional gallery from the profile.
+    const rows = await db
+      .prepare(`SELECT a.featureId,a.role,a.overrides,
+      json_remove(p.profile,'$.email','$.images') profile,
+      (SELECT json_group_array(pin.imageRevisionId) FROM featureRevisionImage pin
+       JOIN featureRevision r ON r.id=pin.featureRevisionId AND r.featureId=f.id
+       JOIN featureImage fi ON fi.featureId=f.id AND fi.imageId=pin.imageId AND fi.isPublished
+       JOIN image im ON im.id=fi.imageId AND NOT im.isArchived
+       JOIN imageRevision ir ON ir.id=pin.imageRevisionId AND ir.imageId=im.id
+       JOIN organisation org ON org.id=f.organisationId AND org.isPublished AND NOT org.isArchived
+       JOIN json_each(r.content,'$.gallery.entries') j ON j.key=im.id
+       WHERE pin.featureRevisionId=f.currentRevisionId AND json_extract(j.value,'$.imageRevisionId')=ir.id AND json_extract(j.value,'$.isPublished')=1) images
+      FROM personAppearance a JOIN feature f ON f.id=a.featureId AND f.projectId=a.projectId
+      LEFT JOIN person p ON p.id=a.personId AND p.projectId=a.projectId
+      WHERE a.projectId=? AND a.edition=? AND f.isPublished AND NOT f.isDraft AND NOT f.isArchived`)
+      .bind(edition.project, edition.id || 'layer-' + edition.layer)
+      .all<{
+        featureId: string
+        role: string
+        profile: string | null
+        overrides: string
+        images: string
+      }>()
+    for (const row of rows.results) {
+      const source = profile.safeParse(JSON.parse(row.profile || 'null'))
+      const override = appearance.safeParse(JSON.parse(row.overrides))
+      const resolved =
+        source.success && override.success
+          ? resolveAppearance(source.data, override.data)
+          : null
+      if (resolved && !JSON.parse(row.images).includes(resolved.portrait))
+        resolved.portrait = ''
+      if (
+        row.role === 'reader' &&
+        (!resolved ||
+          !override.success ||
+          override.data.portrait !== undefined ||
+          resolved.portrait)
+      )
+        blockedPhotos.add(row.featureId)
+      credits.set(row.featureId + '/' + row.role, resolved)
+    }
+  }
   const stops = (
     await db
       .prepare(listings)
@@ -159,6 +215,10 @@ export async function programme(db: D1Database, path: string[]) {
   ).results.map(row => {
     const p: Record<string, string> = JSON.parse(row.fields)
     const title = p.bookTitle || row.title || 'Listing'
+    const writer = credits.get(row.id + '/author')
+    const reader = credits.get(row.id + '/reader')
+    const performer = credits.get(row.id + '/performer')
+    const sources = displayLinkValue({ cardinality: 'many' }, p.editionSources, ['en'])
     const starts: string[] = JSON.parse(row.times)
     return {
       id: row.id,
@@ -175,15 +235,27 @@ export async function programme(db: D1Database, path: string[]) {
             encodeURIComponent(row.cover) +
             '?t=c_fit,h_1024,w_1024'
           : undefined,
-      portrait: undefined as string | undefined,
+      blockPreviewPhoto: blockedPhotos.has(row.id),
+      portrait: reader?.portrait
+        ? 'https://hype.hk/api/images/revisions/' +
+          encodeURIComponent(reader.portrait) +
+          '?t=c_fill,h_256,w_256'
+        : undefined,
       slug: slug(p.country || title) || 'listing',
       title,
       country: p.country,
-      author: p.author,
-      authorBio: p.authorBio,
+      awards: listItems(p.awards),
+      publicationDate: p.publicationDate,
+      host: p.host,
+      sources: sources.kind === 'links' ? sources.links : [],
+      writer,
+      readerCredit: reader,
+      performer,
+      author: writer === undefined ? p.author : writer?.name.en,
+      authorBio: writer === undefined ? p.authorBio : writer?.bio.en,
       synopsis: p.synopsis,
-      reader: p.readerName || p.performer,
-      bio: p.readerBio || p.performerBio,
+      reader: reader === undefined ? p.readerName || p.performer : reader?.name.en,
+      bio: reader === undefined ? p.readerBio || p.performerBio : reader?.bio.en,
       // The archive retains its published address snapshot while awaiting a binding.
       venue:
         edition.project !== 'vGBvWfSZNELM' || fallback
