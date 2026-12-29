@@ -5,11 +5,22 @@ import FieldLocales from '../forms/contentLocaleDefaults/FieldLocales.svelte'
 import { socialKeys, type Profile, type Appearance } from '#lib/people/model.js'
 import { contentStorageTag } from '#lib/i18n/contentRecords.js'
 
-let { value, override = false }: { value: Profile | Appearance; override?: boolean } =
-  $props()
+let {
+  value,
+  images,
+  override = false,
+}: {
+  images: { id: string; title: string }[]
+  value: Profile | Appearance
+  override?: boolean
+} = $props()
 const input = 'w-full min-w-0 rounded-md border p-2'
 const stored = $derived([
-  ...new Set([...Object.keys(value.name ?? {}), ...Object.keys(value.bio ?? {})]),
+  ...new Set([
+    ...Object.keys(value.name ?? {}),
+    ...Object.keys(value.bio ?? {}),
+    ...Object.keys(value.title ?? {}),
+  ]),
 ])
 </script>
 
@@ -37,10 +48,11 @@ const stored = $derived([
 <div class="grid min-w-0 gap-4">
   {#if override}
     <div class="flex flex-wrap items-center gap-2">
-      Name {@render mode(value, 'name', {})} Biography {@render mode(value, 'bio', {})}
+      Name {@render mode(value, 'name', {})} Title
+      {@render mode(value, 'title', {})} Biography {@render mode(value, 'bio', {})}
     </div>
   {/if}
-  {#if value.name || value.bio}
+  {#if value.name || value.bio || value.title}
     <FieldLocales locales={['en', 'zh-Hant', 'zh-Hans']} {stored} editing>
       {#snippet children(shown)}
         {#each shown as locale (locale)}
@@ -52,6 +64,14 @@ const stored = $derived([
                 >Name ({locale})<input
                   class={input}
                   bind:value={value.name[tag]}
+                ></label
+              >
+            {/if}
+            {#if value.title}
+              <label
+                >Title ({locale})<input
+                  class={input}
+                  bind:value={value.title[tag]}
                 ></label
               >
             {/if}
@@ -69,6 +89,15 @@ const stored = $derived([
       {/snippet}
     </FieldLocales>
   {/if}
+  {#if 'email' in value}
+    <label
+      >Private email · administrators only<input
+        type="email"
+        class={input}
+        bind:value={value.email}
+      ></label
+    >
+  {/if}
   <div class="flex flex-wrap items-center gap-2">
     Portrait
     {#if override}
@@ -77,11 +106,34 @@ const stored = $derived([
   </div>
   {#if value.portrait != null}
     <label
-      >Approved portrait revision ID<input
-        class={input}
-        bind:value={value.portrait}
-      ></label
-    >
+      >Featured image
+      <select class={input} bind:value={value.portrait}>
+        <option value="">No image</option>
+        {#each images as image (image.id)}
+          <option value={image.id}>{image.title} · {image.id.slice(0, 8)}</option>
+        {/each}
+      </select>
+    </label>
+    {#if 'images' in value}
+      <details>
+        <summary>Additional images ({value.images.length})</summary>
+        <div class="grid max-h-72 grid-cols-2 gap-2 overflow-y-auto">
+          {#each images as image (image.id)}
+            <label class="rounded-md border p-2"
+              ><img
+                loading="lazy"
+                src={'/api/images/revisions/' + image.id + '?t=c_fill,h_128,w_128'}
+                alt={image.title}
+                width="80"
+                height="80"
+              >
+              <input type="checkbox" value={image.id} bind:group={value.images}>
+              {image.title}
+            </label>
+          {/each}
+        </div>
+      </details>
+    {/if}
     <small>Only a public image in the linked listing’s gallery can appear.</small>
   {/if}
   <details>

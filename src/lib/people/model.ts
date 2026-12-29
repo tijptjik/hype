@@ -27,6 +27,13 @@ export const profile = z.strictObject({
     names => Object.values(names).some(v => v.trim()),
     'A name is required',
   ),
+  title: text.default({}),
+  email: z.union([z.email().max(254), z.literal('')]).default(''),
+  images: z
+    .array(image.min(1))
+    .max(24)
+    .refine(items => new Set(items).size === items.length)
+    .default([]),
   bio: text,
   portrait: image,
   socials: z.partialRecord(social, LinkUrl),
@@ -34,6 +41,7 @@ export const profile = z.strictObject({
 })
 export const appearance = z.strictObject({
   name: text.nullish(),
+  title: text.nullish(),
   bio: text.nullish(),
   portrait: image.nullish(),
   socials: z.partialRecord(social, LinkUrl.nullable()),
@@ -52,6 +60,7 @@ export function resolveAppearance(person: Profile, credit: Appearance) {
   if (!person.published || !credit.published) return null
   const merged = { ...person, ...credit }
   return {
+    title: merged.title ?? {},
     name: merged.name ?? {},
     bio: merged.bio ?? {},
     portrait: merged.portrait ?? '',

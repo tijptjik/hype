@@ -83,12 +83,51 @@ const destinations = `SELECT DISTINCT e.id edition,f.id featureId, i.title, e.st
  JOIN featureI18n i ON i.featureId=f.id AND i.locale='en' JOIN layerI18n li ON li.layerId=l.id AND li.locale='en'
  WHERE l.projectId=?1 AND NOT l.isArchived AND NOT f.isArchived AND EXISTS(SELECT 1 FROM personAppearance a WHERE a.edition='layer-'||l.id AND a.projectId=l.projectId)`
 
+// Only discover approved gallery entries from this managed project. Never accept an arbitrary revision address.
+const gallery = `SELECT DISTINCT pin.imageRevisionId id,i.title FROM feature f
+ JOIN layer l ON l.id=f.layerId AND l.projectId=f.projectId
+ JOIN featureI18n i ON i.featureId=f.id AND i.locale='en'
+ JOIN featureRevision r ON r.id=f.currentRevisionId AND r.featureId=f.id
+ JOIN featureRevisionImage pin ON pin.featureRevisionId=r.id
+ JOIN featureImage fi ON fi.featureId=f.id AND fi.imageId=pin.imageId AND fi.isPublished
+ JOIN image im ON im.id=fi.imageId AND NOT im.isArchived
+ JOIN imageRevision ir ON ir.id=pin.imageRevisionId AND ir.imageId=im.id
+ JOIN json_each(r.content,'$.gallery.entries') j ON j.key=im.id
+ WHERE f.projectId=?1 AND f.isPublished AND NOT f.isDraft AND NOT f.isArchived AND l.isPublished AND NOT l.isArchived
+ AND json_extract(j.value,'$.imageRevisionId')=ir.id AND json_extract(j.value,'$.isPublished')=1`
+
+/** Reject media from other projects or withdrawn gallery entries.
+ * @param db Authorized database
+ * @param projectId Managed project
+ * @param images Requested revisions
+ * @returns Nothing after checking the selection
+ */
+async function checkImages(
+  db: Awaited<ReturnType<typeof access>>['db'],
+  projectId: string,
+  images: string[],
+): Promise<void> {
+  const ids = [...new Set(images.filter(Boolean))]
+  if (!ids.length) return
+  const count = await db
+    .prepare(
+      `SELECT count(DISTINCT id) n FROM (${gallery}) WHERE id IN(SELECT value FROM json_each(?2))`,
+    )
+    .bind(projectId, JSON.stringify(ids))
+    .first<number>('n')
+  if (count !== ids.length) error(400, 'Choose available project images')
+}
+
 /** Load private directory data and event roles for authorized project managers.
  * @param input Project scope
  * @returns Profiles and assignments
  */
 export const directory = guardedQuery(scope, async ({ projectId }, ctx) => {
   const { db } = await access(ctx, projectId)
+  const images = await db
+    .prepare(gallery)
+    .bind(projectId)
+    .all<{ id: string; title: string }>()
   const people = await db
     .prepare('SELECT id,profile,version FROM person WHERE projectId=? ORDER BY id')
     .bind(projectId)
@@ -111,6 +150,7 @@ export const directory = guardedQuery(scope, async ({ projectId }, ctx) => {
     .bind(projectId)
     .all<{ edition: string; featureId: string; title: string; start: string }>()
   return {
+    images: [...new Map(images.results.map(image => [image.id, image])).values()],
     people: people.results.map(p => ({
       ...p,
       profile: profile.parse(JSON.parse(p.profile)),
@@ -131,6 +171,10 @@ export const savePerson = guardedCommand(
   scope.extend({ id: id.optional(), version, profile }),
   async (input, ctx) => {
     const { db } = await access(ctx, input.projectId)
+    await checkImages(db, input.projectId, [
+      ...input.profile.images,
+      input.profile.portrait,
+    ])
     const key = input.id ?? crypto.randomUUID()
     const data = JSON.stringify(input.profile)
     if (data.length > 60000) error(400, 'Profile too large')
@@ -165,6 +209,7 @@ export const saveAppearance = guardedCommand(
   }),
   async (input, ctx) => {
     const { db } = await access(ctx, input.projectId)
+    await checkImages(db, input.projectId, [input.overrides.portrait ?? ''])
     const data = JSON.stringify(input.overrides)
     if (data.length > 60000) error(400, 'Credit too large')
     const result = await db

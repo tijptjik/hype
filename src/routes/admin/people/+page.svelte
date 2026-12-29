@@ -14,6 +14,7 @@ import {
 import { getAdminCtx } from '#lib/context/admin.svelte.js'
 import { getHeaderCtrl } from '#lib/context/header.svelte.js'
 // COMPONENTS
+import PeopleControls from '#lib/bits/patterns/people/PeopleControls.svelte'
 import PersonFields from '#lib/bits/patterns/people/PersonFields.svelte'
 // TYPES
 import type { Profile, Appearance, Role } from '#lib/people/model.js'
@@ -22,11 +23,56 @@ const admin = getAdminCtx()
 const header = getHeaderCtrl()
 admin.setResourceType(false)
 const meta = { isAdminRequest: true } as const
-const projects = peopleProjects({ meta })
+const projects = $derived(peopleProjects({ meta }))
 let projectId = $state('')
 const query = $derived(projectId ? directory({ projectId, meta }) : null)
 const data = $derived(query?.current)
 let filter = $state('')
+let cards = $state(true)
+let descending = $state(false)
+let byRole = $state('')
+const matches = $derived(
+  (data?.people ?? [])
+    .filter(
+      p =>
+        (!byRole ||
+          data?.credits.some(c => c.personId === p.id && c.role === byRole)) &&
+        Object.values(p.profile.name).some(n =>
+          n.toLowerCase().includes(filter.toLowerCase()),
+        ),
+    )
+    .sort(
+      (a, b) =>
+        (descending ? -1 : 1) *
+        (a.profile.name.en || Object.values(a.profile.name)[0]).localeCompare(
+          b.profile.name.en || Object.values(b.profile.name)[0],
+        ),
+    ),
+)
+$effect(() => {
+  header.setSearch({
+    query: filter,
+    placeholder: 'Search people',
+    onFilter: value => (filter = value),
+  })
+  header.setControlBar(
+    PeopleControls,
+    {
+      count: matches.length,
+      role: byRole,
+      descending,
+      change: (r: string, d: boolean) => {
+        byRole = r
+        descending = d
+      },
+    },
+    { isVisible: true },
+  )
+})
+onDestroy(() => {
+  header.setSearch(null)
+  header.clearControlBar()
+})
 let person = $state<{ id?: string; version: number; profile: Profile }>()
 let role = $state<Role>('author')
 let target = $state('')
@@ -43,7 +89,7 @@ let settings = $state<Appearance>({ published: false, socials: {} })
 $effect(() => {
   header.setHeaderForIndex('People', PeopleIcon, {
     showNew: false,
-    showFilter: false,
+    showFilter: true,
     showViewActions: false,
     showLayoutToggle: false,
     showControlBarToggle: false,
@@ -54,7 +100,7 @@ onDestroy(() => header.clearFooter())
 $effect(() => {
   settings =
     existing && existing.personId === person?.id
-      ? structuredClone(existing.overrides)
+      ? structuredClone($state.snapshot(existing.overrides))
       : { published: false, socials: {} }
 })
 
@@ -122,7 +168,11 @@ async function save(credit = false): Promise<void> {
     <div class="bg-muted h-12 animate-pulse"></div>
   {/if}
   {#if data}
-    <div class="grid items-start gap-5 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+    <div
+      class={person
+        ? 'grid items-start gap-5 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]'
+        : 'grid'}
+    >
       <div class="grid min-w-0 gap-2">
         <button
           type="button"
@@ -133,6 +183,9 @@ async function save(credit = false): Promise<void> {
               version: 0,
               profile: {
                 name: {},
+                title: {},
+                images: [],
+                email: '',
                 bio: {},
                 portrait: '',
                 socials: {},
@@ -145,39 +198,84 @@ async function save(credit = false): Promise<void> {
         >
           New person
         </button>
-        <input
-          aria-label="Search people"
-          placeholder="Search people"
-          class="min-w-0 rounded-md border p-2"
-          bind:value={filter}
+        <div class="flex items-center gap-3">
+          <strong>{matches.length} people</strong>
+          <button
+            type="button"
+            class="aria-pressed:underline"
+            aria-pressed={cards}
+            onclick={() => (cards = true)}
+          >
+            Cards
+          </button>
+          <button
+            type="button"
+            class="aria-pressed:underline"
+            aria-pressed={!cards}
+            onclick={() => (cards = false)}
+          >
+            Rows
+          </button>
+        </div>
+        <div
+          class={[
+            cards
+              ? 'grid grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))] gap-3'
+              : 'divide-y',
+            person ? 'max-h-52 overflow-y-auto md:max-h-[60vh]' : '',
+          ]}
         >
-        <div class="max-h-64 overflow-y-auto md:max-h-[60vh]">
-          {#each data.people.filter(p =>
-            Object.values(p.profile.name).some(n =>
-              n.toLowerCase().includes(filter.toLowerCase()),
-            ),
-          ) as p (p.id)}
+          {#each matches as p (p.id)}
             <button
               type="button"
               class="hover:bg-muted aria-pressed:bg-muted block w-full rounded-md p-2 text-left break-words"
               aria-pressed={p.id === person?.id}
               disabled={busy}
               onclick={() => {
-                person = structuredClone(p)
+                person = structuredClone($state.snapshot(p))
                 target = ''
                 notice = ''
               }}
             >
+              {#if cards}
+                {#if p.profile.portrait &&
+                  data.images.some(img => img.id === p.profile.portrait)}
+                  <img
+                    src={'/api/images/revisions/' +
+                      p.profile.portrait +
+                      '?t=c_fill,h_256,w_256'}
+                    class="mb-2 aspect-square w-full rounded-lg object-cover"
+                    alt={p.profile.name.en || 'Profile'}
+                    loading="lazy"
+                  >
+                {:else}
+                  <span
+                    class="bg-muted mb-2 grid aspect-square w-full place-items-center rounded-lg text-4xl"
+                    aria-hidden="true"
+                    >{(p.profile.name.en || Object.values(p.profile.name)[0]).slice(
+                      0,
+                      1,
+                    )}</span
+                  >
+                {/if}
+              {/if}
               {p.profile.name.en || Object.values(p.profile.name).find(Boolean)}
-              <small class="block">{p.id}</small>
+              <small class="block">{p.profile.title.en || p.id}</small>
             </button>
           {/each}
         </div>
       </div>
       {#if person}
         <fieldset class="grid min-w-0 gap-4" disabled={busy}>
+          <button
+            type="button"
+            class="text-left underline"
+            onclick={() => (person = undefined)}
+          >
+            Back to people
+          </button>
           {#key person.id}
-            <PersonFields value={person.profile} />
+            <PersonFields images={data.images} value={person.profile} />
           {/key}
           <button
             class="bg-primary text-primary-content rounded-md p-3"
@@ -228,7 +326,7 @@ async function save(credit = false): Promise<void> {
                 <strong>Saving replaces an existing credit.</strong>
               {/if}
               {#key target + role}
-                <PersonFields value={settings} override />
+                <PersonFields images={data.images} value={settings} override />
               {/key}
               <button
                 class="rounded-md border p-3"
