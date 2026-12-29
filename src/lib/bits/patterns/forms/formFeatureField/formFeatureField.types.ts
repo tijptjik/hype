@@ -4,7 +4,6 @@ export type FormFeatureFieldProps = {
   /** Distinguish the same property rendered in separate editor facets. */
   idPrefix?: string
   property: Property
-  separateLinkLabels?: boolean
   localeKey: 'en' | 'zhHans' | 'zhHant'
   value?: string | null
   checked?: boolean

@@ -8,7 +8,7 @@ test('shared URLs and localized reference labels survive a Fields round trip', a
   expect((await (await page.request.get('/api/auth/get-session')).json()).user.id).toBe(
     'hype-local-agent-admin',
   )
-  await page.route('**/__feature-links.html', route =>
+  await page.route('**/__feature-links.html*', route =>
     route.fulfill({
       contentType: 'text/html',
       body: '<html><head><script>globalThis.__sveltekit_dev={env:{}}</script></head><body><script type="module" src="/src/tests/fixtures/featureLinkSections.ts"></script></body></html>',
@@ -24,6 +24,9 @@ test('shared URLs and localized reference labels survive a Fields round trip', a
     })
   await expect(urls).toHaveCount(2, { timeout: 18000 })
   await expect(page.locator('.bits-feature-field input:not([type=url])')).toHaveCount(0)
+  const awards = page.getByRole('textbox', { name: 'Awards', exact: true })
+  await expect(awards).toHaveValue('')
+  await awards.fill('First prize\nSecond prize')
   await button('Multilingual').click()
   await expect(urls).toHaveCount(2)
   await expect(text(1, '繁體中文')).toHaveValue('一')
@@ -42,9 +45,31 @@ test('shared URLs and localized reference labels survive a Fields round trip', a
   await button('Save fixture').click()
   await expect(page.locator('output')).toHaveText('Second / Third')
   await page.reload()
+  await expect(awards).toHaveValue('First prize\nSecond prize')
   await expect(urls).toHaveCount(2)
   await button('Multilingual').click()
   await expect(text(1, '繁體中文')).toHaveValue('第二')
   await expect(text(2, 'English')).toHaveValue('Third')
   await expect(urls.last()).toHaveValue('https://example.org/three')
+
+  // The active language leads even when the saved locale order starts with English.
+  await page.goto('/__feature-links.html?zh')
+  await expect(text(1, '繁體中文')).toHaveValue('第二')
+  await expect(text(1, 'English')).toHaveCount(0)
+  await expect(page.locator('[data-link-locale]')).toHaveCount(0)
+  await button('Multilingual').click()
+  const link = page.getByRole('region', { name: 'Sources · Link 1', exact: true })
+  await expect(link.locator('[data-link-locale]')).toHaveText(['En', '简中'])
+  await expect(text(1, '繁體中文')).toHaveCount(1)
+  const rows = link.locator('article[data-locale]')
+  await expect(rows).toHaveCount(3)
+  for (let index = 1; index < 3; index++) {
+    const prev = await rows.nth(index - 1).boundingBox()
+    expect((await rows.nth(index).boundingBox()).y).toBeGreaterThanOrEqual(
+      prev.y + prev.height,
+    )
+  }
+  await button('Multilingual').click()
+  await expect(rows).toHaveCount(1)
+  await expect(text(1, '繁體中文')).toHaveValue('第二')
 })

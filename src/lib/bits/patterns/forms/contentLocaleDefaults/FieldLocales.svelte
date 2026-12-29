@@ -18,7 +18,7 @@ let {
   locales: string[]
   stored?: string[]
   editing: boolean
-  children: Snippet<[string[]]>
+  children: Snippet<[string[], boolean]>
 } = $props()
 let expanded = $state(false)
 let choices = $state<string[] | undefined>()
@@ -49,4 +49,4 @@ const shown = $derived(
 {#if stored.some(locale => !selected.includes(locale))}
   <small>Removing a language hides its fields. Saved translations are retained.</small>
 {/if}
-{@render children(shown)}
+{@render children(shown, expanded)}

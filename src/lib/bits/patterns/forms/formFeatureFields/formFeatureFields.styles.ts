@@ -30,10 +30,9 @@ export const FORM_FEATURE_FIELDS_TRANSLATABLE_SECTION_CLASS = cx(
 
 export const FORM_FEATURE_FIELDS_TRANSLATABLE_GRID_CLASS = cx(
   'grid w-full grid-cols-1 @min-[640px]:grid-cols-2 @min-[1050px]:grid-cols-3',
-  // Locale cards keep separators when their grid wraps to two or one columns.
-  '[&>article]:[grid-row:span_var(--locale-rows)] [&>article]:border-0 [&>article]:border-b [&>article]:border-border/50',
+  // Property cards keep separators when their grid wraps to two or one columns.
+  '[&>article]:border-0 [&>article]:border-b [&>article]:border-border/50',
   '@min-[640px]:@max-[1050px]:[&>article:nth-child(odd)]:border-r @min-[1050px]:[&>article:not(:nth-child(3n))]:border-r',
 )
 
-export const FORM_FEATURE_FIELDS_TRANSLATABLE_CARD_CLASS =
-  'bits-form__i18n-card grid! w-full min-w-0 max-w-none grid-rows-subgrid rounded-none bg-transparent px-6 py-4'
+export const FORM_FEATURE_FIELDS_TRANSLATABLE_CARD_CLASS = 'min-w-0 space-y-2 px-5 py-4'

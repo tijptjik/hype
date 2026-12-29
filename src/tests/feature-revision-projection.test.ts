@@ -352,6 +352,46 @@ function fixture(linked = false, catalogueCascades = false) {
 }
 
 describe('atomic complete Feature editorial projection', () => {
+  it('persists first translated awards from an empty list through acceptance and reload', async () => {
+    const f = fixture()
+    f.seed(property, [
+      {
+        ...f.source.fieldDefinitions[2],
+        id: 'awards',
+        key: 'awards',
+        audience: 'public',
+        component: 'ListField',
+        dataType: 'list',
+        cardinality: 'many',
+      },
+    ])
+    f.seed(featureProperty, [
+      {
+        featureId: 'f',
+        propertyId: 'awards',
+        value: null,
+        valueJson: null,
+        propertyValueId: null,
+      },
+    ])
+    const baseline = await f.initialize()
+    const content = structuredClone(baseline.content)
+    const value = 'First prize\nSecond prize'
+    content.properties.awards.translations.en = {
+      ...content.properties.private.translations.en,
+      value,
+    }
+    const submitted = await f.proposal(baseline.revisionId, content)
+    expect(
+      (await f.accept(baseline.content, baseline.revisionId, 0, submitted)).status,
+    ).toBe('accepted')
+    const reloaded = buildFeatureRevisionBaselineContent(
+      (await f.capture()).snapshot,
+      media,
+    )
+    expect(reloaded.properties.awards.translations.en.value).toBe(value)
+  })
+
   it('leaves every public source row untouched until acceptance and preserves internal/gallery values', async () => {
     const f = fixture(),
       baseline = await f.initialize(),

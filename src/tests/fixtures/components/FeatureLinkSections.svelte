@@ -2,7 +2,11 @@
 // COMPONENTS
 import Fields from '#lib/bits/patterns/forms/formFeatureFields/FormFeatureFields.svelte'
 // DOMAIN
-import { normalizeLinkValue, displayLinkValue } from '#lib/properties/value.js'
+import {
+  normalizeLinkValue,
+  displayLinkValue,
+  propertyValueRegistry,
+} from '#lib/properties/value.js'
 // TYPES
 import type { Property } from '#lib/db/zod/schema/property.types.js'
 
@@ -55,11 +59,25 @@ let value = $state(
       ],
     }),
 )
+let awards = $state<Record<string, { value: string; valueGen: boolean }>>(
+  JSON.parse(sessionStorage.getItem('fixture:awards') ?? '{}'),
+)
 let status = $state('')
 function save() {
   try {
     const result = normalizeLinkValue(property, value)
     sessionStorage.setItem(key, result ?? '')
+    sessionStorage.setItem(
+      'fixture:awards',
+      JSON.stringify(
+        Object.fromEntries(
+          Object.entries(awards).map(([locale, row]) => [
+            locale,
+            { ...row, value: propertyValueRegistry.list.normalize(row.value) ?? '' },
+          ]),
+        ),
+      ),
+    )
     const display = displayLinkValue(property, result, ['zhHans'])
     status =
       display.kind === 'links' && display.numbered
@@ -73,12 +91,27 @@ function save() {
 <button type="button" onclick={save}>Save fixture</button>
 <output>{status}</output>
 <Fields
-  localeKey="en"
+  localeKey={location.search === '?zh' ? 'zhHant' : 'en'}
   locales={['en', 'zh-Hant', 'zh-Hans']}
   nonTranslatableItems={[{ property, value, onChange: next => (value = String(next)) }]}
-  translatableSpecifierItems={[]}
+  translatableSpecifierItems={[
+    {
+      propertyId: 'awards',
+      property: {
+        ...property,
+        id: 'awards',
+        key: 'awards',
+        isTranslatable: true,
+        dataType: 'list',
+        component: 'ListField',
+        presentation: 'text',
+        i18n: { en: { ...property.i18n.en, label: 'Awards', propertyId: 'awards' } },
+      },
+      i18n: awards,
+    },
+  ]}
   onTranslate={async () => false}
   onToggleGenAI={() => {}}
   onResetLocale={() => {}}
-  onValueChange={() => {}}
+  onValueChange={(_, locale, value) => (awards[locale] = { value, valueGen: false })}
 />
