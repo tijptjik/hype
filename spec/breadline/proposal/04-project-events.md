@@ -62,9 +62,9 @@ narrows its organisation, leaving unrelated branches active. Unlinked Events rem
 visible under their owning project when no layer narrows it.
 
 Search matches an exact Event ID or text in any translated title or description. Filters
-appear together and cover type, purpose, publication status, overlapping Hong Kong
-dates, schedule origin and capacity limits. Reset clears the local filters, search and
-sorting while keeping the selected prisms.
+appear together and cover type, publication status, overlapping Hong Kong dates,
+schedule origin and capacity limits. Reset clears the local filters, search and sorting
+while keeping the selected prisms.
 
 ## Scheduling and claims
 
@@ -179,3 +179,13 @@ individual entries. Grouping changes neither event identity nor programme member
 
 The Feature Events tab appears only for readable linked events, including links to
 multiple Features. Current and upcoming times precede history. Each links to its event.
+
+Start time follows the first matching session in the selected direction. End time uses
+the last finish. Title uses the displayed Feature or event title. Age uses the earliest
+creation and Updated uses the most recent revision of matching events. Group IDs break
+ties before pagination. Mixed publication states show Mixed.
+
+Managers may pin a published project gallery revision as artwork on an event or
+programme. Changing or clearing the pin appends a revision. Group covers continue to use
+the Feature. Standalone records use their own pin, then translated artwork, then a
+calendar icon. No layer artwork is inherited.

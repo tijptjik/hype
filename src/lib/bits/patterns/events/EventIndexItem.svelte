@@ -5,10 +5,18 @@ import {
   IndexCard,
   IndexCardPrimitive,
 } from '#lib/bits/patterns/cards/indexCard/index.js'
+import ResourceStatusBadge from '#lib/bits/patterns/resource/components/ResourceStatusBadge.svelte'
+import StatsPips from '#lib/bits/custom/featureStats/components/StatsPips.svelte'
 // ICONS
+import TextIcon from 'virtual:icons/lucide/file-text'
+import TitleIcon from 'virtual:icons/lucide/heading'
+import TranslationIcon from 'virtual:icons/lucide/languages'
+import ImageIcon from 'virtual:icons/lucide/image'
+import ClockIcon from 'virtual:icons/lucide/clock'
 import CalendarIcon from 'virtual:icons/proicons/calendar'
 import Chevron from 'virtual:icons/proicons/chevron-right'
 // DOMAIN
+import { eventDate } from '#lib/events/displayDate.js'
 import { eventLabels, purposeLabels } from '#lib/events/indexQuery.js'
 // TYPES
 import type { getEventIndexPage } from '#lib/api/eventIndex.remote.js'
@@ -36,6 +44,85 @@ const description = $derived(
   first.projectName + ' · ' + (grouped ? count : kind(first)),
 )
 
+// A group spans only matching sessions, independent of the current sort direction.
+const start = $derived(
+  entity.members.reduce((v, row) => (row.start < v ? row.start : v), first.start),
+)
+const end = $derived(
+  entity.members.reduce((v, row) => (row.end > v ? row.end : v), first.end),
+)
+const status = $derived(
+  entity.members.every(row => row.status === first.status) ? first.status : 'mixed',
+)
+const tone = {
+  draft: 'warning',
+  published: 'success',
+  cancelled: 'error',
+  archived: 'neutral',
+  mixed: 'neutral',
+} as const
+
+// Keep sessions in local chronological order even when groups are sorted by name.
+const sessions = $derived(
+  open
+    ? [...entity.members].sort(
+        (a, b) => a.start.localeCompare(b.start) || a.id.localeCompare(b.id),
+      )
+    : [],
+)
+function completeness(test: (row: Summary, index: number) => boolean): boolean | null {
+  const count = entity.members.filter(test).length
+  return count === 0 ? false : count === entity.members.length ? true : null
+}
+// Use only stored fields, never the localized display title or Feature fallback.
+const translations = $derived(
+  entity.members.map(
+    row =>
+      JSON.parse(row.translationFields ?? '{}') as Record<string, [number, number]>,
+  ),
+)
+const languages: Record<string, string> = {
+  en: 'English',
+  'zh-hant': 'Traditional Chinese',
+  'zh-hans': 'Simplified Chinese',
+}
+const locales = $derived([
+  ...new Set([
+    ...Object.keys(languages),
+    ...translations.flatMap(fields => Object.keys(fields)).sort(),
+  ]),
+])
+function translationStates(
+  field: 'Title' | 'Description',
+): Record<string, boolean | null> {
+  return Object.fromEntries(
+    locales.map(locale => {
+      const present = translations.filter(
+        fields => fields[locale]?.[field === 'Title' ? 0 : 1],
+      ).length
+      const label = `${field} · ${languages[locale] ?? locale}${grouped ? ` · ${present} of ${translations.length}` : ''}`
+      return [
+        label,
+        present === 0 ? false : present === translations.length ? true : null,
+      ]
+    }),
+  )
+}
+const titles = $derived(translationStates('Title'))
+const descriptions = $derived(translationStates('Description'))
+const content = $derived({
+  'Has title': completeness(row => !!row.title),
+  'Has description': completeness((_, i) =>
+    Object.values(translations[i]).some(field => field[1]),
+  ),
+})
+const media = $derived({
+  'Has event artwork': completeness(row => !!row.image),
+  ...(entity.members.some(row => row.image)
+    ? { 'Has image description': completeness(row => !!row.image && !!row.hasAlt) }
+    : {}),
+})
+
 function kind(row: Summary): string {
   return (
     (row.purpose ? purposeLabels[row.purpose] : eventLabels[row.type]) +
@@ -44,24 +131,34 @@ function kind(row: Summary): string {
 }
 function time(row: Summary): string {
   return (
-    row.start.replace('T', ' ') +
-    ' – ' +
+    eventDate(row.start) +
+    ' - ' +
     (row.start.slice(0, 10) === row.end.slice(0, 10)
       ? row.end.slice(11)
-      : row.end.replace('T', ' '))
+      : eventDate(row.end))
   )
 }
 </script>
 {#snippet timings()}
-  {#each entity.members as row (row.id)}
+  {#each sessions as row, i (row.id)}
+    {#if !i || sessions[i - 1].start.slice(0, 10) !== row.start.slice(0, 10)}
+      <h3 class="text-base-content/75 px-3 pt-3 pb-1 text-sm font-semibold">
+        {eventDate(row.start.slice(0, 10))}
+      </h3>
+    {/if}
     <a
-      class="hover:bg-base-200 focus-visible:outline-primary flex flex-wrap items-center justify-between gap-x-3 rounded-lg px-3 py-2 text-sm"
+      class="hover:bg-base-100 focus-visible:outline-primary flex flex-wrap items-center justify-between gap-x-3 rounded-lg py-2 pr-3 pl-7 text-sm"
       href={`/admin/events/${row.id}`}
     >
       {#if row.title !== label}
         <span class="min-w-0 break-words">{row.title}</span>
       {/if}
-      <span class="tabular-nums">{time(row)}</span>
+      <span class="tabular-nums"
+        >{row.start.slice(11)} -
+        {row.start.slice(0, 10) === row.end.slice(0, 10)
+          ? row.end.slice(11)
+          : eventDate(row.end)}</span
+      >
       <span class="text-base-content/65 text-xs"
         >{row.purpose ? purposeLabels[row.purpose] + ' · ' : ''}{row.status}</span
       >
@@ -100,13 +197,13 @@ function time(row: Summary): string {
       {description}
       imageAlt=""
       imageSrc={image ?? ''}
-      breadcrumbs={[{ label: grouped ? count : time(first) }]}
+      breadcrumbs={[{ label: time({ ...first, start, end }) }]}
       footerStatus={{ label: grouped ? (open ? 'Collapse' : 'Expand') : first.status }}
     >
       {#snippet header()}
         {#if open && grouped}
           <div class="bits-index-card__header">
-            <div class="bg-panel absolute inset-0 z-20 overflow-y-auto p-2">
+            <div class="bg-base-200 absolute inset-0 z-20 overflow-y-auto p-2">
               {@render timings()}
             </div>
           </div>
@@ -131,7 +228,7 @@ function time(row: Summary): string {
         entityId={entity.id}
         interactive={false}
         isSelected={open && grouped}
-        class="hover:bg-base-200 grid-cols-[minmax(0,1fr)_auto] pr-5"
+        class="grid-cols-[minmax(0,1fr)_15rem_minmax(12rem,21%)_7rem]"
         title={label}
         {description}
         imageSrc={image ?? undefined}
@@ -139,22 +236,73 @@ function time(row: Summary): string {
         {#snippet imageFallback()}
           <CalendarIcon class="text-base-content/50 size-6" />
         {/snippet}
-        <div class="flex items-center gap-4 text-sm tabular-nums">
+        <div
+          class="relative flex items-center justify-center gap-2 pl-4 text-center text-xs tabular-nums"
+        >
           {#if grouped}
-            <span>{first.start.replace('T', ' ')}</span>
-            <Chevron class={open ? 'size-5 rotate-90' : 'size-5'} />
-          {:else}
-            <span>{time(first)}</span>
-            <span class="bg-base-300 rounded-full px-3 py-1 text-xs capitalize"
-              >{first.status}</span
-            >
+            <Chevron
+              class={open
+                ? 'absolute left-0 size-4 rotate-90'
+                : 'absolute left-0 size-4'}
+            />
           {/if}
+          <div class="grid w-32 justify-items-center gap-1">
+            <CalendarIcon class="text-base-content/60 size-4" aria-hidden="true" />
+            <span>{eventDate(start.slice(0, 10))}</span>
+            {#if start.slice(0, 10) !== end.slice(0, 10)}
+              <span>to {eventDate(end.slice(0, 10))}</span>
+            {/if}
+          </div>
+          <div class="grid w-20 justify-items-center gap-1 whitespace-nowrap">
+            <ClockIcon class="text-base-content/60 size-4" aria-hidden="true" />
+            <span>{start.slice(11)} - {end.slice(11)}</span>
+          </div>
+        </div>
+        <div
+          class="relative z-20 flex flex-wrap items-center justify-center gap-x-4 gap-y-1"
+        >
+          <StatsPips
+            icon={TextIcon}
+            title="Event content"
+            statuses={content}
+            showTitle={false}
+            tooltipMode="native"
+          />
+          <StatsPips
+            icon={TitleIcon}
+            title="Title translations"
+            statuses={titles}
+            showTitle={false}
+            tooltipMode="native"
+          />
+          <StatsPips
+            icon={TranslationIcon}
+            title="Description translations"
+            statuses={descriptions}
+            showTitle={false}
+            tooltipMode="native"
+          />
+          <StatsPips
+            icon={ImageIcon}
+            title="Event artwork"
+            statuses={media}
+            showTitle={false}
+            tooltipMode="native"
+          />
+        </div>
+        <div class="bits-resource-row__status">
+          <ResourceStatusBadge
+            label={status[0].toUpperCase() + status.slice(1)}
+            tone={tone[status]}
+          />
         </div>
       </Row>
       {@render target()}
     </div>
     {#if open && grouped}
-      <div class="border-base-content/15 ml-9 border-l py-1 pl-9">
+      <div
+        class="bg-base-200 text-base-content border-base-content/10 mt-1 rounded-xl border px-5 pb-2"
+      >
         {@render timings()}
       </div>
     {/if}

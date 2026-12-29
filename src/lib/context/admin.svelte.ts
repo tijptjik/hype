@@ -829,7 +829,7 @@ export class AdminCtx {
     return getEventIndexPage({
       meta: { ...this.view.resources.queryMeta },
       prisms: this.view.scope.prisms,
-      filters: this.eventFilters,
+      filters: { ...this.eventFilters, purpose: undefined },
       offset: null,
     })
   }

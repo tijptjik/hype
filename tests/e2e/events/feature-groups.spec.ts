@@ -37,16 +37,47 @@ test('ELN groups all 81 readings and keeps programme and individual links', asyn
     .toBeGreaterThan(0)
   // biome-ignore lint/suspicious/noUndeclaredEnvVars: managed browser evidence.
   const output = process.env.DEV_RUNNER_ARTIFACTS
+  await expect
+    .poll(() =>
+      summaries
+        .locator('img')
+        .evaluateAll(
+          images =>
+            images.filter(img => (img as HTMLImageElement).naturalWidth > 0).length,
+        ),
+    )
+    .toBe(9)
   await page.screenshot({ path: output + '/events-rows.png' })
   await page.getByRole('button', { name: 'Filters', exact: true }).click()
   await expect(events.getByRole('group', { name: 'Event filters' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Filters', exact: true }).click()
   await expect(events.getByLabel('Results: 82')).toBeVisible()
+  const checkIndent = async () => {
+    const heading = await cz
+      .getByRole('heading', { name: '20 February 2027' })
+      .first()
+      .evaluate(
+        el =>
+          el.getBoundingClientRect().left +
+          parseFloat(getComputedStyle(el).paddingLeft),
+      )
+    const time = await cz
+      .getByRole('link')
+      .first()
+      .locator('.tabular-nums')
+      .evaluate(el => el.getBoundingClientRect().left)
+    expect(time - heading).toBeGreaterThanOrEqual(12)
+    expect(time - heading).toBeLessThanOrEqual(20)
+  }
   await cz.locator('[aria-expanded]').click()
   await expect(cz.getByRole('link')).toHaveCount(9)
-  await expect(cz.getByRole('link').first()).toContainText('18:00')
+  await expect(cz.getByRole('heading', { name: '20 February 2027' })).toHaveCount(1)
+  await expect(cz.getByRole('link').first()).not.toContainText('February')
+  await expect(cz.getByRole('link').first()).toContainText('18:00 - 18:10')
+  await checkIndent()
   await page.getByRole('button', { name: 'Card', exact: true }).click()
   await expect(cz.locator('article')).toBeVisible()
+  await checkIndent()
   await cz.getByRole('link').last().click({ trial: true })
   await expect(cz.getByRole('link')).toHaveCount(9)
   await cz.locator('[aria-expanded]').click()
@@ -106,10 +137,10 @@ test('top bar date controls support keyboard, calendar, themes, overlap and clea
   await page.getByLabel('Year', { exact: true }).selectOption({ label: '2027' })
   await page.getByLabel('Month', { exact: true }).selectOption({ label: 'February' })
   await grid.locator('[data-value="2027-02-20"]').first().click()
-  await expect(from).toContainText('2027-02-20')
+  await expect(from).toContainText('20 February 2027')
   await to.click()
   await grid.locator('[data-value="2027-02-20"]').first().click()
-  await expect(to).toContainText('2027-02-20')
+  await expect(to).toContainText('20 February 2027')
   await expect(page.getByLabel('Results: 82')).toBeVisible()
   for (const mode of ['Card', 'Table']) {
     await page.getByRole('button', { name: mode, exact: true }).click()
@@ -135,7 +166,7 @@ test('top bar date controls support keyboard, calendar, themes, overlap and clea
   await expect(page.getByText('No events match your selection.')).toBeVisible()
   await page.getByRole('button', { name: 'Reset filters' }).click()
   await expect(page.getByLabel('Results: 82')).toBeVisible()
-  await expect(to).toHaveText('To')
+  await expect(to).toHaveAccessibleName('To Any date')
 })
 test('Feature shows linked times only where associations exist', async ({ page }) => {
   await openAdmin(page, '/admin/features/eln2027BookCZ')
@@ -152,4 +183,148 @@ test('Feature shows linked times only where associations exist', async ({ page }
     page.getByRole('button', { name: 'History', exact: true }).first(),
   ).toBeVisible({ timeout: 20000 })
   await expect(tab).toHaveCount(0)
+})
+
+test('date bounds reserve the populated width in both views', async ({ page }) => {
+  await openAdmin(page, '/admin/events')
+  const search = page.getByRole('textbox', { name: 'Filter', exact: true })
+  const bounds = ['From', 'To'].map(name =>
+    page.getByRole('button', { name: new RegExp('^' + name + ' ') }),
+  )
+  const geometry = () =>
+    Promise.all(
+      [...bounds, search].map(control =>
+        control.evaluate(el =>
+          [el.getBoundingClientRect().x, el.getBoundingClientRect().width].map(
+            Math.round,
+          ),
+        ),
+      ),
+    )
+  await expect(bounds[0]).toBeVisible({ timeout: 30000 })
+  await page.evaluate(() => document.fonts.ready.then(() => true))
+  for (const view of ['Table', 'Card']) {
+    if (view === 'Card')
+      await page.getByRole('button', { name: view, exact: true }).click()
+    const filters = page.getByRole('group', { name: 'Event filters' })
+    const actions = await Promise.all(
+      [
+        filters.getByRole('button', { name: 'Sort', exact: true }),
+        filters.getByLabel('Results: 82'),
+        filters.getByRole('button', { name: 'Reset filters' }),
+      ].map(control => control.evaluate(el => el.getBoundingClientRect().x)),
+    )
+    expect(actions[0]).toBeLessThan(actions[1])
+    expect(actions[1]).toBeLessThan(actions[2])
+    expect(actions[2]).toBeGreaterThan(1350)
+    const initial = await geometry()
+    for (const bound of bounds) {
+      await expect(bound).toHaveAccessibleName(/ Any date$/)
+      await bound.click()
+      await page.getByLabel('Year', { exact: true }).selectOption({ label: '2027' })
+      await page
+        .getByLabel('Month', { exact: true })
+        .selectOption({ label: 'September' })
+      await page.getByRole('grid').locator('[data-value="2027-09-28"]').first().click()
+      await expect(bound).toHaveAccessibleName(/28 September 2027$/)
+      expect(await geometry()).toEqual(initial)
+      await bound.click()
+      await page.getByRole('button', { name: 'Clear date' }).click()
+      await expect(bound).toHaveAccessibleName(/ Any date$/)
+      expect(await geometry()).toEqual(initial)
+    }
+  }
+})
+
+test('Events sorts matching entries without exposing the retired purpose filter', async ({
+  page,
+}) => {
+  await openAdmin(page, '/admin/events')
+  const events = page.getByRole('region', { name: 'Events', exact: true })
+  await expect(events.getByText('Purpose', { exact: true })).toHaveCount(0)
+  const first = events.locator('[data-event-item]').first()
+  await expect(first).toBeVisible({ timeout: 30000 })
+  await events.getByRole('button', { name: 'Sort', exact: true }).click()
+  let previous = 'Start time'
+  for (const field of ['Title', 'End time', 'Age', 'Updated', 'Start time']) {
+    await events.getByText(previous, { exact: true }).first().click()
+    await page.getByRole('option', { name: field, exact: true }).click()
+    await expect(first).toBeVisible()
+    if (field === 'Title') await expect(first).toContainText('Czechia')
+    await events.locator('[data-tooltip="asc"]').click()
+    if (field === 'Title') await expect(first).toContainText('Ukraine')
+    await events.locator('[data-tooltip="desc"]').click()
+    previous = field
+  }
+})
+
+test('shared index indicators describe icons and states and dismiss on scroll', async ({
+  page,
+}) => {
+  await openAdmin(page, '/admin/events')
+  for (const resource of ['events', 'features']) {
+    if (resource === 'features') await page.goto('/admin/features')
+    const stats = page.locator('[data-index-stats]').first()
+    await expect(stats).toBeVisible({ timeout: 30000 })
+    // Wait for the admin shell entrance to settle before hovering an eight-pixel dot.
+    await page.evaluate(async () => {
+      await document.fonts.ready
+      await Promise.allSettled(
+        document
+          .getAnimations()
+          .filter(
+            a =>
+              a.effect?.getComputedTiming().iterations === 1 &&
+              Number(a.effect?.getComputedTiming().endTime) < 1200,
+          )
+          .map(a => a.finished),
+      )
+    })
+    const tip = page.getByRole('tooltip')
+    for (const target of [
+      stats.locator('[data-tooltip]').first(),
+      stats.locator('[role=img]').first(),
+    ]) {
+      const label = await target.getAttribute('data-tooltip')
+      await target.hover()
+      await expect(tip).toHaveText(label ?? '', { timeout: 1000 })
+      await page.keyboard.press('Escape')
+      await expect(tip).toHaveCount(0)
+    }
+    await stats.locator('[data-tooltip]').first().hover()
+    await expect(tip).toBeVisible({ timeout: 1000 })
+    await page.mouse.wheel(0, 500)
+    await expect(tip).toHaveCount(0)
+  }
+})
+
+test('Events separates title and description coverage from the timing cluster', async ({
+  page,
+}) => {
+  await openAdmin(page, '/admin/events')
+  const group = page.locator('[data-event-item="feature:eln2027BookCZ"]')
+  await expect(group).toBeVisible({ timeout: 30000 })
+  const title = group.locator('[data-tooltip="Title translations"]')
+  const description = group.locator('[data-tooltip="Description translations"]')
+  await expect(title).toBeVisible()
+  await expect(description).toBeVisible()
+  for (const width of [1200, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    const columns = await group
+      .locator('[data-entity-index]')
+      .evaluate(el => Array.from(el.children, c => c.getBoundingClientRect()))
+    expect(columns).toHaveLength(4)
+    expect(columns.every((rect, i) => !i || rect.left >= columns[i - 1].right)).toBe(
+      true,
+    )
+    const clock = await group.getByText('18:00 - 22:10', { exact: true }).boundingBox()
+    const stats = await group.locator('[data-index-stats]').first().boundingBox()
+    expect(clock && stats && stats.x - clock.x - clock.width).toBeGreaterThan(24)
+  }
+  await expect(
+    group.getByRole('img', { name: /Title · English · 9 of 9 · Yes/ }),
+  ).toBeVisible()
+  await expect(
+    group.getByRole('img', { name: /Description · English · 0 of 9 · No/ }),
+  ).toBeVisible()
 })

@@ -80,23 +80,18 @@ test('admin Events direct entry loads on a migrated database', async ({ page }) 
     await filters.evaluate((el, compact) => {
       el.style.maxWidth = compact ? '320px' : ''
     }, width === 1200)
-    for (const label of [
-      'All types',
-      'All purposes',
-      'All statuses',
-      'Scheduled',
-      'Capacity limit',
-    ]) {
+    for (const label of ['All types', 'All statuses', 'Scheduled', 'Capacity limit']) {
       await expect(filters.getByText(label, { exact: true }).first()).toBeInViewport()
     }
     expect(await filters.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
   }
-  await filters.getByText('All purposes', { exact: true }).click()
-  await page.getByRole('option', { name: 'Pickup window' }).click()
+  await expect(filters.getByText('All purposes', { exact: true })).toHaveCount(0)
+  await filters.getByText('All statuses', { exact: true }).first().click()
+  await page.getByRole('option', { name: 'Published', exact: true }).click()
   await expect(events).toHaveAttribute('aria-busy', 'false')
   await expect(
-    events.locator('[data-event-item]').filter({ hasNotText: 'Pickup window' }),
+    events.locator('[data-event-item]').filter({ hasNotText: 'Published' }),
   ).toHaveCount(0)
   await filters.getByRole('button', { name: 'Reset filters' }).click()
-  await expect(filters.getByText('All purposes', { exact: true })).toBeVisible()
+  await expect(filters.getByText('All statuses', { exact: true }).first()).toBeVisible()
 })

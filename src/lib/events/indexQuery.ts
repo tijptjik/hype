@@ -12,6 +12,7 @@ export const eventFilters = z.strictObject({
   to: day.optional(),
   scheduled: z.boolean().optional(),
   limited: z.boolean().optional(),
+  sortBy: z.enum(['start', 'end', 'title', 'createdAt', 'modifiedAt']).optional(),
   descending: z.boolean().optional(),
 })
 export type EventFilters = z.output<typeof eventFilters>

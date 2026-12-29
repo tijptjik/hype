@@ -65,10 +65,13 @@ function scheduleShow(target: HTMLElement | null): void {
   dismiss()
   if (!target) return
   pendingAnchor = target
-  openTimer = setTimeout(() => {
-    pendingAnchor = null
-    if (target.isConnected) show(target)
-  }, 1200)
+  openTimer = setTimeout(
+    () => {
+      pendingAnchor = null
+      if (target.isConnected) show(target)
+    },
+    target.closest('[data-index-stats]') ? 250 : 1200,
+  )
 }
 
 // Keep existing accessible descriptions intact and remove only our own reference.

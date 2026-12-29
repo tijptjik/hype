@@ -479,6 +479,16 @@ test('admin events scope distinct venues, delegated drafts and date filters cons
   const rows = [...first.rows, ...last.rows]
   expect(new Set(rows.map(r => r.id)).size).toBe(137)
   expect(rows).toHaveLength(137)
+  for (const sortBy of ['start', 'end', 'title', 'createdAt', 'modifiedAt'] as const) {
+    for (const descending of [true, false]) {
+      const pages = await Promise.all(
+        [0, 50].map(offset => list({}, { sortBy, descending }, offset)),
+      )
+      const ids = pages.flatMap(p => p.rows.map(r => r.id))
+      expect(ids).toHaveLength(137)
+      expect(new Set(ids).size).toBe(137)
+    }
+  }
   const linked = await queryEventIndex(
     db,
     {

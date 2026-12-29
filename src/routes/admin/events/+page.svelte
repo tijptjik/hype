@@ -25,7 +25,8 @@ admin.setResourceType(false)
 const destinations = $derived(
   eventCreationProjects({ meta: { ...admin.view.resources.queryMeta } }),
 )
-const filters = $derived(admin.eventFilters)
+// Ignore retired UI criteria in long-lived admin sessions, including the badge.
+const filters = $derived({ ...admin.eventFilters, purpose: undefined } as EventFilters)
 const prisms = $derived(admin.view.scope.prisms)
 const key = $derived(JSON.stringify([filters, prisms, admin.view.resources.queryMeta]))
 let layout = $state<'card' | 'table'>('table')

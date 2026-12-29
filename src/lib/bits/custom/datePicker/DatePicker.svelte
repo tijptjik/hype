@@ -1,5 +1,6 @@
 <script lang="ts">
 // DISPLAY
+import { eventDate } from '#lib/events/displayDate.js'
 import { singleDateText } from '#lib/properties/range.js'
 // BITS
 import Calendar from '#lib/bits/core/calendar/Calendar.svelte'
@@ -23,6 +24,14 @@ let {
   max?: string
   onChange: (value: string) => void
 } = $props()
+const display = $derived(compact && value ? eventDate(value) : 'Any date')
+const samples = $derived(
+  compact
+    ? Array.from({ length: 12 }, (_, i) =>
+        eventDate(`2000-${String(i + 1).padStart(2, '0')}-28`),
+      )
+    : [],
+)
 let open = $state(false)
 </script>
 {#if disabled}
@@ -33,12 +42,12 @@ let open = $state(false)
   <Popover
     bind:open
     triggerProps={{
-      'aria-label': compact && value ? label + ' ' + value : label,
+      'aria-label': compact ? `${label} ${display}` : label,
       role: 'button',
       tabindex: 0,
     }}
     triggerClass={compact
-      ? 'bg-base-100 text-base-content hover:bg-base-300 focus-visible:ring-primary data-[state=open]:ring-primary flex h-9 cursor-pointer items-center gap-2 rounded-full px-3 text-sm whitespace-nowrap outline-none focus-visible:ring-2 data-[state=open]:ring-1'
+      ? 'bg-base-100 text-base-content hover:bg-base-300 focus-visible:ring-primary data-[state=open]:ring-primary flex h-9 shrink-0 cursor-pointer items-center gap-2 rounded-full px-3 text-sm whitespace-nowrap outline-none focus-visible:ring-2 data-[state=open]:ring-1'
       : 'bits-form__control-wrap bits-form__control-wrap--editing flex min-h-12 cursor-pointer items-center justify-between gap-3 rounded-lg w-full px-3 outline-none focus-visible:ring-1 focus-visible:ring-primary data-[state=open]:ring-1 data-[state=open]:ring-primary'}
     contentClass="z-[250] rounded-lg border border-border bg-panel text-foreground shadow-xl"
     contentProps={{ align: compact ? 'end' : 'start', 'aria-label': label }}
@@ -46,9 +55,15 @@ let open = $state(false)
     {#snippet trigger()}
       {#if compact}
         <span>{label}</span>
-        {#if value}
-          <span class="font-medium tabular-nums">{value}</span>
-        {/if}
+        <!-- Reserve the actual tabular date width in the active theme. -->
+        <span class="grid font-medium tabular-nums">
+          {#each samples as sample (sample)}
+            <span aria-hidden="true" class="invisible col-start-1 row-start-1"
+              >{sample}</span
+            >
+          {/each}
+          <span class="col-start-1 row-start-1">{display}</span>
+        </span>
       {:else}
         <span class="text-sm">{value || 'Choose date'}</span>
       {/if}

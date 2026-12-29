@@ -98,7 +98,7 @@ export const getEventIndexPage = guardedQuery(eventIndexQuery, async (input, ctx
       record.revision
         ? '/api/images/revisions/' +
           encodeURIComponent(record.revision) +
-          '?t=c_fill,h_512,w_512'
+          '?t=c_fill,h_256,w_256'
         : record.cover,
     ]),
   )

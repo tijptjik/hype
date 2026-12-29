@@ -21,6 +21,8 @@ type Row = Pick<
   projectName: string
   featureId: string | null
   featureName: string | null
+  translationFields?: string
+  hasAlt?: number
   image?: string | null
   cover?: string
   past?: number
@@ -145,7 +147,7 @@ export async function queryEventIndex(
   // Only expose Feature identities to managers or when the entire event is public.
   // Multi-Feature events have no primary Feature and keep one independent row.
   const matches = `WITH matched AS (
-    SELECT e.id,e.start,CASE WHEN e.type='event' AND
+    SELECT e.id,e.start,e.end,e.revisionId,e.projectId,CASE WHEN e.type='event' AND
       (json_extract(s.value,'$.manager') OR e.id IN (SELECT id FROM eventPublic))
       THEN (SELECT min(featureId) FROM eventFeature WHERE eventId=e.id HAVING count(*)=1)
       END featureId
@@ -159,22 +161,56 @@ export async function queryEventIndex(
     .prepare(`${matches}
     SELECT count(*) totalCount,count(DISTINCT groupKey) groupCount FROM keyed`)
     .bind(...args)
+  // Anchor each matching group to its last finish, earliest creation or latest edit.
+  // The root and current revision point to immutable change sets, including legacy slots.
+  const by = filters.sortBy ?? 'start'
+  const title = by === 'title'
+  const order = {
+    start: filters.descending ? 'max(k.start)' : 'min(k.start)',
+    end: 'max(k.end)',
+    title: `coalesce(CASE WHEN count(*)>1 THEN
+      (SELECT title FROM featureI18n WHERE featureId=k.featureId ORDER BY locale=? DESC,locale='en' DESC,locale LIMIT 1) END,
+      min((SELECT json_extract(t.value,'$.title') FROM event ev,json_each(ev.content,'$.translations') t
+      WHERE ev.id=k.id ORDER BY t.key=? DESC,t.key='en' DESC,t.key LIMIT 1))) COLLATE NOCASE`,
+    createdAt: 'min(julianday(c.createdAt))',
+    modifiedAt: 'max(julianday(c.createdAt))',
+  }[by]
+  const history =
+    by === 'createdAt' || by === 'modifiedAt'
+      ? `JOIN eventRevision r ON ${by === 'createdAt' ? "r.projectId=k.projectId AND r.kind='event' AND r.resourceId=k.id AND r.previousRevisionId IS NULL" : 'r.id=k.revisionId'}
+       JOIN revisionChangeSet c ON c.id=r.changeSetId`
+      : ''
   const page = db
     .prepare(`${matches}, groupsPage AS (
-    SELECT groupKey,${filters.descending ? 'max' : 'min'}(start) firstStart
-    FROM keyed GROUP BY groupKey ORDER BY firstStart ${direction},groupKey LIMIT ? OFFSET ?
+    SELECT k.groupKey,${order} sortValue
+    FROM keyed k ${history} GROUP BY k.groupKey ORDER BY sortValue ${direction},k.groupKey LIMIT ? OFFSET ?
   )
   SELECT e.id,e.type,e.purpose,e.parentId,e.status,e.start,e.end,e.capacity,e.projectId,k.featureId,
+    (SELECT json_group_object(lower(t.key),json_array(
+      coalesce(length(trim(json_extract(t.value,'$.title'),char(9,10,13,32,12288))),0)>0,
+      coalesce(length(trim(json_extract(t.value,'$.description'),char(9,10,13,32,12288))),0)>0))
+      FROM json_each(e.content,'$.translations') t) translationFields,
+    EXISTS(SELECT 1 FROM json_each(e.content,'$.translations') t WHERE trim(json_extract(t.value,'$.alt'))<>'') hasAlt,
+    coalesce('/api/images/revisions/'||json_extract(e.content,'$.artworkRevisionId')||'?t=c_fill,h_256,w_256',
     (SELECT json_extract(t.value,'$.image') FROM json_each(e.content,'$.translations') t
-      WHERE json_extract(t.value,'$.image') LIKE 'https://%' ORDER BY t.key=? DESC,t.key='en' DESC LIMIT 1) image,
+      WHERE json_extract(t.value,'$.image') LIKE 'https://%' ORDER BY t.key=? DESC,t.key='en' DESC LIMIT 1)) image,
     (SELECT title FROM featureI18n WHERE featureId=k.featureId ORDER BY locale=? DESC,locale='en' DESC,locale LIMIT 1) featureName,
     (SELECT json_extract(t.value,'$.title') FROM json_each(e.content,'$.translations') t
-      ORDER BY t.key=? DESC,t.key='en' DESC LIMIT 1) AS title,
+      ORDER BY t.key=? DESC,t.key='en' DESC,t.key LIMIT 1) AS title,
     coalesce((SELECT name FROM projectI18n WHERE projectId=e.projectId ORDER BY locale=? DESC,locale='en' DESC LIMIT 1),e.projectId) AS projectName,
     (SELECT count(*) FROM eventFeature WHERE eventId=e.id)+(SELECT count(*) FROM eventLocation WHERE eventId=e.id) AS venues
     FROM groupsPage g JOIN keyed k ON k.groupKey=g.groupKey JOIN event e ON e.id=k.id
-    ORDER BY g.firstStart ${direction},g.groupKey,e.start ${direction},e.id`)
-    .bind(...args, eventPageSize, offset, locale, locale, locale, locale)
+    ORDER BY g.sortValue ${title ? 'COLLATE NOCASE' : ''} ${direction},g.groupKey,e.start ${direction},e.id`)
+    .bind(
+      ...args,
+      ...(title ? [locale, locale] : []),
+      eventPageSize,
+      offset,
+      locale,
+      locale,
+      locale,
+      locale,
+    )
   type Totals = { totalCount: number; groupCount: number }
   const [total, rows] = await db.batch<Totals | Row>([count, page])
   return {
