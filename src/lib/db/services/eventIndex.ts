@@ -1,0 +1,184 @@
+// DOMAIN
+import { eventPageSize, type EventIndexQuery } from '../../events/indexQuery'
+// TYPES
+import type { D1Database } from '@cloudflare/workers-types'
+import type { EventContent } from '../../events/model'
+
+type ProjectProbe = {
+  id: string
+  organisationId: string
+  hubId: string | null
+  isPublished: boolean
+  isArchived: boolean
+}
+type Row = Pick<
+  EventContent,
+  'type' | 'purpose' | 'parentId' | 'status' | 'start' | 'end' | 'capacity'
+> & {
+  id: string
+  title: string
+  projectId: string
+  projectName: string
+  featureId: string | null
+  featureName: string | null
+  image?: string | null
+  cover?: string
+  past?: number
+  venues: number
+}
+
+/** Fetch persisted events only. A null offset requests just the navigation count.
+ * @param db Request database
+ * @param input Active prisms, filters and pagination
+ * @param userId Signed-in actor for delegated grants
+ * @param authorize Server policy evaluated against persisted project ancestry
+ * @param locale Preferred title language
+ * @returns Exact count and requested page without private snapshot fields
+ */
+export async function queryEventIndex(
+  db: D1Database,
+  { prisms, filters, offset, featureId }: EventIndexQuery,
+  userId: string,
+  authorize: (project: ProjectProbe) => 'manager' | 'reader' | null,
+  locale: string,
+): Promise<{ totalCount: number; groupCount: number; rows: Row[] }> {
+  // Resolve the deepest selections per branch, retaining unrelated project and organisation branches.
+  const projects = await db
+    .prepare(`WITH
+    organisations AS (SELECT value FROM json_each(?)),
+    selected AS (SELECT value FROM json_each(?)),
+    layers AS (SELECT projectId FROM layer WHERE id IN (SELECT value FROM json_each(?)))
+    SELECT p.id,p.organisationId,o.hubId,p.isPublished,p.isArchived,
+      p.id IN (SELECT projectId FROM layers) AS narrow
+    FROM project p JOIN organisation o ON o.id=p.organisationId
+    WHERE NOT p.isArchived AND EXISTS (SELECT 1 FROM event WHERE projectId=p.id)
+    AND (? OR p.id IN selected OR p.id IN (SELECT projectId FROM layers)
+      OR (p.organisationId IN organisations AND NOT EXISTS (
+        SELECT 1 FROM project sibling WHERE sibling.organisationId=p.organisationId
+        AND (sibling.id IN selected OR sibling.id IN (SELECT projectId FROM layers)))))`)
+    .bind(
+      JSON.stringify(prisms.organisation),
+      JSON.stringify(prisms.project),
+      JSON.stringify(prisms.layer),
+      Number(!Object.values(prisms).some(ids => ids.length)),
+    )
+    .all<ProjectProbe & { narrow: number }>()
+  const scope = []
+  for (const p of projects.results) {
+    const role = authorize({
+      ...p,
+      isPublished: !!p.isPublished,
+      isArchived: !!p.isArchived,
+    })
+    if (role) scope.push({ id: p.id, manager: role === 'manager', narrow: p.narrow })
+  }
+  if (!scope.length) return { totalCount: 0, groupCount: 0, rows: [] }
+
+  // Bind each set once. EXISTS keeps a multi-venue event unique across selected layers.
+  const conditions = [
+    `(json_extract(s.value,'$.manager') OR e.id IN (SELECT id FROM eventPublic)
+    OR EXISTS (SELECT 1 FROM json_each(e.content,'$.permissions') WHERE key=?))`,
+    `(NOT json_extract(s.value,'$.narrow') OR EXISTS (
+      SELECT 1 FROM eventFeature ef JOIN feature f ON f.id=ef.featureId
+      WHERE ef.eventId=e.id AND f.projectId=e.projectId AND f.layerId IN (SELECT value FROM json_each(?))) OR EXISTS (
+ SELECT 1 FROM eventLayer WHERE eventId=e.id AND layerId IN (SELECT value FROM json_each(?))))`,
+  ]
+  const args: (string | number)[] = [
+    JSON.stringify(scope),
+    userId,
+    JSON.stringify(prisms.layer),
+    JSON.stringify(prisms.layer),
+  ]
+  for (const [condition, value] of [
+    ['e.type=?', filters.type],
+    ['e.purpose=?', filters.purpose],
+    ['e.status=?', filters.status],
+    ['e.end>?', filters.from && `${filters.from}T00:00`],
+    ['e.start<?', filters.to && `${filters.to}T24:00`],
+    ['(e.scheduleId IS NOT NULL)=?', filters.scheduled],
+    ['(e.capacity IS NOT NULL)=?', filters.limited],
+  ] as const) {
+    if (value === undefined) continue
+    conditions.push(condition)
+    args.push(typeof value === 'boolean' ? Number(value) : value)
+  }
+  if (featureId) {
+    // Delegated drafts do not grant access to private venue associations.
+    conditions.push(`(json_extract(s.value,'$.manager') OR e.id IN (SELECT id FROM eventPublic))
+      AND EXISTS (SELECT 1 FROM eventFeature WHERE eventId=e.id AND featureId=?)`)
+    args.push(featureId)
+  }
+  if (filters.q) {
+    conditions.push(`(e.id=? OR EXISTS (SELECT 1 FROM json_each(e.content,'$.translations') t
+      WHERE instr(lower(json_extract(t.value,'$.title')),lower(?))
+      OR instr(lower(json_extract(t.value,'$.description')),lower(?))))`)
+    args.push(filters.q, filters.q, filters.q)
+  }
+  const source = `FROM json_each(?) s JOIN event e ON e.projectId=json_extract(s.value,'$.id')
+    ${featureId ? 'JOIN eventInstant i ON i.id=e.id' : ''} WHERE ${conditions.join(' AND ')}`
+  if (offset === null) {
+    const totalCount = await db
+      .prepare(`SELECT count(*) AS totalCount ${source}`)
+      .bind(...args)
+      .first<number>('totalCount')
+    return { totalCount: totalCount ?? 0, groupCount: 0, rows: [] }
+  }
+
+  if (featureId) {
+    // Use the actual linked events, including multi-venue programmes. Sort with UTC
+    // instants while keeping the project's wall-clock times for presentation.
+    const count = db.prepare(`SELECT count(*) totalCount ${source}`).bind(...args)
+    const page = db
+      .prepare(`SELECT e.id,e.type,e.purpose,e.parentId,e.status,e.start,e.end,e.capacity,e.projectId,
+      null featureId,null featureName,e.projectId projectName,
+      (SELECT count(*) FROM eventFeature WHERE eventId=e.id)+(SELECT count(*) FROM eventLocation WHERE eventId=e.id) venues,
+      (SELECT json_extract(t.value,'$.title') FROM json_each(e.content,'$.translations') t
+        ORDER BY t.key=? DESC,t.key='en' DESC LIMIT 1) title,
+      i.endUtc<=unixepoch('now') past
+      ${source}
+      ORDER BY past,CASE WHEN i.endUtc<=unixepoch('now') THEN -i.startUtc ELSE i.startUtc END,e.id LIMIT ? OFFSET ?`)
+      .bind(locale, ...args, eventPageSize, offset)
+    const [total, rows] = await db.batch<{ totalCount: number } | Row>([count, page])
+    const totalCount = (total.results[0] as { totalCount: number }).totalCount
+    return { totalCount, groupCount: totalCount, rows: rows.results as Row[] }
+  }
+  // Only expose Feature identities to managers or when the entire event is public.
+  // Multi-Feature events have no primary Feature and keep one independent row.
+  const matches = `WITH matched AS (
+    SELECT e.id,e.start,CASE WHEN e.type='event' AND
+      (json_extract(s.value,'$.manager') OR e.id IN (SELECT id FROM eventPublic))
+      THEN (SELECT min(featureId) FROM eventFeature WHERE eventId=e.id HAVING count(*)=1)
+      END featureId
+    ${source}
+  ), keyed AS (
+    SELECT *,coalesce('feature:'||featureId,'event:'||id) groupKey FROM matched
+  )`
+  const direction = filters.descending ? 'DESC' : 'ASC'
+  // Page complete groups in the same snapshot as the totals, including empty pages.
+  const count = db
+    .prepare(`${matches}
+    SELECT count(*) totalCount,count(DISTINCT groupKey) groupCount FROM keyed`)
+    .bind(...args)
+  const page = db
+    .prepare(`${matches}, groupsPage AS (
+    SELECT groupKey,${filters.descending ? 'max' : 'min'}(start) firstStart
+    FROM keyed GROUP BY groupKey ORDER BY firstStart ${direction},groupKey LIMIT ? OFFSET ?
+  )
+  SELECT e.id,e.type,e.purpose,e.parentId,e.status,e.start,e.end,e.capacity,e.projectId,k.featureId,
+    (SELECT json_extract(t.value,'$.image') FROM json_each(e.content,'$.translations') t
+      WHERE json_extract(t.value,'$.image') LIKE 'https://%' ORDER BY t.key=? DESC,t.key='en' DESC LIMIT 1) image,
+    (SELECT title FROM featureI18n WHERE featureId=k.featureId ORDER BY locale=? DESC,locale='en' DESC,locale LIMIT 1) featureName,
+    (SELECT json_extract(t.value,'$.title') FROM json_each(e.content,'$.translations') t
+      ORDER BY t.key=? DESC,t.key='en' DESC LIMIT 1) AS title,
+    coalesce((SELECT name FROM projectI18n WHERE projectId=e.projectId ORDER BY locale=? DESC,locale='en' DESC LIMIT 1),e.projectId) AS projectName,
+    (SELECT count(*) FROM eventFeature WHERE eventId=e.id)+(SELECT count(*) FROM eventLocation WHERE eventId=e.id) AS venues
+    FROM groupsPage g JOIN keyed k ON k.groupKey=g.groupKey JOIN event e ON e.id=k.id
+    ORDER BY g.firstStart ${direction},g.groupKey,e.start ${direction},e.id`)
+    .bind(...args, eventPageSize, offset, locale, locale, locale, locale)
+  type Totals = { totalCount: number; groupCount: number }
+  const [total, rows] = await db.batch<Totals | Row>([count, page])
+  return {
+    ...(total.results[0] as Totals),
+    rows: rows.results as Row[],
+  }
+}
