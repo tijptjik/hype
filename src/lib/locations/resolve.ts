@@ -1,3 +1,4 @@
+import { canonicalLocationNames } from './canonicalNames'
 import { equalLocationValue } from './baseline'
 // TYPES
 import type {
@@ -58,7 +59,11 @@ export function resolveFeatureLocation(
   overrides: FeatureLocationOverrides,
 ): EffectiveLocationFacts {
   // Organisation policy is explicit; absent policy preserves deliberate corrections.
-  overrides = { ...overrides }
+  facts = { ...facts, names: canonicalLocationNames(facts.names) }
+  overrides = {
+    ...overrides,
+    ...(overrides.names ? { names: canonicalLocationNames(overrides.names) } : {}),
+  }
   for (const [key, policy] of Object.entries(overrides.freshness ?? {})) {
     if (policy.mode !== 'follow' || !Object.hasOwn(facts, key)) continue
     if (!equalLocationValue(facts[key as keyof LocationFacts], policy.original))

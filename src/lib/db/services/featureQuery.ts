@@ -33,7 +33,10 @@ import {
 } from '#lib/db/schema/index.js'
 import { featureSearchDocument } from '#lib/db/schema/featureQuery.js'
 import { featureLocationBrandsSQL } from './locationBrandProjection'
-import { featureLocationNamesSQL } from './locationNameProjection'
+import {
+  featureLocationNamesSQL,
+  acceptedLocationKindSQL,
+} from './locationNameProjection'
 import { featureLocationLifecycleSQL } from './locationLifecycleProjection'
 import { featureIndoorUnitSQL } from './featureIndoorProjection'
 import { getFeatureHubFilter } from './hub'
@@ -525,6 +528,7 @@ export async function queryFeaturePage(
           extras: {
             locationBrands: featureLocationBrandsSQL().as('locationBrands'),
             locationNames: featureLocationNamesSQL().as('locationNames'),
+            locationKind: acceptedLocationKindSQL().as('locationKind'),
             authoring: featureAuthoringSQL().as('authoring'),
             locationLifecycle: featureLocationLifecycleSQL().as('locationLifecycle'),
             indoorUnitId: featureIndoorUnitSQL().as('indoorUnitId'),

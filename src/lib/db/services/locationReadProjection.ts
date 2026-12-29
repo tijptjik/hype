@@ -4,6 +4,7 @@ import { sql, type SQL, type SQLWrapper } from 'drizzle-orm'
 import { resolveFeatureLocation } from '#lib/locations/resolve.js'
 import type { LocationFacts, FeatureLocationOverrides } from '#lib/locations/model.js'
 // SERVICES
+import { effectiveLocationNamesSQL } from './locationNameProjection'
 import { locationFactsFieldSql } from './locationFactsSql'
 import { sharedLocationFacts } from './locationShared'
 import type { Database } from '#lib/types.js'
@@ -47,8 +48,8 @@ export async function locationReadFields(
   const names = shared('names'),
     choices = applicable('names', names)
   const result = {} as Record<ProjectedLocationField, SQL>
-  // Union locale keys first so removed source names cannot remain searchable behind an override.
-  result.names = sql`(SELECT json_group_object(locale,value) FROM (SELECT locale,CASE json_extract(${choices},'$.'||json_quote(locale)||'.mode') WHEN 'override' THEN json_extract(${choices},'$.'||json_quote(locale)||'.value') WHEN 'clear' THEN NULL ELSE json_extract(${names},'$.'||json_quote(locale)) END value FROM (SELECT key locale FROM json_each(${names}) UNION SELECT key locale FROM json_each(${choices}))) WHERE value IS NOT NULL)`
+  // Normalize locale keys first so removed source names cannot remain searchable behind an override.
+  result.names = effectiveLocationNamesSQL(names, choices)
   for (const field of [
     'location',
     'operatingStatus',

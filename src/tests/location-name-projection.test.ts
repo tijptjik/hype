@@ -173,3 +173,23 @@ it('preserves the binding budget when relational queries alias projection extras
   expect(query.params).toEqual([requestedId])
   expect(query.sql).not.toContain(requestedId)
 })
+
+it('resolves canonical overrides before emitting storage aliases', async () => {
+  const { db, read } = fixture()
+  db.prepare('UPDATE featureLocation SET acceptedOverrides=?').run(
+    JSON.stringify({ names: { 'zh-Hant': { mode: 'clear' } } }),
+  )
+  expect(read()).toEqual({ en: 'Venue name' })
+  const { resolveFeatureLocation } = await import('#lib/locations/resolve.js')
+  const effective = resolveFeatureLocation(
+    { names: { 'zh-hant': '原', 'zh-Hant': '正', fr: 'Nom' } } as never,
+    {} as never,
+    {
+      names: {
+        'zh-Hant': { mode: 'override', value: '改' },
+        zhHans: { mode: 'inherit' },
+      },
+    },
+  )
+  expect(effective.names).toEqual({ 'zh-Hant': '改', 'zh-Hans': null, fr: 'Nom' })
+})

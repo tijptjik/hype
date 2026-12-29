@@ -1,3 +1,4 @@
+import { canonicalLocationNames } from '#lib/locations/canonicalNames.js'
 import {
   currentAddressLinks,
   linkedAddressLabels,
@@ -420,7 +421,12 @@ export async function listLocationResources(
           }
           // Present imported facility labels consistently without rewriting retained source facts.
           if (facts)
-            facts = { ...facts, names: locationFacilityNames(row.kind, facts.names) }
+            facts = {
+              ...facts,
+              names: canonicalLocationNames(
+                locationFacilityNames(row.kind, facts.names),
+              ),
+            }
           const partContext =
             row.kind === 'building_part'
               ? await locationBuildingPartContext(db, row.id, input.organisationId)

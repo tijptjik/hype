@@ -3,6 +3,7 @@ import { expect, it } from 'vitest'
 import {
   amendSharedCorrections,
   authorizeSharedCorrection,
+  providerOriginals,
   resolveSharedCorrections,
   SharedCorrectionPatchSchema,
 } from '#lib/locations/sharedCorrection.js'
@@ -233,4 +234,78 @@ it('stores new Branch and Format curations under i18n while reading legacy maps'
   if (old.branch)
     old.branch.choice = { mode: 'override', value: { en: 'Retained legacy' } }
   expect(resolveSharedCorrections(source, old).facts.branch?.en).toBe('Retained legacy')
+})
+
+it('canonicalizes historical name aliases when writing and resolving shared corrections', () => {
+  const shared = amendSharedCorrections(
+    {},
+    {
+      names: {
+        mode: 'override',
+        value: {
+          en: 'Gallery',
+          'zh-hant': '舊',
+          'zh-Hant': '新',
+          zhHans: '新',
+          de: 'Galerie',
+        },
+      },
+    },
+    source,
+    { actorId: 'editor', editedAt: '2026-12-29', sourceRevisionId: 'r1' },
+  )
+  const expected = { en: 'Gallery', 'zh-Hant': '新', 'zh-Hans': '新', de: 'Galerie' }
+  expect(shared.names?.choice).toEqual({ mode: 'override', value: expected })
+  expect(resolveSharedCorrections(source, shared).facts.names).toEqual(expected)
+})
+
+it('shows only the active language unprefixed, even with Chinese aliases or a missing locale', async () => {
+  const { locationNameRows } = await import('#lib/locations/canonicalNames.js')
+  const names = { en: 'Gallery', 'zh-hant': '畫廊', 'zh-Hant': '畫廊', zhHans: '画廊' }
+  for (const [locale, first] of [
+    ['en', 'Gallery'],
+    ['zhHant', '畫廊'],
+    ['zh-hans', '画廊'],
+  ]) {
+    const rows = locationNameRows(names, locale)
+    expect(rows.map(row => row.current)).toEqual([true, false, false])
+    expect(rows[0].name).toBe(first)
+  }
+  expect(locationNameRows(names, 'fr').some(row => row.current)).toBe(false)
+})
+
+it('exposes only active provider differences by locale and coordinate pair', () => {
+  const original = { ...source, names: { en: 'Source', 'zh-hant': '原名' } }
+  const corrections = amendSharedCorrections(
+    {},
+    {
+      names: { mode: 'override', value: { en: 'Edited', 'zh-Hant': '原名' } },
+      location: {
+        mode: 'override',
+        value: {
+          ...source.location,
+          geometry: { type: 'Point', coordinates: [114.1, 22] },
+        },
+      },
+    },
+    original,
+    { actorId: 'editor', editedAt: '2026-11-10', sourceRevisionId: 'r1' },
+  )
+  const current = resolveSharedCorrections(original, corrections, false).facts
+  expect(providerOriginals(corrections, current)).toEqual({
+    names: { en: 'Source' },
+    coordinates: [114, 22],
+  })
+  expect(providerOriginals(corrections, original)).toEqual({ names: {} })
+  expect(providerOriginals({}, current)).toEqual({ names: {} })
+  expect(
+    providerOriginals(
+      {
+        ...corrections,
+        names: { ...corrections.names!, choice: { mode: 'inherit' } },
+        location: { ...corrections.location!, supersededBy: 'r2' },
+      },
+      current,
+    ),
+  ).toEqual({ names: {} })
 })

@@ -1,3 +1,4 @@
+import { canonicalLocationNames } from './canonicalNames'
 // TYPES
 import type {
   FeatureLocationOverrides,
@@ -72,6 +73,8 @@ export function preserveFeatureLocationBaseline(
   location: LocationPosition,
 ): FeatureLocationOverrides {
   const overrides: FeatureLocationOverrides = {}
+  baseline = { ...baseline, names: canonicalLocationNames(baseline.names) }
+  facts = { ...facts, names: canonicalLocationNames(facts.names) }
   const names: NonNullable<FeatureLocationOverrides['names']> = {}
   // Compare the full locale union so linking cannot silently introduce translations.
   for (const locale of new Set([

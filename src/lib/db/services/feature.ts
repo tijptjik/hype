@@ -36,7 +36,10 @@ import { featurePresentationPolicySQL } from './featurePresentationPolicy'
 import { getFeatureHubFilter } from './hub'
 import { retryBusyRead } from './sqlite'
 import { featureLocationBrandsSQL } from './locationBrandProjection'
-import { featureLocationNamesSQL } from './locationNameProjection'
+import {
+  featureLocationNamesSQL,
+  acceptedLocationKindSQL,
+} from './locationNameProjection'
 import { featureLocationLifecycleSQL } from './locationLifecycleProjection'
 import { featureIndoorUnitSQL } from './featureIndoorProjection'
 import { validateFeaturePhoneProperties } from './feature-property-validation'
@@ -463,6 +466,7 @@ export const listFeatures = async <TRow extends Record<string, unknown> = Featur
         : {
             locationBrands: featureLocationBrandsSQL().as('locationBrands'),
             locationNames: featureLocationNamesSQL().as('locationNames'),
+            locationKind: acceptedLocationKindSQL().as('locationKind'),
             authoring: featureAuthoringSQL().as('authoring'),
             locationLifecycle: featureLocationLifecycleSQL().as('locationLifecycle'),
             indoorUnitId: featureIndoorUnitSQL().as('indoorUnitId'),
@@ -537,6 +541,7 @@ export const getFeature = async <TRow extends Record<string, unknown> = FeatureD
         presentationPolicy: featurePresentationPolicySQL().as('presentationPolicy'),
         locationBrands: featureLocationBrandsSQL().as('locationBrands'),
         locationNames: featureLocationNamesSQL().as('locationNames'),
+        locationKind: acceptedLocationKindSQL().as('locationKind'),
         authoring: featureAuthoringSQL().as('authoring'),
         locationLifecycle: featureLocationLifecycleSQL().as('locationLifecycle'),
         indoorUnitId: featureIndoorUnitSQL().as('indoorUnitId'),

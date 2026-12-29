@@ -1,4 +1,5 @@
 // DOMAIN
+import { canonicalLocationNames } from './canonicalNames'
 import { CURATION_IDENTITY_FIELDS } from './curationIdentity'
 import { equalLocationValue } from './baseline'
 // TYPES
@@ -32,6 +33,9 @@ export function applyFeatureLocationEdits(
   after: EffectiveLocationFacts,
 ): FeatureLocationOverrides {
   const result = structuredClone(current)
+  if (result.names) result.names = canonicalLocationNames(result.names)
+  before = { ...before, names: canonicalLocationNames(before.names) }
+  after = { ...after, names: canonicalLocationNames(after.names) }
   // Compare exact effective values so description-only saves cannot freeze inherited facts.
   for (const locale of new Set([
     ...Object.keys(before.names),

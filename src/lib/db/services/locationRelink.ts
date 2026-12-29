@@ -10,6 +10,7 @@ import {
   locationRevision,
 } from '../schema/location'
 // DOMAIN
+import { canonicalLocationNames } from '#lib/locations/canonicalNames.js'
 import { preserveFeatureLocationBaseline } from '#lib/locations/baseline.js'
 import {
   LocationFactsSchema,
@@ -126,7 +127,9 @@ export async function relinkFeatureLocation(
     facts.location,
   )
   // Reassociation is not a reset: explicit user choices remain explicit across sources.
-  for (const [locale, override] of Object.entries(previousOverrides.names ?? {})) {
+  for (const [locale, override] of Object.entries(
+    canonicalLocationNames(previousOverrides.names ?? {}),
+  )) {
     if (override.mode !== 'inherit') {
       overrides.names ??= {}
       overrides.names[locale] = override

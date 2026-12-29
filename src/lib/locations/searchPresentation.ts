@@ -1,4 +1,6 @@
 // DOMAIN
+import { canonicalContentTag } from '#lib/i18n/contentRecords.js'
+import { canonicalLocationNames } from './canonicalNames'
 import { placeCategoryLabel } from './placeSearchFilters'
 import type { PlacePreview } from './sourcePreview'
 // TYPES
@@ -57,7 +59,8 @@ export function locationDistance(from: number[], to: number[]): number {
  * @returns Preferred human-readable name.
  */
 export function locationName(facts: LocationFacts, locale: string): string {
-  return facts.names[locale] || Object.values(facts.names).find(Boolean) || ''
+  const names = canonicalLocationNames(facts.names)
+  return names[canonicalContentTag(locale)] || Object.values(names).find(Boolean) || ''
 }
 
 /** Format publisher taxonomy for discovery without inferring missing ancestry.

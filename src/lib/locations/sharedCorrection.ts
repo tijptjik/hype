@@ -1,3 +1,4 @@
+import { canonicalLocationNames } from './canonicalNames'
 import { curationTextStorage } from './curationIdentity'
 import type { IdentityCatalogueRecord } from './identityCatalogue'
 import { normalizePhoneNumber } from '#lib/utils/phone-property.js'
@@ -150,13 +151,17 @@ export function amendSharedCorrections(
       choice:
         change.mode === 'override' && (key === 'branch' || key === 'format')
           ? { mode: 'override', value: curationTextStorage(change.value) }
-          : change,
+          : structuredClone(change),
       original:
         !metadata.omittedFields?.includes(key) && Object.hasOwn(source, key)
           ? { present: true, value: source[key] }
           : { present: false },
     }
   }
+  if (result.names?.choice.mode === 'override')
+    result.names.choice.value = canonicalLocationNames(
+      result.names.choice.value as Record<string, string>,
+    )
   return result
 }
 
@@ -233,7 +238,13 @@ export function resolveSharedCorrections(
   )
     facts.group = group.catalogue
   else delete facts.group
-  return { facts: LocationFactsSchema.parse(facts), status }
+  return {
+    facts: LocationFactsSchema.parse({
+      ...facts,
+      names: canonicalLocationNames(facts.names),
+    }),
+    status,
+  }
 }
 
 /** Preserve publisher omission separately from the normalized empty display array.
@@ -251,4 +262,47 @@ export function omittedSourceContacts(raw: unknown): string[] {
   ]
     .filter(([, key]) => attrs[key] == null)
     .map(([field]) => field)
+}
+
+/** Expose only provider values actually replaced by an active shared edit.
+ * @param corrections Saved community choices with their original evidence.
+ * @param facts Effective community record, before any consumer overrides.
+ * @returns Canonical per-language originals and the original longitude/latitude, if changed.
+ */
+export function providerOriginals(
+  corrections: SharedCorrections,
+  facts: LocationFacts,
+): {
+  names: Record<string, string>
+  coordinates?: [number, number]
+} {
+  const names: Record<string, string> = {}
+  const entry = corrections.names
+  if (
+    entry?.choice.mode === 'override' &&
+    !entry.supersededBy &&
+    entry.original.present
+  ) {
+    const originals = canonicalLocationNames(
+      entry.original.value as Record<string, string>,
+    )
+    const current = canonicalLocationNames(facts.names)
+    for (const [locale, original] of Object.entries(originals)) {
+      if (original?.trim() && current[locale]?.trim() && original !== current[locale])
+        names[locale] = original
+    }
+  }
+  const marker = corrections.location
+  if (
+    marker?.choice.mode === 'override' &&
+    !marker.supersededBy &&
+    marker.original.present
+  ) {
+    const original = (marker.original.value as LocationFacts['location'])?.geometry
+      ?.coordinates
+    const current = facts.location.geometry.coordinates
+    if (original && (original[0] !== current[0] || original[1] !== current[1]))
+      return { names, coordinates: [original[0], original[1]] }
+  }
+  return { names }
 }
