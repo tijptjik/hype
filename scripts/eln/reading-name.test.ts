@@ -41,3 +41,54 @@ test('ELN reading names track Book title alone', () => {
   expect(render('France', undefined, 'Author')).toBe('')
   expect(render(undefined, 'Jacaranda')).toBe('Jacaranda')
 })
+
+test('the all-edition rule follows edits and preserves local bases and overrides', async () => {
+  const migration = await Bun.file(
+    import.meta.dir + '/../../migrations/0322_eln_book_title_names.sql',
+  ).text()
+  // Exercise the actual locale expressions installed by the migration.
+  const locales = Object.fromEntries(
+    [...migration.matchAll(/'(en|zh-hant|zh-hans)','(\{\{[^']+\}\})'/g)].map(
+      ([, tag, expression]) => [tag, expression],
+    ),
+  )
+  expect(Object.keys(locales).sort()).toEqual(['en', 'zh-hans', 'zh-hant'])
+  const rule = DisplayTemplateDefinitionSchema.parse({ ...definition, locales })
+  const translation = (value: string, nameOverride?: string) => ({
+    title: { value },
+    address: {},
+    nameOverride,
+  })
+  const selection = { value: 'Book', definition: { component: 'InputField' } }
+  const content = {
+    profile: {
+      nameTemplate: {
+        rule: {
+          base: 'feature',
+          conditions: [],
+          registry: { id: definition.code, version: 4 },
+        },
+      },
+    },
+    placement: {},
+    translations: {
+      en: translation('Original'),
+      'zh-hant': translation('原名'),
+      'zh-hans': translation('原名', '指定名称'),
+      fr: translation('Titre'),
+    },
+    properties: { eln_bookTitle: { selection, translations: {} } },
+  } as unknown as FeatureRevisionContent
+  expect(featureTemplateTitles(content, rule)).toEqual({
+    en: 'Book',
+    'zh-hant': 'Book',
+    'zh-hans': '指定名称',
+    fr: 'Titre',
+  })
+  selection.value = 'Revised'
+  expect(featureTemplateTitles(content, rule).en).toBe('Revised')
+  selection.value = '   '
+  expect(featureTemplateTitles(content, rule)['zh-hant']).toBe('原名')
+  delete content.properties.eln_bookTitle
+  expect(featureTemplateTitles(content, rule).en).toBe('Original')
+})
