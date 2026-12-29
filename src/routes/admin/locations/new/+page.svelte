@@ -27,6 +27,9 @@ const draft = $derived(
     ? admin.locationCreation.current
     : null,
 )
+const featureHref = $derived(
+  `/admin/features/new${draft?.featureSearch ?? ''}#location`,
+)
 let busy = $state(false)
 let failure = $state('')
 
@@ -41,7 +44,7 @@ async function save(): Promise<void> {
   failure = ''
   try {
     await saveLocationReview(current)
-    await goto('/admin/features/new#location')
+    await goto(featureHref)
   } catch (cause) {
     failure = submissionErrorMessage(cause) ?? 'Unable to save Location.'
   } finally {
@@ -64,7 +67,7 @@ $effect(() => {
   const submitting = busy
   untrack(() => {
     header.setHeaderForEntity('New Location', MapPin, new Map())
-    header.setCrumbs([{ name: 'New Feature', href: '/admin/features/new#location' }])
+    header.setCrumbs([{ name: 'New Feature', href: featureHref }])
     header.setEditing(available)
     header.setFormActions({
       canEdit: available,
@@ -107,9 +110,7 @@ $effect(() => {
     >
       <FormSurface class="flex h-full min-h-0 flex-col">
         <div class="border-border flex items-center gap-4 border-b px-6 py-3">
-          <a class="text-primary hover:underline" href="/admin/features/new#location"
-            >Back to Feature</a
-          >
+          <a class="text-primary hover:underline" href={featureHref}>Back to Feature</a>
           <span class="text-muted-foreground text-sm"
             >{draft?.saved
               ? 'Location saved. Save the Feature to link it.'

@@ -30,6 +30,8 @@ import {
   type TargetContext,
 } from '#lib/features/locationPolicy.js'
 
+import { resumeEventSetup } from '#lib/events/onboarding.js'
+import { loadSetupMaps } from '#lib/bits/patterns/forms/featureSetup/loadSetupMaps.js'
 import FeatureSetup from '#lib/bits/patterns/forms/featureSetup/FeatureSetup.svelte'
 import type {
   FeatureSetupResults,
@@ -612,7 +614,8 @@ function goToFacet(facet: FacetType): void {
     return
   if (facet === activeFacet) return
   // The current route ref also covers unsaved Features, which have no cache record.
-  const href = `/admin/features/${encodeURIComponent(featureRef)}#${facet}`
+  const search = page.url.searchParams.get('forEvent') === '1' ? page.url.search : ''
+  const href = `/admin/features/${encodeURIComponent(featureRef)}${search}#${facet}`
   adminCtx.setFacet(facet, featureRef, FirstClassResource.feature)
   void goto(href, {
     shallow: true,
@@ -1911,6 +1914,22 @@ const configuredFeatureForm = configureForm(() => ({
       ) {
         const saved = result.data as { id?: unknown } | null
         if (typeof saved?.id === 'string' && saved.id) {
+          // Only a persisted Feature can resume event setup. Keep failed Location links retryable here.
+          if (page.url.searchParams.get('forEvent') === '1' && !placeLinkError) {
+            const destination = resumeEventSetup(
+              page.url,
+              {
+                organisationId: organisationIdValue,
+                projectId: projectIdValue,
+                layerId: layerIdValue,
+              },
+              saved.id,
+            )
+            if (destination) {
+              await goto(destination, { replace: true })
+              return
+            }
+          }
           // Settle the saved form first so adopting its ID cannot flash an empty editor.
           await refreshFeature(saved.id, { adoptCreated: true })
           if (!isNewFeatureRef) return
@@ -2104,9 +2123,13 @@ type FeatureDraftCheckpoint = {
   editing?: boolean
   dirty?: boolean
 }
+// Event-specific drafts must not restore an unrelated standalone Feature or vice versa.
+const eventDraftScope = $derived(
+  page.url.searchParams.get('forEvent') === '1' ? `:event:${page.url.search}` : '',
+)
 const devDraftStore = $derived(
   createDevFormDraft<FeatureDraftCheckpoint>(
-    `hype:dev:new-feature:v1:${adminCtx.view.user?.id ?? ''}`,
+    `hype:dev:new-feature:v1:${adminCtx.view.user?.id ?? ''}${eventDraftScope}`,
   ),
 )
 
@@ -2116,6 +2139,7 @@ const devDraftStore = $derived(
 function reviewDraftLocation(): void {
   if ((!draftLocalKind && !draftPlaceSource) || !currentUser?.id) return
   adminCtx.locationCreation.open({
+    featureSearch: eventDraftScope ? page.url.search : undefined,
     accountId: currentUser.id,
     projectId: projectIdValue,
     organisationId: organisationIdValue,
@@ -2172,7 +2196,7 @@ function restoreLocationReview(): boolean {
 
 // History recovery is available in production; development refresh recovery stays separate.
 const navigationDraftScope = $derived(
-  JSON.stringify([adminCtx.view.user?.id ?? '', featureRef]),
+  JSON.stringify([adminCtx.view.user?.id ?? '', featureRef, eventDraftScope]),
 )
 let navigationRestoreRequested = false
 let pendingNavigationRestore =
@@ -2282,7 +2306,10 @@ function restoreFeatureCheckpoint(
   draftFindMode = saved.findMode ?? 'search'
   if (saved.editing !== undefined) headerCtrl.setEditing(saved.editing)
   hasProgrammaticDirtyChanges = saved.dirty ?? true
-  const facet = (page.shallow?.url ?? page.url).hash.slice(1) || saved.facet
+  // Back to a hashless setup entry means Profile even when the checkpoint captured Location.
+  const facet =
+    (page.shallow?.url ?? page.url).hash.slice(1) ||
+    (restoreHistoryMarker ? saved.facet : 'core')
   if (featureFacetOrder.includes(facet as FacetType)) {
     adminCtx.setFacet(facet as FacetType, featureRef, FirstClassResource.feature)
   }
@@ -4633,44 +4660,7 @@ async function loadFeatureSetup(
   const records = await getCreatableProjectRecords({
     organisationIds: scope.organisationId ? [scope.organisationId] : [],
   })
-  const projects = records
-    .map(toParentProjectItem)
-    .filter((item): item is ParentSectionProjectItem => item !== null)
-  const scoped = projects.filter(
-    item => !scope.projectId || item.id === scope.projectId,
-  )
-  if (!scoped.length) return { organisations: [], projects, layers: [] }
-  const organisationIds = [...new Set(scoped.map(item => item.organisationId))]
-  const [organisationResult, layerResult] = await Promise.all([
-    getOrganisationsWhichHaveLayers({
-      q: '',
-      prisms: createFeatureParentSearchPrisms(),
-      conditions: { id: organisationIds, isArchived: false, isPublished: null },
-      meta: { ...adminCtx.view.resources.queryMeta, profile: 'admin' as const },
-    }),
-    getLayers({
-      sorting: { sortBy: 'contributionActivity', sortOrder: 'desc' },
-      q: query,
-      prisms: createFeatureParentSearchPrisms({
-        projectIds: scoped.map(item => item.id),
-      }),
-      conditions: { isArchived: false, isPublished: null },
-      meta: { ...adminCtx.view.resources.queryMeta, profile: 'admin' as const },
-    }),
-  ])
-  const organisations = (organisationResult.data ?? [])
-    .map(item => toParentOrganisationItem(item as never))
-    .filter((item): item is ParentSectionOrganisationItem => item !== null)
-  const historicalProjects = new Set(
-    scoped.filter(item => item.flags?.showHistoricalLayers).map(item => item.id),
-  )
-  const layers = (layerResult.data ?? [])
-    .filter(
-      item => !item.historicalSourceLayerId || historicalProjects.has(item.projectId),
-    )
-    .map(item => toParentLayerItem(item as never))
-    .filter((item): item is ParentSectionLayerItem => item !== null)
-  return { organisations, projects, layers }
+  return loadSetupMaps(adminCtx, records, query, scope)
 }
 
 /********************
