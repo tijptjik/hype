@@ -13,6 +13,7 @@ import '#lib/api/recorderEditor.remote.js'
 // I18N
 import { paraglideMiddleware } from '#lib/paraglide/server.js'
 // SECURITY
+import { eventSite } from '#lib/server/eventSite/handle.js'
 import { getDevelopmentHubOverride } from '#lib/server/developmentHub.js'
 import { isScannerProbePath } from '#lib/utils/scannerProbe.js'
 // DB
@@ -630,6 +631,7 @@ const handle_framing: Handle = async input => {
 const handle = sequence(
   handle_framing,
   handle_worker_bindings,
+  eventSite,
   handle_scanner_probe,
   handle_cors,
   handle_discovery_delivery,
