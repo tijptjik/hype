@@ -324,6 +324,7 @@ export const listLayers = async (
   const startedAt = Date.now()
 
   if (!query?.ignoreHubFilter) {
+    conditions.push(sql`${layer.memberType} = 'feature'`)
     const hubFilter = getLayerHubFilter(db, opts)
     if (hubFilter) {
       conditions.push(hubFilter)

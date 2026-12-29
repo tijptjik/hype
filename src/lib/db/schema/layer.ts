@@ -39,6 +39,12 @@ import type { RelocationPolicy } from '#lib/locations/model.js'
 export const layer = sqliteTable(
   'layer',
   {
+    memberType: text('memberType', { enum: ['feature', 'event'] })
+      .notNull()
+      .default('feature'),
+    displayMode: text('displayMode', { enum: ['standard', 'time'] })
+      .notNull()
+      .default('standard'),
     id: text('id')
       .primaryKey()
       .$defaultFn(() => nanoid(12)),
