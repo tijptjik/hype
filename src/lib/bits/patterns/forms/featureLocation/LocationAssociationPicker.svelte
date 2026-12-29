@@ -6,6 +6,7 @@ import { prefersReducedMotion } from 'svelte/motion'
 // COMPONENTS
 import LocationKindField from '../localLocationAddress/LocationKindField.svelte'
 // TAXONOMY
+import { LOCATION_MATCH_KINDS } from '#lib/locations/matchSeed.js'
 import { expandLocationMatchingTypes } from '#lib/locations/taxonomy.js'
 // I18N
 import { getLocaleKey, m } from '#lib/i18n.js'
@@ -141,6 +142,7 @@ const displayKinds = $derived(
     : [...ASSOCIATION_KINDS].reverse()
   ).filter(
     kind =>
+      (createNew || LOCATION_MATCH_KINDS.some(type => type === kind)) &&
       kind !== 'infrastructure' &&
       // Retain an unclassified source for review without offering families as classes.
       (!['built', 'natural'].includes(kind) || kind === origin.kind) &&
@@ -181,9 +183,7 @@ let kind = $state<AssociationKind>(
   untrack(() => {
     const retained = initial.address.association?.kind ?? initial.kind
     const candidate = retained === 'infrastructure' ? 'built' : retained
-    return !allowedLocationKinds || allowedLocationKinds.includes(candidate)
-      ? candidate
-      : (displayKinds[0] ?? candidate)
+    return displayKinds.includes(candidate) ? candidate : (displayKinds[0] ?? candidate)
   }),
 )
 let names = $state<Record<AssociationKind, Record<string, string>>>({
