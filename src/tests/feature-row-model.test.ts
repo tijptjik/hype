@@ -259,3 +259,17 @@ it('uses normalized visible index fields without relying on a populated panel ca
   expect(category).toEqual({ Genre: false })
   expect(freeform).toEqual({ 'Awards : One\nTwo': true, 'Book : Read': true })
 })
+
+it('keeps localized establishment and address separate and falls back for other kinds', () => {
+  const input = params('venue')
+  Object.assign(input.feature, {
+    locationKind: 'establishment',
+    locationNames: { en: '10 Chancery Lane Gallery' },
+  })
+  input.feature.i18n!.en!.displayAddress = '10 Chancery Lane, Central'
+  expect(getCachedFeatureRowModel(input).description).toBe(
+    '10 Chancery Lane Gallery · 10 Chancery Lane, Central',
+  )
+  input.feature.locationKind = 'building'
+  expect(getCachedFeatureRowModel(input).description).toBe('10 Chancery Lane, Central')
+})
