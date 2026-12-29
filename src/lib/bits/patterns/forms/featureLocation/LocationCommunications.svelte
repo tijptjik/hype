@@ -27,13 +27,13 @@ import type { LocationProfileEdit } from '#lib/locations/profileEdit.js'
 let {
   value,
   isEditing,
-  onChange,
+  onChange = () => {},
 }: {
   value: Pick<LocationProfileEdit['values'], 'websites' | 'socials'> & {
     phoneNumber?: string[] | null
   }
   isEditing: boolean
-  onChange: (value: LocationProfileEdit['values']) => void
+  onChange?: (value: LocationProfileEdit['values']) => void
 } = $props()
 const editor = getLinkedFields()
 const uid = $props.id()
@@ -47,6 +47,7 @@ const changed = $derived(
 )
 /** Empty overrides still need an accessible reset action. */
 function show(field: ContactField): boolean {
+  if (!isEditing) return present[field]
   return (
     (!editor || editor.visible(field)) &&
     (!parts ||
@@ -132,22 +133,40 @@ $effect(() => {
 <section
   bind:this={section}
   hidden={!visible || !contactFields.some(show)}
-  class="border-border col-span-6 min-w-0 space-y-5 border-t pt-5"
+  class="col-span-6 min-w-0 {isEditing
+    ? 'border-border space-y-5 border-t pt-5'
+    : 'space-y-2'}"
   aria-label={m.location_communications()}
 >
-  <div class="flex min-w-0 flex-wrap items-center gap-x-2">
-    <h3 class="flex items-center gap-2 text-base font-semibold">
-      <CommunicationsIcon
-        class="text-primary size-5"
-        aria-hidden="true"
-      />{m.location_communications()}
-    </h3>
-    <LinkedFieldToggle
-      field="phoneNumber"
-      fields={changed}
-      label={m.location_communications()}
-    />
+  {#if isEditing}
+    <div class="flex min-w-0 flex-wrap items-center gap-x-2">
+      <h3 class="flex items-center gap-2 text-base font-semibold">
+        <CommunicationsIcon
+          class="text-primary size-5"
+          aria-hidden="true"
+        />{m.location_communications()}
+      </h3>
+      <LinkedFieldToggle
+        field="phoneNumber"
+        fields={changed}
+        label={m.location_communications()}
+      />
+    </div>
+  {:else}
+    <h2 class="flex min-h-10 items-center text-lg font-semibold">
+      {m.location_communications()}
+    </h2>
+  {/if}
+  <div
+    class={isEditing
+      ? 'space-y-5'
+      : 'border-border/70 divide-border/60 min-w-0 divide-y overflow-hidden rounded-xl border [&>div]:p-4'}
+  >
+    {@render groups()}
   </div>
+</section>
+
+{#snippet groups()}
   <div
     hidden={!show('phoneNumber')}
     data-contact="phoneNumber"
@@ -251,4 +270,4 @@ $effect(() => {
       {/each}
     {/if}
   </div>
-</section>
+{/snippet}

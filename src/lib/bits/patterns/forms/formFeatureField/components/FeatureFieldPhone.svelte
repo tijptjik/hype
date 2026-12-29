@@ -80,8 +80,12 @@ export function canAdd(): boolean {
           >
         {/if}
         {#if display.href}
-          <a href={display.href} class="hover:text-primary tabular-nums"
-            >{display.text}</a
+          <a
+            href={display.href}
+            class="hover:text-primary tabular-nums"
+            title={compact ? display.text : undefined}
+            aria-label={compact ? display.text : undefined}
+            >{compact ? display.national : display.text}</a
           >
         {:else}
           <span>{display.text || '—'}</span>

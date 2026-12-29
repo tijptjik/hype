@@ -85,7 +85,19 @@ async function edit(): Promise<void> {
 }
 </script>
 <SocialLinkIcon {value} editing={editing || !valid} />
-{#if editing || !valid}
+{#if !isEditing}
+  {#if valid}
+    <a
+      class="hover:text-primary focus-visible:outline-primary min-w-0 rounded break-words no-underline focus-visible:outline-2"
+      href={value}
+      target="_blank"
+      rel="noopener noreferrer"
+      >{name}</a
+    >
+  {:else}
+    <span class="min-w-0 break-words">{value}</span>
+  {/if}
+{:else if editing || !valid}
   <input
     bind:this={input}
     aria-label={label}
@@ -114,7 +126,7 @@ async function edit(): Promise<void> {
     {name}
   </button>
 {/if}
-{#if valid}
+{#if isEditing && valid}
   <a
     class="hover:text-primary p-2"
     href={value}
