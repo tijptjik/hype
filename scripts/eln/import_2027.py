@@ -5,7 +5,7 @@ date. The organiser confirmed ten minutes per reading.
 """
 
 import argparse
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 import json
 from pathlib import Path
@@ -14,6 +14,8 @@ import sqlite3
 DATA = Path(__file__).parent / "data"
 PROJECT, LAYER = "vGBvWfSZNELM", "zJJawV9ay56p"
 PROGRAMME = "eln-2027"
+# Organiser confirmation, in Asia/Hong_Kong wall time.
+EDITION_DAY = "2027-02-20"
 READING_MINUTES = 10
 TOKEN = "eln-2027-books-v1"
 COUNTRY = "j608565AMXfN"
@@ -508,7 +510,7 @@ def withdraw(db, fid, country):
 def timetable(db, actor, rows, day):
     """Materialise nine draft programme slots per stop in project wall time."""
     require(
-        date.fromisoformat(day).year == 2027 and len(day) == 10,
+        day == EDITION_DAY,
         "Invalid 2027 session",
     )
     token = "eln-2027-timetable"
@@ -680,7 +682,7 @@ def timetable(db, actor, rows, day):
             append(fid + "-" + w["key"], data)
 
 
-def migrate(db, actor, day=None):
+def migrate(db, actor, day=EDITION_DAY):
     """Use a dedicated migrated connection. Commit only complete, guarded imports."""
     rows = json.loads((DATA / "2027/manifest.json").read_text())["records"]
     prior = {
@@ -714,8 +716,7 @@ def migrate(db, actor, day=None):
                 print(stop(db, row, fields, prior.get(row["featureId"], {})))
             withdraw(db, "eln2027Slot01", "Belgium")
             withdraw(db, "eln2027Slot03", "Finland")
-        if day:
-            timetable(db, actor, rows, day)
+        timetable(db, actor, rows, day)
         verify(db, before, day)
         require(
             not db.execute("PRAGMA foreign_key_check").fetchone(),
@@ -771,61 +772,86 @@ def verify(db, before, day):
                 == ([(value,)] if value else []),
                 key,
             )
-        if day:
-            schedule = "reading-" + fid
-            (raw,) = db.execute(
-                "SELECT content FROM eventSchedule WHERE id=? AND programmeId=?",
-                (schedule, PROGRAMME),
-            ).fetchone()
-            plan = json.loads(raw)
-            require(plan["featureIds"] == [fid] and not plan["publish"], "Stop linkage")
-            expected = [
-                day + "T" + t
-                for t in "18:00 18:30 19:00 19:30 20:00 20:30 21:00 21:30 22:00".split()
-            ]
-            require([s["start"] for s in plan["starts"]] == expected, "Starts")
-            actual = db.execute(
-                """SELECT start,end FROM event e JOIN eventFeature f ON e.id=f.eventId
-                WHERE parentId=? AND scheduleId=? AND featureId=? AND status='draft' AND unixepoch(end)-unixepoch(start)=? ORDER BY start""",
-                (PROGRAMME, schedule, fid, 600),
-            ).fetchall()
-            require(
-                [r[0] for r in actual] == expected and actual[-1][1] == day + "T22:10",
-                "Slots",
-            )
-    if day:
+        schedule = "reading-" + fid
+        (raw,) = db.execute(
+            "SELECT content FROM eventSchedule WHERE id=? AND programmeId=?",
+            (schedule, PROGRAMME),
+        ).fetchone()
+        plan = json.loads(raw)
+        require(plan["featureIds"] == [fid] and not plan["publish"], "Stop linkage")
+        expected = [
+            day + "T" + t
+            for t in "18:00 18:30 19:00 19:30 20:00 20:30 21:00 21:30 22:00".split()
+        ]
+        require([s["start"] for s in plan["starts"]] == expected, "Starts")
+        actual = db.execute(
+            """SELECT start,end FROM event e JOIN eventFeature f ON e.id=f.eventId
+            WHERE parentId=? AND scheduleId=? AND featureId=? AND status='draft' AND unixepoch(end)-unixepoch(start)=? ORDER BY start""",
+            (PROGRAMME, schedule, fid, 600),
+        ).fetchall()
         require(
-            db.execute(
-                "SELECT layerId FROM programmeLayer WHERE programmeId=?", (PROGRAMME,)
-            ).fetchall()
-            == [(LAYER,)],
-            "Layer",
+            [r[0] for r in actual] == expected and actual[-1][1] == day + "T22:10",
+            "Slots",
         )
-        require(
-            not db.execute(
-                "SELECT 1 FROM eventPublic JOIN event USING(id) WHERE id=? OR parentId=?",
-                (PROGRAMME, PROGRAMME),
-            ).fetchone(),
-            "Public event",
-        )
+    require(
+        db.execute(
+            "SELECT layerId FROM programmeLayer WHERE programmeId=?", (PROGRAMME,)
+        ).fetchall()
+        == [(LAYER,)],
+        "Layer",
+    )
+    require(
+        not db.execute(
+            "SELECT 1 FROM eventPublic JOIN event USING(id) WHERE id=? OR parentId=?",
+            (PROGRAMME, PROGRAMME),
+        ).fetchone(),
+        "Public event",
+    )
+    require(
+        db.execute(
+            """
+        SELECT count(*),count(DISTINCT e.scheduleId),count(DISTINCT e.start)
+        FROM event e JOIN eventSchedule s ON s.id=e.scheduleId
+        JOIN eventInstant i ON i.id=e.id
+        WHERE e.parentId=? AND s.programmeId=e.parentId AND e.type='programmeSlot'
+        AND e.serviceDay=? AND e.projectId=? AND e.status='draft'
+        AND json_extract(e.content,'$.timeZone')='Asia/Hong_Kong'
+        AND json_extract(e.content,'$.source.revisionId')=s.revisionId
+        AND i.startUtc=unixepoch(e.start||'+08:00') AND i.endUtc=i.startUtc+600
+        AND EXISTS(SELECT 1 FROM json_each(s.content,'$.starts') j
+                   WHERE json_extract(j.value,'$.key')=e.slotKey
+                   AND json_extract(j.value,'$.start')=e.start)
+        """,
+            (PROGRAMME, day, PROJECT),
+        ).fetchone()
+        == (81, 9, 9),
+        "Reading source or clock mismatch",
+    )
+    require(
+        db.execute(
+            "SELECT count(*) FROM event WHERE parentId=?", (PROGRAMME,)
+        ).fetchone()
+        == (81,),
+        "Unexpected slots",
+    )
+    require(
+        db.execute(
+            "SELECT count(*) FROM eventSchedule WHERE programmeId=?", (PROGRAMME,)
+        ).fetchone()
+        == (9,),
+        "Unexpected schedules",
+    )
     print(
         "Verified nine stops, seven readers, seven venues, two withdrawals, preserved earlier editions and Bookazine Social"
     )
-    print(
-        "Schedules",
-        9 if day else 0,
-        "starts",
-        81 if day else 0,
-        "slots",
-        81 if day else 0,
-    )
+    print("Verified nine schedules and 81 draft readings on", day)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("database", type=Path)
     parser.add_argument("--schema", type=Path, default=Path("migrations"))
-    parser.add_argument("--day")
+    parser.add_argument("--day", default=EDITION_DAY, choices=[EDITION_DAY])
     args = parser.parse_args()
     db = sqlite3.connect(":memory:")
     sqlite3.connect(args.database.resolve().as_uri() + "?mode=ro", uri=True).backup(db)
