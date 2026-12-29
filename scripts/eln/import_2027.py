@@ -1,0 +1,850 @@
+"""One-shot ELN import after 0293. CLI rehearses exclusively in memory.
+
+Supply an accountable user ID for registry attribution. Dates and durations
+must come from the organiser, never from publication dates or prior editions.
+"""
+
+import argparse
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
+import json
+from pathlib import Path
+import sqlite3
+
+DATA = Path(__file__).parent / "data"
+PROJECT, LAYER = "vGBvWfSZNELM", "zJJawV9ay56p"
+PROGRAMME = "eln-2027"
+TOKEN = "eln-2027-books-v1"
+COUNTRY = "j608565AMXfN"
+RULE = dict(base="feature", conditions=[], registry=dict(id=TOKEN, version=1))
+FIELDS = {
+    "bookTitle": "Book title",
+    "readerName": "Reader name",
+    "readerBio": "Reader biography",
+    "publisher": "Publisher",
+    "translator": "Translator",
+    "language": "Edition language",
+    "editionDate": "Catalogue publication date",
+    "hostName": "Organiser",
+    "venueName": "Reading venue",
+    "venueAddress": "Venue address",
+    "room": "Room",
+    "editionSources": "Edition sources",
+    "otherEditions": "Other editions",
+}
+HOSTS = {
+    "CZ": "Consulate General of Czechia",
+    "DE": "Goethe-Institut Hongkong",
+    "HU": "Consulate General of Hungary in Hong Kong",
+    "IE": "Consulate General of Ireland in Hong Kong",
+    "IT": "Istituto Italiano di Cultura Hong Kong",
+    "NL": "Consulate General of the Netherlands in Hong Kong",
+    "ES": "Consulate General of Spain in Hong Kong and Macao",
+    "UA": "The Ukrainian Society of Hong Kong",
+}
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def head(db, table, owner, key):
+    old, raw = db.execute(
+        f"SELECT r.id,r.content FROM {table}RevisionHead h JOIN {table}Revision r "
+        f"ON r.id=h.currentRevisionId WHERE h.{owner}=?",
+        (key,),
+    ).fetchone()
+    return old, json.loads(raw)
+
+
+def catalogue(db):
+    """Append catalogue and owner revisions together with their projections."""
+    catalog_id, catalog = head(db, "propertyCatalog", "resourceId", PROJECT)
+    project_id, project = head(db, "project", "projectId", PROJECT)
+    layer_id, layer = head(db, "layer", "layerId", LAYER)
+    db.execute(
+        "INSERT INTO propertyCatalogRevisionWrite VALUES('project',?,?)",
+        (PROJECT, TOKEN),
+    )
+    for table, key, old in (
+        ("project", PROJECT, project_id),
+        ("layer", LAYER, layer_id),
+    ):
+        db.execute(
+            f"INSERT INTO {table}RevisionWrite VALUES(?,?,?,?)",
+            (key, TOKEN, TOKEN, old),
+        )
+    rank = max(p["rank"] for p in project["properties"].values())
+    for name, label in FIELDS.items():
+        pid = "eln_" + name
+        component = (
+            "TextareaField"
+            if name in ("readerBio", "editionSources", "otherEditions")
+            else "InputField"
+        )
+        record = dict(
+            catalog["eln_awards"]["record"],
+            key=name,
+            component=component,
+            isDefaultEnabled=False,
+            isUserContributable=False,
+        )
+        require(not any(v["record"]["key"] == name for v in catalog.values()), name)
+        db.execute(
+            f"INSERT INTO property(id,{','.join(record)}) VALUES(?{',?' * len(record)})",
+            (pid, *record.values()),
+        )
+        db.execute(
+            "INSERT INTO propertyI18n(propertyId,locale,label,labelGen,placeholder,placeholderGen) VALUES(?,'en',?,0,'',0)",
+            (pid, label),
+        )
+        catalog[pid] = dict(
+            record=record,
+            values={},
+            i18n=dict(
+                en=dict(
+                    label=label, labelGen=False, placeholder="", placeholderGen=False
+                )
+            ),
+        )
+        rank += 1
+        db.execute(
+            "INSERT INTO projectProperty VALUES(?,?,?,1,0)", (PROJECT, pid, rank)
+        )
+        project["properties"][pid] = dict(
+            rank=rank, isEnabled=True, isDefaultEnabled=False
+        )
+        db.execute("INSERT INTO layerProperty VALUES(?,?,1,0)", (LAYER, pid))
+        layer["properties"][pid] = dict(isVisible=True, isUserContributable=False)
+    db.execute(
+        "INSERT INTO propertyCatalogRevision VALUES(?,'project',?,?,?,?)",
+        (TOKEN, PROJECT, catalog_id, TOKEN, json.dumps(catalog)),
+    )
+    db.execute(
+        "UPDATE propertyCatalogRevisionHead SET currentRevisionId=?,generation=generation+1 WHERE scope='project' AND resourceId=?",
+        (TOKEN, PROJECT),
+    )
+    db.execute("DELETE FROM propertyCatalogRevisionWrite WHERE token=?", (TOKEN,))
+    mode = "time"
+    layer["record"].update(memberType="feature", displayMode=mode)
+    db.execute("UPDATE layer SET displayMode=? WHERE id=?", (mode, LAYER))
+    for table, key, old, data in (
+        ("project", PROJECT, project_id, project),
+        ("layer", LAYER, layer_id, layer),
+    ):
+        db.execute(
+            f"INSERT INTO {table}Revision(id,{table}Id,previousRevisionId,changeSetId,content) VALUES(?,?,?,?,?)",
+            (TOKEN, key, old, TOKEN, json.dumps(data)),
+        )
+        db.execute(
+            f"UPDATE {table}RevisionHead SET currentRevisionId=?,generation=generation+1 WHERE {table}Id=?",
+            (TOKEN, key),
+        )
+        db.execute(f"DELETE FROM {table}RevisionWrite WHERE token=?", (TOKEN,))
+    return {v["record"]["key"]: (pid, v) for pid, v in catalog.items()}
+
+
+def naming(db, actor, org):
+    definition = json.loads(Path(__file__).with_name("reading-name.json").read_text())
+    db.execute("INSERT INTO displayTemplate VALUES(?,?,?,1)", (TOKEN, org, TOKEN))
+    db.execute(
+        "INSERT INTO displayTemplateRevision VALUES(?,1,?,?,datetime('now'))",
+        (TOKEN, json.dumps(definition), actor),
+    )
+    rules = json.dumps(dict(object=RULE, place=RULE))
+    db.execute(
+        "INSERT INTO featureIntentPolicy(scopeType,scopeId,actorId,namingRules) VALUES('layer',?,?,?)",
+        (LAYER, actor, rules),
+    )
+    db.execute(
+        "INSERT INTO featureIntentPolicyRevision(id,scopeType,scopeId,actorId,namingRules,version) VALUES(?,'layer',?,?,?,1)",
+        (TOKEN, LAYER, actor, rules),
+    )
+
+
+def stop(db, row, fields, prior):
+    fid, book, speaker, venue = (
+        row[k] for k in ("featureId", "book", "speaker", "venue")
+    )
+    old, raw, state, seq = db.execute(
+        """
+        SELECT r.id,r.content,r.recordState,f.revisionVersion FROM feature f
+        JOIN featureRevision r ON r.id=f.currentRevisionId
+        WHERE f.id=? AND f.projectId=? AND f.layerId=? AND NOT f.isPublished
+        AND NOT coalesce(f.localIsPublished,0) AND NOT f.isArchived AND NOT f.isPendingReview
+        AND f.nameTemplate IS NULL""",
+        (fid, PROJECT, LAYER),
+    ).fetchone()
+    content = json.loads(raw)
+    props = content["properties"]
+    country = props[COUNTRY]["selection"]["definition"]["selectedOption"]
+    require(country["translations"]["en"]["value"] == row["country"], fid)
+    db.execute("INSERT INTO featureRevisionWriteScope VALUES(?,?)", (fid, TOKEN))
+    other = [
+        " · ".join(str(v) for v in edition.values() if v)
+        for edition in book["otherEditions"]
+    ]
+    values = dict(
+        bookTitle=book["title"],
+        readerName=speaker["name"],
+        readerBio=speaker["bio"],
+        hostName=HOSTS.get(row["countryCode"]),
+        venueName=venue["name"],
+        venueAddress=venue["address"],
+        room=venue["room"],
+        editionDate=book["publicationDate"],
+        publicationDate=book["publicationDate"][:4],
+        editionSources="\n".join(book["sources"]),
+        otherEditions="\n".join(other),
+        nominationStatus="; ".join(
+            k + " pending"
+            for k, v in (("Reader", speaker["name"]), ("Venue", venue["name"]))
+            if not v
+        )
+        or "2027 programme selection",
+    )
+    for key in (
+        "author",
+        "authorBio",
+        "synopsis",
+        "publisher",
+        "translator",
+        "language",
+        "isbn",
+        "awards",
+    ):
+        values[key] = book.get(key)
+    for key, value in values.items():
+        if not value:
+            continue
+        pid, entry = fields[key]
+        record = entry["record"]
+        translated = record["isTranslatable"]
+        existing = props.get(pid)
+        if existing:
+            current = (
+                existing["translations"].get("en", {}).get("value")
+                if translated
+                else existing["selection"]["value"]
+            )
+            baseline = prior.get(key)
+            if key == "nominationStatus" and not prior:
+                baseline = (
+                    "Book and performer to be confirmed; Wyndham Social is provisional."
+                )
+            if current == value or current != baseline:
+                continue
+        definition = {
+            k: v
+            for k, v in record.items()
+            if k
+            not in (
+                "scope",
+                "organisationId",
+                "hubId",
+                "projectId",
+                "isUserContributable",
+                "isDefaultEnabled",
+            )
+        }
+        definition.update(
+            labels={
+                k: dict(value=v["label"], generated=v["labelGen"])
+                for k, v in entry["i18n"].items()
+            },
+            selectedOption=None,
+        )
+        scalar = None if translated else value
+        props[pid] = dict(
+            selection=dict(
+                propertyValueId=None,
+                value=scalar,
+                valueJson=None,
+                definition=definition,
+            ),
+            translations=existing["translations"] if existing else {},
+        )
+        db.execute(
+            "INSERT INTO featureProperty(featureId,propertyId,value) VALUES(?,?,?) ON CONFLICT(featureId,propertyId) DO UPDATE SET value=excluded.value",
+            (fid, pid, scalar),
+        )
+        if translated:
+            props[pid]["translations"]["en"] = dict(value=value, generated=False)
+            db.execute(
+                "INSERT INTO featurePropertyI18n(featureId,propertyId,locale,value,valueGen) VALUES(?,?,'en',?,0) ON CONFLICT(featureId,propertyId,locale) DO UPDATE SET value=excluded.value,valueGen=0",
+                (fid, pid, value),
+            )
+    # Replace only the old unresolved backfill address. Preserve the legacy
+    # evidence, geometry and any manually linked Location for separate review.
+    address = content["translations"]["en"]["address"]
+    meta = content["placement"]["addressMeta"]
+    source = (meta or {}).get("address", {}).get("source", {})
+    if (
+        address["value"] == "Wyndham Social, G/F, 33 Wyndham Street, Central"
+        and not content["placement"]["location"]
+        and source.get("status") == "unresolved"
+        and source.get("fallbackDisplay", {}).get("en")
+        == "Wyndham Social, 33 Wyndham St, Central"
+    ):
+        display = (
+            ", ".join(filter(None, (venue["name"], venue["room"], venue["address"])))
+            or None
+        )
+        address.update(value=display, generated=False)
+        if display:
+            source["fallbackDisplay"]["en"] = display
+        else:
+            del source["fallbackDisplay"]["en"]
+        db.execute(
+            "UPDATE feature SET addressMeta=? WHERE id=?", (json.dumps(meta), fid)
+        )
+        db.execute(
+            "UPDATE featureI18n SET displayAddress=?,displayAddressGen=0 WHERE featureId=? AND locale='en'",
+            (display, fid),
+        )
+    template = dict(rule=RULE)
+    content["profile"]["nameTemplate"] = template
+    db.execute(
+        "UPDATE feature SET nameTemplate=? WHERE id=?", (json.dumps(template), fid)
+    )
+    author = props[fields["author"][0]]["selection"]["value"]
+    title = book["title"] + (" by " + author if author else "")
+    for locale, translation in content["translations"].items():
+        prefix = country["translations"].get(locale, {}).get("value")
+        rendered = (prefix + ": " if prefix else "") + title
+        db.execute(
+            "INSERT INTO featureDisplayTemplateOutput VALUES(?,?,?,1,?)",
+            (fid, locale, TOKEN, rendered),
+        )
+    revision = TOKEN + "-" + fid
+    db.execute(
+        "INSERT INTO featureRevision(id,featureId,previousRevisionId,changeSetId,content,recordState,sequence) VALUES(?,?,?,?,?,?,?)",
+        (revision, fid, old, TOKEN, json.dumps(content), state, seq + 1),
+    )
+    db.execute(
+        "INSERT INTO featureRevisionImage SELECT ?,imageId,imageRevisionId,position,intent FROM featureRevisionImage WHERE featureRevisionId=?",
+        (revision, old),
+    )
+    db.execute(
+        "UPDATE feature SET currentRevisionId=?,revisionVersion=revisionVersion+1 WHERE id=?",
+        (revision, fid),
+    )
+    db.execute("DELETE FROM featureRevisionWriteScope WHERE featureId=?", (fid,))
+    return db.execute(
+        "SELECT title FROM featureI18n WHERE featureId=? AND locale='en'", (fid,)
+    ).fetchone()[0]
+
+
+def withdraw(db, fid, country):
+    """Purge only the two mistaken imports and exclusively owned history."""
+    require(
+        (fid, country) in (("eln2027Slot01", "Belgium"), ("eln2027Slot03", "Finland")),
+        fid,
+    )
+    raw, seq = db.execute(
+        """
+        SELECT r.content,f.revisionVersion FROM feature f
+        JOIN featureRevision r ON r.id=f.currentRevisionId
+        JOIN featureI18n i ON i.featureId=f.id AND i.locale='en'
+        WHERE f.id=? AND f.layerId=? AND f.projectId=? AND i.title=?
+        AND NOT f.isPublished AND NOT f.isArchived AND NOT f.isPendingReview
+        AND NOT coalesce(f.localIsPublished,0) AND NOT f.isDraft
+        AND NOT EXISTS(SELECT 1 FROM featureLocation WHERE featureId=f.id)
+        AND NOT EXISTS(SELECT 1 FROM eventFeature WHERE featureId=f.id)
+        """,
+        (fid, LAYER, PROJECT, country),
+    ).fetchone()
+    content = json.loads(raw)
+    props = content["properties"]
+    require(
+        set(props) == {COUNTRY, "eln_nominationStatus"}
+        and not content["gallery"]["order"]
+        and props[COUNTRY]["selection"]["definition"]["selectedOption"]["translations"][
+            "en"
+        ]["value"]
+        == country
+        and props["eln_nominationStatus"]["selection"]["value"]
+        == "Book and performer to be confirmed; Wyndham Social is provisional.",
+        fid,
+    )
+    require(
+        not content["translations"]["en"]["description"]["value"]
+        and not content["profile"].get("nameTemplate"),
+        fid,
+    )
+    require(seq == 2, "Unexpected placeholder history")
+    for table in (
+        "task",
+        "userFeature",
+        "featureImage",
+        "featureDisplayTemplateOutput",
+    ):
+        require(
+            not db.execute(
+                f"SELECT 1 FROM {table} WHERE featureId=?", (fid,)
+            ).fetchone(),
+            table,
+        )
+    require(
+        not db.execute(
+            "SELECT 1 FROM eventSchedule,json_each(content,'$.featureIds') j WHERE j.value=?",
+            (fid,),
+        ).fetchone(),
+        "Schedule exists",
+    )
+    history = db.execute(
+        """SELECT r.changeSetId,c.origin,c.reason FROM featureRevision r
+        JOIN revisionChangeSet c ON c.id=r.changeSetId WHERE r.featureId=?""",
+        (fid,),
+    ).fetchall()
+    allowed = {
+        "Verified legacy baseline; recorded contribution/review attribution retained separately; earlier edit-by-edit history is unavailable",
+        "Retained legacy unpublished content",
+        "Consolidate accepted history and preserve legacy lifecycle evidence",
+        "Operator removed low-quality City Recorder/EUNIC Location; retain Feature content",
+    }
+    require(
+        len(history) == 5 and {r[2] for r in history} == allowed, "Unexpected edits"
+    )
+    require(
+        db.execute(
+            "SELECT action FROM featureLocationHistory WHERE featureId=? ORDER BY id",
+            (fid,),
+        ).fetchall()
+        == [("link",), ("unlink",)],
+        "Location edits",
+    )
+    require(
+        db.execute(
+            "SELECT status FROM featureRevisionProposal WHERE featureId=?", (fid,)
+        ).fetchall()
+        == [("draft",)],
+        "Proposal changed",
+    )
+    require(
+        db.execute(
+            "SELECT count(*) FROM featureRevisionReview WHERE featureId=?", (fid,)
+        ).fetchone()
+        == (1,),
+        "Review changed",
+    )
+
+    # The owner pointer and accepted history form a cycle. Defer constraints
+    # only inside this transaction and check them explicitly before commit.
+    db.execute("PRAGMA defer_foreign_keys=ON")
+    guards = (
+        "feature_review_no_delete",
+        "feature_proposal_keep_history",
+        "feature_revision_no_delete",
+        "feature_location_history_no_delete",
+        "revisionChangeSet_immutable_delete",
+    )
+    definitions = {}
+    for name in guards:
+        (definitions[name],) = db.execute(
+            "SELECT sql FROM sqlite_master WHERE type='trigger' AND name=?", (name,)
+        ).fetchone()
+        db.execute(f'DROP TRIGGER "{name}"')
+    # No other writer can enter this IMMEDIATE transaction. DDL rolls back
+    # with the deletes on any exception. Never use executescript here.
+    db.execute("INSERT INTO featureRevisionWriteScope VALUES(?,?)", (fid, TOKEN))
+    db.execute("DELETE FROM featureI18n WHERE featureId=?", (fid,))
+    db.execute("DELETE FROM featureRevisionWriteScope WHERE featureId=?", (fid,))
+    for table in (
+        "featureRevisionReview",
+        "featureRevisionProposal",
+        "featureLocationHistory",
+        "featureOrigin",
+        "featureRevision",
+    ):
+        db.execute(f"DELETE FROM {table} WHERE featureId=?", (fid,))
+    db.execute(
+        "DELETE FROM feature WHERE id=? AND layerId=? AND projectId=?",
+        (fid, LAYER, PROJECT),
+    )
+    # Inspect every change set owner, including non-Feature revision domains.
+    refs = db.execute("""SELECT m.name,f.[from] FROM sqlite_master m,pragma_foreign_key_list(m.name) f
+                         WHERE m.type='table' AND f.[table]='revisionChangeSet'""").fetchall()
+    for change in {
+        row[0]
+        for row in history
+        if not row[2].startswith("Consolidate accepted history")
+    }:
+        if not any(
+            db.execute(
+                f'SELECT 1 FROM "{table}" WHERE "{column}"=? LIMIT 1', (change,)
+            ).fetchone()
+            for table, column in refs
+        ):
+            db.execute("DELETE FROM revisionChangeSet WHERE id=?", (change,))
+    for sql in definitions.values():
+        db.execute(sql)
+    for name, sql in definitions.items():
+        require(
+            db.execute("SELECT sql FROM sqlite_master WHERE name=?", (name,)).fetchone()
+            == (sql,),
+            name,
+        )
+    for table in (
+        "featureRevision",
+        "featureRevisionReview",
+        "featureRevisionProposal",
+        "featureLocationHistory",
+        "featureOrigin",
+        "featureI18n",
+        "featureProperty",
+        "featureSpatial",
+    ):
+        require(
+            not db.execute(
+                f"SELECT 1 FROM {table} WHERE featureId=?", (fid,)
+            ).fetchone(),
+            table,
+        )
+
+
+def timetable(db, actor, rows, day, minutes):
+    """Materialise nine draft programme slots per stop in project wall time."""
+    require(
+        date.fromisoformat(day).year == 2027
+        and len(day) == 10
+        and (minutes is None or 0 < minutes <= 30),
+        "Invalid 2027 session",
+    )
+    token = "eln-2027-timetable"
+    existing = db.execute(
+        "SELECT 1 FROM revisionChangeSet WHERE id=?", (token,)
+    ).fetchone()
+    if existing:
+        require(
+            db.execute("SELECT start FROM event WHERE id=?", (PROGRAMME,)).fetchone()
+            == (day + "T00:00",),
+            "Review existing timetable",
+        )
+    else:
+        require(
+            not db.execute(
+                "SELECT 1 FROM event WHERE projectId=? AND type='programme' AND (start LIKE '2027%' OR id IN (SELECT programmeId FROM programmeLayer WHERE layerId=?))",
+                (PROJECT, LAYER),
+            ).fetchone(),
+            "Existing programme",
+        )
+        db.execute(
+            "INSERT INTO revisionChangeSet(id,actorId,origin,reason,createdAt) VALUES(?,?,'migration','ELN 2027 readings',datetime('now'))",
+            (token, actor),
+        )
+    slots = token + "-slots"
+    if (
+        minutes
+        and db.execute(
+            "SELECT 1 FROM revisionChangeSet WHERE id=?", (slots,)
+        ).fetchone()
+    ):
+        require(
+            db.execute(
+                "SELECT count(*) FROM event WHERE parentId=? AND unixepoch(end)-unixepoch(start)=?",
+                (PROGRAMME, 60 * minutes),
+            ).fetchone()
+            == (81,),
+            "Review existing durations",
+        )
+        return
+    if minutes:
+        db.execute(
+            "INSERT INTO revisionChangeSet(id,actorId,origin,reason,createdAt) VALUES(?,?,'migration','ELN 2027 durations',datetime('now'))",
+            (slots, actor),
+        )
+
+    def append(key, content, kind="event"):
+        if kind == "event":
+            clock = {k: content[k] for k in ("start", "end")}
+            clock.update(
+                {
+                    k + "Utc": int(
+                        datetime.fromisoformat(v)
+                        .replace(tzinfo=ZoneInfo("Asia/Hong_Kong"))
+                        .timestamp()
+                    )
+                    for k, v in clock.items()
+                }
+            )
+            content["clock"] = clock
+        db.execute(
+            "INSERT INTO eventRevision(id,projectId,kind,resourceId,changeSetId,content) VALUES(?,?,?,?,?,?)",
+            (
+                "initial-" + key,
+                PROJECT,
+                kind,
+                key,
+                slots if content.get("parentId") else token,
+                json.dumps(content),
+            ),
+        )
+
+    base = dict(
+        timeZone="Asia/Hong_Kong",
+        status="draft",
+        locationIds=[],
+        layerIds=[],
+        properties={},
+        permissions={},
+        exclusive=None,
+        capacity=None,
+        expectedAmount=None,
+        collectedAmount=None,
+    )
+    if not existing:
+        append(
+            PROGRAMME,
+            dict(
+                base,
+                type="programme",
+                parentId=None,
+                programmeLayerIds=[LAYER],
+                featureIds=[],
+                source=None,
+                translations={"en": {"title": "European Literature Night 2027"}},
+                dateOnly=True,
+                start=day + "T00:00",
+                end=(date.fromisoformat(day) + timedelta(days=1)).isoformat()
+                + "T00:00",
+            ),
+        )
+    starts = [
+        dict(
+            key=f"reading-{i}",
+            day=day,
+            start=day + f"T{18 + i // 2:02}:{i % 2 * 30:02}",
+        )
+        for i in range(9)
+    ]
+    for row in rows:
+        fid = row["featureId"]
+        (title,) = db.execute(
+            "SELECT i.title FROM feature f JOIN featureI18n i ON i.featureId=f.id AND i.locale='en' WHERE f.id=? AND f.layerId=? AND f.projectId=? AND NOT f.isArchived AND NOT f.isPublished",
+            (fid, LAYER, PROJECT),
+        ).fetchone()
+        require(
+            existing
+            or not db.execute(
+                "SELECT 1 FROM eventSchedule s,json_each(s.content,'$.featureIds') j WHERE s.projectId=? AND j.value=?",
+                (PROJECT, fid),
+            ).fetchone(),
+            fid,
+        )
+        schedule = "reading-" + fid
+        common = dict(
+            featureIds=[fid],
+            translations={"en": {"title": title}},
+            exclusive=None,
+            capacity=None,
+            permissions={},
+        )
+        if not existing:
+            append(
+                schedule,
+                dict(
+                    common,
+                    programmeId=PROGRAMME,
+                    purpose="event",
+                    active=True,
+                    publish=False,
+                    rules=[],
+                    holidays=[],
+                    starts=starts,
+                    exceptions={},
+                ),
+                "schedule",
+            )
+        if not minutes:
+            continue
+        require(
+            db.execute(
+                "SELECT revisionId FROM eventSchedule WHERE id=? AND programmeId=?",
+                (schedule, PROGRAMME),
+            ).fetchone()
+            == ("initial-" + schedule,),
+            "Schedule edited",
+        )
+        for w in starts:
+            source = dict(
+                scheduleId=schedule,
+                revisionId="initial-" + schedule,
+                day=day,
+                key=w["key"],
+            )
+            data = dict(base, **common)
+            data.update(
+                type="programmeSlot",
+                parentId=PROGRAMME,
+                programmeLayerIds=[],
+                source=source,
+                start=w["start"],
+                end=(
+                    datetime.fromisoformat(w["start"]) + timedelta(minutes=minutes)
+                ).isoformat(timespec="minutes"),
+            )
+            append(fid + "-" + w["key"], data)
+
+
+def migrate(db, actor, day=None, minutes=None):
+    """Use a dedicated migrated connection. Commit only complete, guarded imports."""
+    rows = json.loads((DATA / "2027/manifest.json").read_text())["records"]
+    prior = {
+        r["id"]: r for r in json.loads((DATA / "backfill.json").read_text())["books"]
+    }
+    require(
+        len(rows) == 9 and {r["countryCode"] for r in rows} == set(HOSTS) | {"FR"},
+        "Unexpected participants",
+    )
+    require(day or minutes is None, "Date needed for readings")
+    db.execute("PRAGMA foreign_keys=ON")
+    require(not db.in_transaction, "Dedicated connection required")
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        before = untouched(db)
+        (org,) = db.execute(
+            """SELECT p.organisationId FROM project p JOIN layer l ON l.projectId=p.id
+            WHERE p.code='eln' AND p.timeZone='Asia/Hong_Kong' AND p.id=? AND l.id=? AND NOT l.isPublished AND NOT l.isArchived
+            AND NOT coalesce(l.localIsPublished,0) AND l.memberType='feature'""",
+            (PROJECT, LAYER),
+        ).fetchone()
+        if not db.execute(
+            "SELECT 1 FROM revisionChangeSet WHERE id=?", (TOKEN,)
+        ).fetchone():
+            db.execute(
+                "INSERT INTO revisionChangeSet(id,actorId,origin,reason,createdAt) VALUES(?,?,'migration','ELN 2027 source reconciliation',datetime('now'))",
+                (TOKEN, actor),
+            )
+            fields = catalogue(db)
+            naming(db, actor, org)
+            for row in rows:
+                print(stop(db, row, fields, prior.get(row["featureId"], {})))
+            withdraw(db, "eln2027Slot01", "Belgium")
+            withdraw(db, "eln2027Slot03", "Finland")
+        if day:
+            timetable(db, actor, rows, day, minutes)
+        verify(db, before, day, minutes)
+        require(
+            not db.execute("PRAGMA foreign_key_check").fetchone(),
+            "Foreign key violation",
+        )
+
+
+def untouched(db):
+    """Fingerprint prior editions and the separate Bookazine Social record."""
+    return db.execute(
+        "SELECT * FROM feature WHERE projectId=? AND (layerId<>? OR id='13RxOcsxjHLi') ORDER BY id",
+        (PROJECT, LAYER),
+    ).fetchall()
+
+
+def verify(db, before, day, minutes):
+    require(before == untouched(db), "Unrelated feature changed")
+    require(
+        not db.execute(
+            "SELECT id FROM feature WHERE id IN ('eln2027Slot01','eln2027Slot03')"
+        ).fetchone(),
+        "Withdrawals",
+    )
+    rows = json.loads((DATA / "2027/manifest.json").read_text())["records"]
+    for row in rows:
+        fid = row["featureId"]
+        expected = (
+            row["country"]
+            + ": "
+            + row["book"]["title"]
+            + " by "
+            + row["book"]["author"]
+        )
+        require(
+            db.execute(
+                "SELECT title FROM featureComputedName WHERE featureId=? AND locale='en'",
+                (fid,),
+            ).fetchone()
+            == (expected,),
+            fid,
+        )
+        for key, value in (
+            ("readerName", row["speaker"]["name"]),
+            ("readerBio", row["speaker"]["bio"]),
+            ("venueName", row["venue"]["name"]),
+            ("room", row["venue"]["room"]),
+        ):
+            require(
+                db.execute(
+                    "SELECT value FROM featureProperty WHERE featureId=? AND propertyId=?",
+                    (fid, "eln_" + key),
+                ).fetchall()
+                == ([(value,)] if value else []),
+                key,
+            )
+        if day:
+            schedule = "reading-" + fid
+            (raw,) = db.execute(
+                "SELECT content FROM eventSchedule WHERE id=? AND programmeId=?",
+                (schedule, PROGRAMME),
+            ).fetchone()
+            plan = json.loads(raw)
+            require(plan["featureIds"] == [fid] and not plan["publish"], "Stop linkage")
+            expected = [
+                day + "T" + t
+                for t in "18:00 18:30 19:00 19:30 20:00 20:30 21:00 21:30 22:00".split()
+            ]
+            require([s["start"] for s in plan["starts"]] == expected, "Starts")
+            actual = db.execute(
+                """SELECT start FROM event e JOIN eventFeature f ON e.id=f.eventId
+                WHERE parentId=? AND scheduleId=? AND featureId=? AND status='draft' AND unixepoch(end)-unixepoch(start)=? ORDER BY start""",
+                (PROGRAMME, schedule, fid, 60 * (minutes or 0)),
+            ).fetchall()
+            require([r[0] for r in actual] == (expected if minutes else []), "Slots")
+    if day:
+        require(
+            db.execute(
+                "SELECT layerId FROM programmeLayer WHERE programmeId=?", (PROGRAMME,)
+            ).fetchall()
+            == [(LAYER,)],
+            "Layer",
+        )
+        require(
+            not db.execute(
+                "SELECT 1 FROM eventPublic JOIN event USING(id) WHERE id=? OR parentId=?",
+                (PROGRAMME, PROGRAMME),
+            ).fetchone(),
+            "Public event",
+        )
+    print(
+        "Verified nine stops, seven readers, seven venues, two withdrawals, preserved earlier editions and Bookazine Social"
+    )
+    print(
+        "Schedules",
+        9 if day else 0,
+        "starts",
+        81 if day else 0,
+        "slots",
+        81 if minutes else 0,
+    )
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("database", type=Path)
+    parser.add_argument("--schema", type=Path, default=Path("migrations"))
+    parser.add_argument("--day")
+    parser.add_argument("--minutes", type=int)
+    args = parser.parse_args()
+    db = sqlite3.connect(":memory:")
+    sqlite3.connect(args.database.resolve().as_uri() + "?mode=ro", uri=True).backup(db)
+    db.execute("PRAGMA foreign_keys=ON")
+    applied = {r[0] for r in db.execute("SELECT name FROM d1_migrations")}
+    for path in sorted(args.schema.glob("02[89][0-9]_*.sql")):
+        if path.name not in applied and path.name >= "0286":
+            print("Rehearsing", path.name)
+            db.executescript(path.read_text())
+    (actor,) = db.execute("SELECT id FROM user LIMIT 1").fetchone()
+    migrate(db, actor, args.day, args.minutes)
+    baseline = db.total_changes
+    migrate(db, actor, args.day, args.minutes)
+    require(baseline == db.total_changes, "Rerun wrote data")
+    print("Rerun unchanged")
