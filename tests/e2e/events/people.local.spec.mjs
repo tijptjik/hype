@@ -13,11 +13,15 @@ test('people directory and private profile persistence', async ({ page }) => {
   )
   await page.goto('/admin/people')
   const project = page.getByRole('combobox', { name: 'Project', exact: true })
-  await project.selectOption({ label: 'eln' })
   await expect(page.getByText(/^[0-9]+ people$/)).toBeVisible()
-  await expect(
-    page.getByRole('button', { name: /People check [0-9]/ }).first(),
-  ).toBeVisible()
+  await expect(project).toHaveCount(0)
+  const image = page.getByRole('button', { name: /Maggie O/ }).locator('img')
+  await image.scrollIntoViewIfNeeded()
+  await expect.poll(() => image.evaluate(el => el.naturalWidth)).toBeGreaterThan(0)
+  const filters = page.getByRole('button', { name: 'Filters', exact: true })
+  await filters.click()
+  await expect(page.getByRole('button', { name: 'Sort', exact: true })).toHaveCount(0)
+  await filters.click()
   await page.getByRole('button', { name: 'All views' }).click()
   const links = await page
     .locator('nav a')
@@ -40,12 +44,13 @@ test('people directory and private profile persistence', async ({ page }) => {
   await page.getByRole('button', { name: 'Sort', exact: true }).click()
   await page.locator('[data-tooltip="asc"]:visible').first().click()
   await expect(page.locator('[data-tooltip="desc"]:visible').first()).toBeVisible()
-  await page.getByRole('button', { name: 'Rows', exact: true }).click()
+  await page.getByRole('button', { name: 'Table', exact: true }).click()
   await page.getByRole('button', { name: /Sara Mesa/ }).click()
   await expect(page.getByLabel('Name (en)', { exact: true })).toHaveValue('Sara Mesa')
   await page.getByText('Back to people').click()
-  await page.getByRole('button', { name: 'Cards', exact: true }).click()
+  await page.getByRole('button', { name: 'Card', exact: true }).click()
   await page.getByText('New person', { exact: true }).click()
+  await project.selectOption({ label: 'eln' })
   await expect(page.getByLabel('Name (en)', { exact: true })).toHaveValue('')
   const name = 'People check ' + Date.now()
   await page.getByLabel('Name (en)', { exact: true }).fill(name)
@@ -64,7 +69,6 @@ test('people directory and private profile persistence', async ({ page }) => {
   await page.getByText('Save profile').click()
   await expect(page.getByText('Profile saved')).toBeVisible()
   await page.reload()
-  await project.selectOption({ label: 'eln' })
   await page.getByRole('button', { name: new RegExp(name) }).click()
   await page.setViewportSize({ width: 1200, height: 844 })
   await page.getByRole('button', { name: 'Multilingual', exact: true }).first().click()
@@ -86,7 +90,7 @@ test('people directory and private profile persistence', async ({ page }) => {
   await expect(page.getByText('Appearance saved')).toBeVisible()
   const body = await (await page.request.get('/event-preview/eln/2027/spain')).text()
   expect(body).toContain('The Family')
-  expect(body).toContain('Edition sources')
+  expect(body).not.toContain('Edition sources')
   expect(body).not.toContain('private@example.org')
   expect(body).not.toContain(name)
 })
@@ -97,13 +101,6 @@ test('list editor and saved bullet display', async ({ page }) => {
   expect((await (await page.request.get('/api/auth/get-session')).json()).user.id).toBe(
     'hype-local-agent-admin',
   )
-  await page.goto('/admin/people')
-  await page
-    .getByRole('combobox', { name: 'Project', exact: true })
-    .selectOption({ label: 'eln' })
-  await expect(
-    page.getByRole('button', { name: /People check [0-9]/ }).first(),
-  ).toBeVisible()
   await page.goto('/admin/features/eln2027Slot04')
   const fields = page.getByRole('button', { name: 'Fields', exact: true })
   await fields.click()

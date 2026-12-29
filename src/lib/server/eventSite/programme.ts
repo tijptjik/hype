@@ -215,7 +215,7 @@ export async function programme(
     )
     // Never select the private address or the additional gallery from the profile.
     const rows = await db
-      .prepare(`SELECT a.featureId,a.role,a.overrides,
+      .prepare(`SELECT a.featureId,a.role,a.overrides,a.personId IS NULL unlinked,
       json_remove(p.profile,'$.email','$.images') profile,
       (SELECT json_group_array(pin.imageRevisionId) FROM featureRevisionImage pin
        JOIN featureRevision r ON r.id=pin.featureRevisionId AND r.featureId=f.id
@@ -239,12 +239,27 @@ export async function programme(
       .all<{
         featureId: string
         role: string
+        unlinked: number
         profile: string | null
         overrides: string
         images: string
       }>()
     for (const row of rows.results) {
-      const source = profile.safeParse(JSON.parse(row.profile || 'null'))
+      // A reviewed ensemble can have a display credit without a Person identity.
+      const source = profile.safeParse(
+        row.unlinked &&
+          edition.project === 'vGBvWfSZNELM' &&
+          row.role === 'performer' &&
+          ['elnBook00007', 'elnBook00011', 'eln2025Book013'].includes(row.featureId)
+          ? {
+              name: JSON.parse(row.overrides).name,
+              bio: {},
+              portrait: '',
+              socials: {},
+              published: true,
+            }
+          : JSON.parse(row.profile || 'null'),
+      )
       const override = appearance.safeParse(JSON.parse(row.overrides))
       const resolved =
         source.success && override.success
@@ -253,7 +268,7 @@ export async function programme(
       if (resolved && !JSON.parse(row.images).includes(resolved.portrait))
         resolved.portrait = ''
       if (
-        row.role === 'reader' &&
+        (row.role === 'reader' || row.role === 'performer') &&
         (!resolved ||
           !override.success ||
           override.data.portrait !== undefined ||
@@ -281,8 +296,10 @@ export async function programme(
     const originalCountry = fields.country?.[0]
     const title = p.bookTitle || row.translatedTitle || originalTitle
     const writer = credits.get(row.id + '/author')
-    const reader = credits.get(row.id + '/reader')
-    const performer = credits.get(row.id + '/performer')
+    const reading =
+      edition.project === 'vGBvWfSZNELM' && credits.has(row.id + '/performer')
+    const reader = credits.get(row.id + (reading ? '/performer' : '/reader'))
+    const performer = reading ? undefined : credits.get(row.id + '/performer')
     const sources = displayLinkValue({ cardinality: 'many' }, p.editionSources, [
       locale,
       'en',

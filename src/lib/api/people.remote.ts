@@ -89,7 +89,7 @@ const destinations = `SELECT DISTINCT e.id edition,f.id featureId, i.title, e.st
  JOIN featureI18n i ON i.featureId=f.id AND i.locale='en' JOIN layerI18n li ON li.layerId=l.id AND li.locale='en'
  WHERE l.projectId=?1 AND NOT l.isArchived AND NOT f.isArchived AND EXISTS(SELECT 1 FROM personAppearance a WHERE a.edition='layer-'||l.id AND a.projectId=l.projectId)`
 
-// Only discover approved gallery entries from this managed project. Never accept an arbitrary revision address.
+// Only approved gallery entries and private portraits belonging to this managed project are selectable.
 const gallery = `SELECT DISTINCT pin.imageRevisionId id,i.title FROM feature f
  JOIN layer l ON l.id=f.layerId AND l.projectId=f.projectId
  JOIN featureI18n i ON i.featureId=f.id AND i.locale='en'
@@ -100,7 +100,85 @@ const gallery = `SELECT DISTINCT pin.imageRevisionId id,i.title FROM feature f
  JOIN imageRevision ir ON ir.id=pin.imageRevisionId AND ir.imageId=im.id
  JOIN json_each(r.content,'$.gallery.entries') j ON j.key=im.id
  WHERE f.projectId=?1 AND f.isPublished AND NOT f.isDraft AND NOT f.isArchived AND l.isPublished AND NOT l.isArchived
- AND json_extract(j.value,'$.imageRevisionId')=ir.id AND json_extract(j.value,'$.isPublished')=1`
+ AND json_extract(j.value,'$.imageRevisionId')=ir.id AND json_extract(j.value,'$.isPublished')=1
+ UNION SELECT pi.imageRevisionId,json_extract(p.profile,'$.name.en') FROM personImage pi
+ JOIN person p ON p.id=pi.personId AND p.projectId=pi.projectId
+ JOIN imageRevision ir ON ir.id=pi.imageRevisionId JOIN image im ON im.id=ir.imageId AND NOT im.isArchived
+ WHERE pi.projectId=?1`
+
+const ids = z.array(id)
+/** List people once across manageable projects. Narrow a project by matching appearances.
+ * @param input Active shared organisation, project and layer selections
+ * @returns Authorized profiles and matching roles, including unassigned profiles at project level
+ */
+export const peopleIndex = guardedQuery(
+  z.object({ meta, prisms: z.object({ organisation: ids, project: ids, layer: ids }) }),
+  async ({ prisms }, ctx) => {
+    const { db, projects } = await access(ctx)
+    // Selecting a child narrows its parent without excluding selected siblings in other organisations.
+    const rows = await db
+      .prepare(`WITH
+    allowed AS (SELECT value id FROM json_each(?1)),
+    selected AS (SELECT value id FROM json_each(?2)),
+    layers AS (SELECT id,projectId FROM layer WHERE id IN(SELECT value FROM json_each(?3)) AND NOT isArchived),
+    narrowed AS (SELECT projectId id FROM layers UNION SELECT id FROM selected),
+    scope AS (SELECT p.id,p.id IN(SELECT projectId FROM layers) narrow
+      FROM project p JOIN allowed USING(id)
+      WHERE ?5 OR p.id IN narrowed OR (p.organisationId IN(SELECT value FROM json_each(?4))
+      AND NOT EXISTS(SELECT 1 FROM project sibling WHERE sibling.organisationId=p.organisationId AND sibling.id IN narrowed))),
+    roles AS (SELECT DISTINCT a.personId,a.role FROM personAppearance a JOIN scope s ON s.id=a.projectId
+      JOIN feature f ON f.id=a.featureId AND f.projectId=a.projectId
+      WHERE NOT s.narrow OR f.layerId IN(SELECT id FROM layers))
+    SELECT p.id,p.projectId,p.version,p.profile,
+    (SELECT json_group_array(role) FROM roles WHERE personId=p.id) roles
+    FROM person p JOIN scope s ON s.id=p.projectId
+    WHERE NOT s.narrow OR EXISTS(SELECT 1 FROM roles WHERE personId=p.id)`)
+      .bind(
+        JSON.stringify(projects.map(p => p.id)),
+        JSON.stringify(prisms.project),
+        JSON.stringify(prisms.layer),
+        JSON.stringify(prisms.organisation),
+        Number(!Object.values(prisms).some(values => values.length)),
+      )
+      .all<{
+        id: string
+        projectId: string
+        version: number
+        profile: string
+        roles: string
+      }>()
+    const portraits = rows.results.map(row => profile.parse(JSON.parse(row.profile)))
+    const approved = new Set<string>()
+    if (portraits.some(p => p.portrait)) {
+      const pins = await db
+        .prepare(
+          'SELECT id FROM (' +
+            gallery
+              .replace(
+                'f.projectId=?1',
+                'f.projectId IN (SELECT value FROM json_each(?1))',
+              )
+              .replace(
+                'pi.projectId=?1',
+                'pi.projectId IN (SELECT value FROM json_each(?1))',
+              ) +
+            ') WHERE id IN (SELECT value FROM json_each(?2))',
+        )
+        .bind(
+          JSON.stringify(projects.map(p => p.id)),
+          JSON.stringify(portraits.map(p => p.portrait)),
+        )
+        .all<{ id: string }>()
+      for (const pin of pins.results) approved.add(pin.id)
+    }
+    return rows.results.map((row, index) => ({
+      ...row,
+      roles: z.array(role).parse(JSON.parse(row.roles)),
+      profile: portraits[index],
+      approved: approved.has(portraits[index].portrait),
+    }))
+  },
+)
 
 /** Reject media from other projects or withdrawn gallery entries.
  * @param db Authorized database

@@ -19,6 +19,7 @@ import {
   featureIndexFilterConditions,
   featureIndexLicenseConditions,
 } from './featureIndexFilters.js'
+import { applyFeatureGalleryPins } from './featureGalleryRead.js'
 import { getFeatureQueryCounts } from './featureCounts.js'
 import { retryBusyRead } from './sqlite.js'
 import { featureAuthoringSQL } from './featureAuthoringProjection.js'
@@ -243,9 +244,13 @@ export async function queryFeatureIndex(
       ),
     }),
   )
+  // Resolve the same immutable image revisions as the authorized detail view.
+  const pinned = await applyFeatureGalleryPins(db, rows)
   const shaped = await toListResponseShape(
     {
-      data: rows.sort((a, b) => pageIds.indexOf(a.id) - pageIds.indexOf(b.id)) as never,
+      data: pinned.sort(
+        (a, b) => pageIds.indexOf(a.id) - pageIds.indexOf(b.id),
+      ) as never,
       totalCount: metadata.totalCount ?? 0,
     },
     'admin',

@@ -338,7 +338,8 @@ export function getFPI18n(
   obj: Omit<FeatureProperty, 'featureId'>,
   userPreferences: UserPreferences,
 ): string {
-  if (obj.property?.dataType === 'list') return listItems(obj.value).join('\n')
+  if (obj.property?.dataType === 'list' && !obj.property.isTranslatable)
+    return listItems(obj.value).join('\n')
   if (obj.property?.dataType === 'date')
     return singleDateText(obj.value ?? '') || m.great_crazy_squid_promise()
   if (obj.property && isRangeProperty(obj.property))
@@ -513,7 +514,16 @@ export function getFeaturePropertyDisplay(
   userPreferences: UserPreferences,
 ): PropertyDisplay {
   if (obj.property?.dataType === 'list') {
-    const items = listItems(obj.value)
+    const items = listItems(
+      obj.property.isTranslatable
+        ? getI18n<FeaturePropertyI18nDB>(
+            obj.i18n as Record<LocaleKey, FeaturePropertyI18nDB>,
+            'value',
+            userPreferences,
+            '',
+          )
+        : obj.value,
+    )
     return { kind: 'list', items, text: items.join('\n') }
   }
   if (obj.property?.component === 'PhoneField') {

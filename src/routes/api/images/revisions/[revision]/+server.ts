@@ -129,7 +129,10 @@ export const GET: RequestHandler = async ({ params, locals, url, request }) => {
       cause instanceof Error && cause.message.includes('Worker exceeded memory limit')
     if (
       (localUnavailable || exceededMemory) &&
-      pin.storageKey.includes('/recorder/') &&
+      (pin.storageKey.includes('/recorder/') ||
+        (dev &&
+          pin.storageNamespace === 'local' &&
+          pin.storageKey.startsWith('h/cgczhk/eln/local/'))) &&
       request.headers.get('sec-fetch-dest') === 'image' &&
       standardDisplay &&
       derivativeKey
