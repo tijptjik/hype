@@ -67,8 +67,8 @@ export function getCachedFeatureRowModel(
         isSuperAdmin,
       ),
       image: calculateImageStatuses(appCtx, feature),
-      category: calculateCategoricalStatuses(feature, appCtx, localeKey),
-      freeform: calculateFreeformStatuses(feature, appCtx, localeKey),
+      category: calculateCategoricalStatuses(feature, appCtx, localeKey, true),
+      freeform: calculateFreeformStatuses(feature, appCtx, localeKey, true),
     },
   }
 
