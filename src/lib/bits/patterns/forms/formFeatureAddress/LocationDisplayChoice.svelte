@@ -71,22 +71,26 @@ const current = $derived(options.find(option => option.value === value) ?? optio
         >
           {#if readOnly}
             <span
-              class="text-muted-foreground inline-flex shrink-0 cursor-default items-center justify-center"
+              class="text-muted-foreground inline-flex shrink-0 cursor-default items-center justify-center {compact
+                ? ''
+                : 'size-7'}"
               role="img"
               aria-label={`Display location using: ${current.label}`}
               data-location-display-readonly
             >
-              <current.icon class={compact ? 'size-5' : 'size-7'} aria-hidden="true" />
+              <current.icon class={compact ? 'size-5' : 'size-6'} aria-hidden="true" />
             </span>
           {:else}
             <DropdownMenu.Root bind:open onOpenChange={() => (helpOpen = false)}>
               <DropdownMenu.Trigger
                 bind:ref={trigger}
                 aria-label={`Display location using: ${current.label}`}
-                class="text-muted-foreground hover:text-primary focus-visible:outline-primary inline-flex shrink-0 items-center justify-center rounded transition-colors focus-visible:outline-2 focus-visible:outline-offset-2"
+                class="text-muted-foreground hover:text-primary focus-visible:outline-primary inline-flex shrink-0 items-center justify-center rounded transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 {compact
+                  ? ''
+                  : 'size-7'}"
               >
                 <current.icon
-                  class={compact ? 'size-5' : 'size-7'}
+                  class={compact ? 'size-5' : 'size-6'}
                   aria-hidden="true"
                 />
               </DropdownMenu.Trigger>

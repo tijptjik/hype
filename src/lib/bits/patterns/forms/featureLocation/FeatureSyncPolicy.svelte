@@ -137,6 +137,7 @@ function rows(rules: LocationChangeRules): {
 <SimpleTooltip
   bind:open
   showArrow
+  triggerClass="focus-visible:outline-primary rounded-lg focus-visible:outline-2"
   triggerProps={{ 'aria-label': m.location_sync_policy(), role: 'button' }}
   contentProps={{
     side: sidePlacement.current ? 'left' : 'bottom',
@@ -147,7 +148,7 @@ function rows(rules: LocationChangeRules): {
 >
   {#snippet trigger()}
     <span
-      class="text-primary hover:bg-primary/10 inline-flex min-h-10 items-center gap-2 rounded-lg px-3 text-sm"
+      class="text-foreground hover:bg-muted inline-flex min-h-10 items-center gap-2 rounded-lg px-3 text-sm dark:text-white"
     >
       <LinkIcon class="size-4" aria-hidden="true" />{m.location_sync_policy()}
     </span>

@@ -6120,7 +6120,6 @@ async function refreshLocationSource(): Promise<void> {
                     onReset()
                     headerCtrl.setEditing(false)
                   }}
-                  organisationId={selectedProject?.organisationId}
                   {buildingAssociationRequest}
                   onBuildingAssociationRequestConsumed={requestId => {
                     if (buildingAssociationRequest?.requestId === requestId)

@@ -7,7 +7,6 @@ import { flip } from 'svelte/animate'
 // ICONS
 import ReplaceIcon from 'virtual:icons/lucide/replace'
 import BackIcon from 'virtual:icons/lucide/arrow-left'
-import PencilIcon from 'virtual:icons/lucide/pencil'
 import UnlinkIcon from 'virtual:icons/lucide/unlink'
 import SearchIcon from 'virtual:icons/proicons/search'
 // LOCATION
@@ -88,7 +87,6 @@ let {
   onMapCandidates,
   featureId,
   projectId,
-  organisationId,
   coordinates,
   modifiedAt,
   isEditing,
@@ -151,7 +149,6 @@ let {
   ) => void
   featureId: string
   projectId: string
-  organisationId?: string
   coordinates: number[]
   modifiedAt: string
   isEditing: boolean
@@ -962,19 +959,12 @@ async function link(): Promise<void> {
             {/if}
           </div>
           {#if isEditing && association}
-            <a
-              href={`/admin/locations/${encodeURIComponent(association.locationId)}?edit=true${organisationId ? `&organisation=${encodeURIComponent(organisationId)}` : ''}`}
-              aria-label={m.forms__edit()}
-              data-tooltip={m.feature_address_corrections_help()}
-              class="text-muted-foreground hover:text-primary focus-visible:outline-primary inline-flex size-7 shrink-0 items-center justify-center rounded focus-visible:outline-2"
-              ><PencilIcon class="size-4" /></a
-            >
             <SimpleTooltip triggerProps={{ tabindex: -1 }}
               >{#snippet trigger()}
                 <button
                   type="button"
                   aria-label={m.association_change()}
-                  class="text-primary hover:bg-primary/10 focus-visible:outline-primary inline-flex size-8 shrink-0 items-center justify-center rounded focus-visible:outline-2 disabled:opacity-40"
+                  class="text-primary hover:bg-primary/10 focus-visible:outline-primary inline-flex size-8 shrink-0 items-center justify-center rounded focus-visible:outline-2 disabled:opacity-40 dark:text-white"
                   disabled={busy || isDirty}
                   onclick={() => {
                     const kind =
@@ -1014,7 +1004,7 @@ async function link(): Promise<void> {
               aria-label={m.feature_location_unlink()}
               title={m.feature_updates_unlink_help()}
               data-location-unlink
-              class="text-primary hover:bg-primary/10 focus-visible:outline-primary inline-flex size-8 shrink-0 items-center justify-center rounded focus-visible:outline-2 disabled:opacity-40"
+              class="text-primary hover:bg-primary/10 focus-visible:outline-primary inline-flex size-8 shrink-0 items-center justify-center rounded focus-visible:outline-2 disabled:opacity-40 dark:text-white"
               disabled={busy || isDirty}
               onclick={unlink}
             >
