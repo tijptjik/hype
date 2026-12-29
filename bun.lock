@@ -37,7 +37,7 @@
         "@saanseoi/hkgcode": "0.1.0",
         "@sillvva/utils": "^0.10.0",
         "@standard-schema/spec": "^1.1.0",
-        "@tanstack/svelte-virtual": "^3.14.4",
+        "@tanstack/svelte-virtual": "^3.14.5",
         "@thisux/sveltednd": "0.8.0",
         "@turf/bbox": "^7.5.1",
         "aws4fetch": "^1.0.20",
@@ -95,7 +95,7 @@
         "@commitlint/config-conventional": "^21.3.0",
         "@commitlint/cz-commitlint": "^21.3.0",
         "@commitlint/prompt-cli": "^21.3.0",
-        "@iconify/json": "^2.2.573",
+        "@iconify/json": "^2.2.574",
         "@inlang/paraglide-js": "^3.5.1",
         "@libsql/client": "^0.18.0",
         "@miniflare/d1": "^2.14.4",
@@ -666,7 +666,7 @@
 
     "@iarna/toml": ["@iarna/toml@2.2.5", "", {}, "sha512-trnsAYxU3xnS1gPHPyU961coFyLkh4gAD/0zQ5mymY4yOZ+CYvsPqUbOFSw0aDM4y0tV7tiFxL/1XfXPNC6IPg=="],
 
-    "@iconify/json": ["@iconify/json@2.2.573", "", { "dependencies": { "@iconify/types": "*", "pathe": "^2.0.3" } }, "sha512-ELbvau0je7bIlPFLFju0khtt4QE37cukgLsDD47khZ4vui+o/xE83Lmly7GzGvilew1quPfyr+j9+spkM5JRSw=="],
+    "@iconify/json": ["@iconify/json@2.2.574", "", { "dependencies": { "@iconify/types": "*", "pathe": "^2.0.3" } }, "sha512-u7mqQ3qYpJIFicbme9j9JN0VdveY3OzTL77Cnvj0m3E87MKjRlL7ZAVZZJmOZ0o10IA/toMC5S6jXQLgXvDW1w=="],
 
     "@iconify/types": ["@iconify/types@2.0.0", "", {}, "sha512-+wluvCrRhXrhyOmRDJ3q8mux9JkKy5SJ/v8ol2tu4FVjyYvtEzkc/3pK15ET6RKg4b4w4BmTk1+gsCUhf21Ykg=="],
 
@@ -1268,9 +1268,9 @@
 
     "@tailwindcss/vite": ["@tailwindcss/vite@4.3.5", "", { "dependencies": { "@tailwindcss/node": "4.3.5", "@tailwindcss/oxide": "4.3.5", "tailwindcss": "4.3.5" }, "peerDependencies": { "vite": "^5.2.0 || ^6 || ^7 || ^8" } }, "sha512-BCNiY0a1ZjdOHVqw7kyb7U72BwfMF3dfUuN+tQsLWky/J5JOI/r7abibglXfygrZhVO/3u3V+E25kkKTeMkXaQ=="],
 
-    "@tanstack/svelte-virtual": ["@tanstack/svelte-virtual@3.14.4", "", { "dependencies": { "@tanstack/virtual-core": "3.22.2" }, "peerDependencies": { "svelte": "^3.48.0 || ^4.0.0 || ^5.0.0" } }, "sha512-xlD/skrQiSUOZzn8XyrjWTmqbYNkh8Q/5pEG3Azkp25VGBzEMR60d3Rj8GmKArCZDXSQVpZMokiAmcZhx0PugA=="],
+    "@tanstack/svelte-virtual": ["@tanstack/svelte-virtual@3.14.5", "", { "dependencies": { "@tanstack/virtual-core": "3.22.3" }, "peerDependencies": { "svelte": "^3.48.0 || ^4.0.0 || ^5.0.0" } }, "sha512-e+GbC/ZJPUy0fClIlplyLvEdShi9sy2A+1xvoVtC3mgPqpEKeTGsvKvkx05nt5MrPfhPmTSNaiDV8TPUNQN4XQ=="],
 
-    "@tanstack/virtual-core": ["@tanstack/virtual-core@3.22.2", "", {}, "sha512-z/4l0ofpCPSTQPOlKp7BEzCr0ojvKwjJ1RYadtgILUqhTM15hsRPJ5nCKCWRiphZzqT9tBJjBD+Ol81FgK+PCg=="],
+    "@tanstack/virtual-core": ["@tanstack/virtual-core@3.22.3", "", {}, "sha512-Xi9ArHnCkaOvHJPKZ88Lh+l2qxRVx9ehFQzIR81qx9+apyUDT/4HnxMqf1Q0w5bgSzvqpTVppJ6A6ey2+sODgQ=="],
 
     "@tauri-apps/api": ["@tauri-apps/api@2.13.0", "", {}, "sha512-O0uLpOZcFxbHMtkSv8sE6WNTuoUu4pOHtKQn0R6GPAFNJaOgaFa+LrR3emw1jRWA9ebVC8PZUS3Q2p881yFNrA=="],
 
