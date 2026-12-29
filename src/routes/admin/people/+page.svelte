@@ -87,7 +87,7 @@ $effect(() => {
   header.setHeaderForIndex('People', PeopleIcon, {
     showNew: false,
     showFilter: true,
-    showViewActions: false,
+    showViewActions: true,
     showLayoutToggle: true,
     showControlBarToggle: true,
   })

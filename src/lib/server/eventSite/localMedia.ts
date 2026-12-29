@@ -45,6 +45,10 @@ export async function localMedia(stop: {
   originalReader?: string
   blockPreviewPhoto?: boolean
 }): Promise<void> {
+  // Locally uploaded revisions belong to the development bucket.
+  if (!stop.id.startsWith('elnBook'))
+    stop.cover = stop.cover?.replace('https://hype.hk/api/images/', '/api/images/')
+  stop.portrait = stop.portrait?.replace('https://hype.hk/api/images/', '/api/images/')
   const inventory = await manifests['/scripts/eln/data/2027/manifest.json']?.()
   const source = inventory?.records.find(
     r => r.featureId === stop.id && r.book.title === (stop.originalTitle ?? stop.title),

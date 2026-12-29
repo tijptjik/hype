@@ -1,4 +1,6 @@
 <script lang="ts">
+// DOMAIN
+import { listItems } from '#lib/properties/value.js'
 // TRANSLATION REVIEW
 import { MultilingualReview } from '#lib/forms/multilingualReview.svelte.js'
 import MultilingualReviewPanel from '../translationReview/MultilingualReviewPanel.svelte'
@@ -173,6 +175,30 @@ function resolvePropertyLabel(
                             onAccept={edited => review.accept(proposalKey, edited)}
                             onReject={() => review.reject(proposalKey)}
                           />
+                        {:else if property.property?.component === 'ListField'}
+                          <div>
+                            <span>{label}</span>
+                            {#if isEditing}
+                              <textarea
+                                aria-label={label}
+                                class="min-h-32 w-full rounded-md border p-2"
+                                value={translatedValue}
+                                oninput={event =>
+                                  onValueChange(
+                                    property.propertyId,
+                                    contentFormKey(locale),
+                                    event.currentTarget.value,
+                                  )}
+                              ></textarea>
+                              <small>One item per line</small>
+                            {:else}
+                              <ul class="list-disc pl-5">
+                                {#each listItems(translatedValue) as item}
+                                  <li>{item}</li>
+                                {/each}
+                              </ul>
+                            {/if}
+                          </div>
                         {:else if isTextarea}
                           <TextArea
                             {label}

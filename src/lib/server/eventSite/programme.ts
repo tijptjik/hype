@@ -213,10 +213,23 @@ export async function programme(
       l =>
         l.project === edition.project && edition.id === code + '-' + l.date.slice(0, 4),
     )
+    // Pre-publication databases must fail closed for portrait discovery.
+    const portraitGrants = await db
+      .prepare(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='personImagePublication'",
+      )
+      .first()
     // Never select the private address or the additional gallery from the profile.
     const rows = await db
       .prepare(`SELECT a.featureId,a.role,a.overrides,a.personId IS NULL unlinked,
       json_remove(p.profile,'$.email','$.images') profile,
+      ${
+        portraitGrants
+          ? `EXISTS(SELECT 1 FROM personImagePublication pub JOIN imageRevision ir ON ir.id=pub.imageRevisionId
+       JOIN image im ON im.id=ir.imageId AND NOT im.isArchived WHERE pub.personId=p.id AND pub.projectId=p.projectId
+       AND pub.imageRevisionId=json_extract(p.profile,'$.portrait'))`
+          : '0'
+      } portraitApproved,
       (SELECT json_group_array(pin.imageRevisionId) FROM featureRevisionImage pin
        JOIN featureRevision r ON r.id=pin.featureRevisionId AND r.featureId=f.id
        JOIN featureImage fi ON fi.featureId=f.id AND fi.imageId=pin.imageId AND fi.isPublished
@@ -239,6 +252,7 @@ export async function programme(
       .all<{
         featureId: string
         role: string
+        portraitApproved: number
         unlinked: number
         profile: string | null
         overrides: string
@@ -265,7 +279,15 @@ export async function programme(
         source.success && override.success
           ? resolveAppearance(source.data, override.data)
           : null
-      if (resolved && !JSON.parse(row.images).includes(resolved.portrait))
+      if (
+        resolved &&
+        !(
+          row.portraitApproved &&
+          source.success &&
+          source.data.portrait === resolved.portrait
+        ) &&
+        !JSON.parse(row.images).includes(resolved.portrait)
+      )
         resolved.portrait = ''
       if (
         (row.role === 'reader' || row.role === 'performer') &&

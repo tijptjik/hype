@@ -192,7 +192,9 @@ const text = [
             {/if}
             {#if credit.portrait && credit !== selected.readerCredit}
               <img
-                src={'https://hype.hk/api/images/revisions/' +
+                src={(prefix
+                  ? '/api/images/revisions/'
+                  : 'https://hype.hk/api/images/revisions/') +
                   encodeURIComponent(credit.portrait) +
                   '?t=c_fill,h_256,w_256'}
                 alt={t('Portrait of') + ' ' + localized(credit.name)}

@@ -134,7 +134,11 @@ export const GET: RequestHandler = async ({ params, locals, url, request }) => {
           pin.storageNamespace === 'local' &&
           pin.storageKey.startsWith('h/cgczhk/eln/local/'))) &&
       request.headers.get('sec-fetch-dest') === 'image' &&
-      standardDisplay &&
+      (standardDisplay ||
+        (dev &&
+          pin.storageNamespace === 'local' &&
+          pin.storageKey.startsWith('h/cgczhk/eln/local/') &&
+          displayTransform === 'c_fill,h_512,w_512')) &&
       derivativeKey
     ) {
       return new Response(null, {
