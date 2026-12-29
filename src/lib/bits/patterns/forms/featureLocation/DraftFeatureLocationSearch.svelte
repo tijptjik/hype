@@ -149,7 +149,7 @@ let {
   currentAddress?: FeatureAddress
   currentNameMode?: Result['nameMode']
   focusRequest: number
-  onUnlink?: () => void
+  onUnlink?: (manual: Result) => void
   onPreview?: (result: Result, preserveZoom?: boolean) => void
   onAcceptedChange?: (accepted: boolean) => void
   onAssociationSpaceNeeded?: (overflow: number) => void
@@ -1698,7 +1698,35 @@ export async function resolveAssociation(
  */
 function unlinkResult(): void {
   linked = false
-  onUnlink?.()
+  if (!selected) return
+  // Keep the original target on the selected search row for a later re-enable.
+  const address = currentAddress ?? selected.address
+  const names = Object.values(address.association?.names ?? {}).some(Boolean)
+    ? address.association!.names
+    : selected.names
+  onUnlink?.({
+    id: selected.id,
+    kind: selected.kind,
+    localKind: selected.kind,
+    names,
+    associationConfirmed: true,
+    nameMode: 'independent',
+    recordMode: 'manual',
+    address: {
+      ...address,
+      coordinates: address.coordinates ?? selected.address.coordinates,
+      association: {
+        ...address.association,
+        originKind: address.association?.originKind ?? selected.kind,
+        kind: selected.kind,
+        names,
+        mode: 'manual',
+        lookup: 'not-checked',
+        targetId: undefined,
+        checkedAt: undefined,
+      },
+    },
+  })
 }
 
 /** Turn sync back on without renaming the Location or discarding edited address components.

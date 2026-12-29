@@ -1498,6 +1498,7 @@ async function link(): Promise<void> {
   {onAssociationSpaceNeeded}
   {onSelectionStart}
   {onReturnToResults}
+  onUnlink={manual => onAssociationSelected?.(manual, accepted.current?.locationId)}
   onSelect={result => onAssociationSelected?.(result, accepted.current?.locationId)}
 >
   {#snippet children(searchControl, searchResults, mapControls, syncControl)}

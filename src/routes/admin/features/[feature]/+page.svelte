@@ -1921,7 +1921,7 @@ const configuredFeatureForm = configureForm(() => ({
         typeof result === 'object' &&
         'revisionApplied' in result
       ) {
-        await refreshFeature()
+        await refreshFeature(undefined, { refreshLocation: true })
         hasProgrammaticDirtyChanges = false
         revisionWorkspaceVersion++
         return
@@ -1974,7 +1974,7 @@ const configuredFeatureForm = configureForm(() => ({
           return
         }
       }
-      await refreshFeature()
+      await refreshFeature(undefined, { refreshLocation: true })
     },
   }),
   onissues: ({ issues }) => {
@@ -4495,6 +4495,16 @@ function onReset(): void {
   mapMoveBefore = null
   layerPropertiesRevision++
   if (isNewFeatureRef) resetNewFeatureFlow()
+  else {
+    // Cancel discards staged replacement identities before another unrelated save.
+    draftLocalKind = undefined
+    draftPlaceSource = null
+    draftBuildingSource = undefined
+    draftReplacementLocationId = undefined
+    draftVisibilityOverride = undefined
+    draftLocationNames = {}
+    draftResolutionPending = false
+  }
   draftAddressIdentity = undefined
   pendingMapAddressChange = null
   mapPartsRequest++
@@ -4567,12 +4577,12 @@ function revalidateAfterProgrammaticChange(): void {
 
 /** Load the requested Feature independently of its parent cards and inactive facets.
  * @param ref Feature reference captured at the start of navigation.
- * @param options Allow a newly created record to settle before replacing its draft URL.
+ * @param options Adopt a newly created record or refresh the accepted Location baseline after a mutation.
  * @returns The loaded Feature; superseded navigation never changes the active form.
  */
 async function refreshFeature(
   ref: string = featureRef,
-  options: { adoptCreated?: boolean } = {},
+  options: { adoptCreated?: boolean; refreshLocation?: boolean } = {},
 ): Promise<FeatureGetState> {
   if (ref === NEW_REF) {
     const emptyState: FeatureGetState = null
@@ -4597,7 +4607,7 @@ async function refreshFeature(
   // Slow responses from a previous Next/Previous navigation must not replace this form.
   if (expectedRef !== featureRef) return result
   // Refresh accepted evidence outside the mutation response. Retry only the read, never the write.
-  if (result?.data && !options.adoptCreated) {
+  if (result?.data && options.refreshLocation) {
     const accepted = getFeatureLocation({ featureId: result.data.id })
     try {
       await accepted.refresh()
@@ -4911,7 +4921,7 @@ async function refreshLocationSource(): Promise<void> {
     refKey: 'id',
     meta: { ...adminCtx.view.resources.queryMeta, profile: 'admin' },
   }).refresh()
-  await refreshFeature()
+  await refreshFeature(undefined, { refreshLocation: true })
 }
 </script>
 
@@ -4929,7 +4939,7 @@ async function refreshLocationSource(): Promise<void> {
         refKey: 'id',
         meta: { ...adminCtx.view.resources.queryMeta, profile: 'admin' },
       }).refresh()
-      await refreshFeature()
+      await refreshFeature(undefined, { refreshLocation: true })
       if (ids[0] !== currentFeatureId)
         await goto(`/admin/features/${encodeURIComponent(ids[0])}`)
     }}
@@ -6065,24 +6075,35 @@ async function refreshLocationSource(): Promise<void> {
                   onAssociationSelected={(result, previousLocationId) => {
                     featureVisualSection?.restoreAfterFit(320)
                     draftReplacementLocationId = previousLocationId
+                    // An explicit opt-out creates a private manual record with no provider identity.
+                    const manual =
+                      result.recordMode === 'manual' &&
+                      result.address.association?.mode === 'manual' &&
+                      !result.identity &&
+                      !result.source &&
+                      !result.buildingSource
+                    draftVisibilityOverride = manual ? 'exclusive' : undefined
                     // Catalogue selections may carry identity evidence without an explicit local kind.
                     draftLocalKind = result.source
                       ? undefined
                       : (result.localKind ??
-                        (result.kind !== 'establishment' ? result.kind : undefined))
+                        (result.identity || result.kind !== 'establishment'
+                          ? result.kind
+                          : undefined))
                     draftLocationNames = { ...result.names }
-                    draftAddressIdentity = result.identity
                     draftBuildingSource = result.buildingSource
-                    draftLocalNameMode =
-                      featurePresentationPolicy.locationBasedNames ||
-                      (currentFeatureData.locationNameMode ??
-                        acceptedNameSource?.current?.nameMode) === 'inherit'
+                    draftLocalNameMode = manual
+                      ? 'independent'
+                      : featurePresentationPolicy.locationBasedNames ||
+                          (currentFeatureData.locationNameMode ??
+                            acceptedNameSource?.current?.nameMode) === 'inherit'
                         ? 'inherit'
                         : 'independent'
                     draftPlaceSource = result.source
                       ? { ...result.source, nameMode: draftLocalNameMode }
                       : null
                     updateAddressDraft(result.address)
+                    draftAddressIdentity = result.identity
                     if (result.address.coordinates)
                       handleCoordinateChange(result.address.coordinates)
                     hasProgrammaticDirtyChanges = true
