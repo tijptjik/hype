@@ -11,7 +11,10 @@ import { probeProjectQuery } from '#lib/db/services/project.js'
 import { nearbyLocalLocationCandidates } from '#lib/db/services/locationCandidate.js'
 // ADDRESS
 import { LocalAddressParseReviewSchema } from '#lib/addresses/localLocationAddress.js'
-import { loadAddressNames } from '#lib/addresses/nameCatalogue.js'
+import {
+  loadAddressNames,
+  structurePlaceAddress,
+} from '#lib/addresses/nameCatalogue.js'
 import { proposeLocalAddressParse } from '#lib/addresses/localAddressParse.js'
 import { FeatureAddressSchema } from '#lib/addresses/featureAddress.js'
 import { exactAddressChangeMatch } from '#lib/addresses/mapAddressChange.js'
@@ -76,5 +79,18 @@ export const reviewLocalAddress = guardedCommand(
   async (input, ctx) => {
     if (ctx.user.isAnonymous) error(403, 'ACCOUNT_REQUIRED')
     return proposeLocalAddressParse(input, await loadAddressNames('streets'))
+  },
+)
+
+/** Recover street components when a browser cannot reach the public catalogue.
+ * @param input Selected Place address, including localized source labels.
+ * @returns Editable Feature evidence without creating a canonical street identity.
+ * @remarks Only the public street inventory is fetched upstream. No records are written.
+ */
+export const structureDraftPlaceStreet = guardedCommand(
+  z.strictObject({ address: FeatureAddressSchema }),
+  async (input, ctx) => {
+    if (ctx.user.isAnonymous) error(403, 'ACCOUNT_REQUIRED')
+    return structurePlaceAddress(input.address, await loadAddressNames('streets'))
   },
 )

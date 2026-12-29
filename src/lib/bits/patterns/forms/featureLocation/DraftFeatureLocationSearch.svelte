@@ -47,6 +47,7 @@ import {
   searchDraftLocations,
   searchNearbyDraftLocations,
 } from '#lib/api/draftLocation.remote.js'
+import { structureDraftPlaceStreet } from '#lib/api/addressLocation.remote.js'
 import {
   geocodeAddressCandidates,
   geocodeAddressPage,
@@ -1530,10 +1531,14 @@ async function acceptResult(result: Result): Promise<void> {
       loadAddressNames('buildings').catch(() => []),
     ])
     if (selected?.id !== result.id || request !== version) return
-    result = {
-      ...result,
-      address: structurePlaceAddress(result.address, streets, buildings),
-    }
+    // Local catalogue hosts can be reachable only from the Hype server.
+    const address = structurePlaceAddress(result.address, streets, buildings)
+    const structured =
+      streets.length || address.source.authored
+        ? address
+        : await structureDraftPlaceStreet({ address }).catch(() => address)
+    if (selected?.id !== result.id || request !== version) return
+    result = { ...result, address: structured }
     selected = result
   }
   // Address-only choices use the same deferred creation/link path as other local identities.
