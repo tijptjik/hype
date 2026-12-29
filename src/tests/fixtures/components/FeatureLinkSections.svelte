@@ -1,0 +1,64 @@
+<script lang="ts">
+// COMPONENTS
+import Fields from '#lib/bits/patterns/forms/formFeatureFields/FormFeatureFields.svelte'
+// DOMAIN
+import { normalizeLinkValue, displayLinkValue } from '#lib/properties/value.js'
+// TYPES
+import type { Property } from '#lib/db/zod/schema/property.types.js'
+
+const property = {
+  id: 'sources',
+  key: 'sources',
+  type: 'specifier',
+  dataType: 'link',
+  component: 'LinkField',
+  cardinality: 'many',
+  presentation: 'numberedReferences',
+  i18n: { en: { label: 'Sources' } },
+} as Property
+const key = 'fixture:feature-link-sections'
+let value = $state(
+  sessionStorage.getItem(key) ??
+    JSON.stringify({
+      version: 1,
+      items: [
+        {
+          id: 'a',
+          url: 'https://example.org/one',
+          label: { en: 'First', zhHant: '一', zhHans: '壹' },
+        },
+        {
+          id: 'b',
+          url: 'https://example.org/two',
+          label: { en: 'Second', zhHant: '二' },
+        },
+      ],
+    }),
+)
+let status = $state('')
+function save() {
+  try {
+    const result = normalizeLinkValue(property, value)
+    sessionStorage.setItem(key, result ?? '')
+    const display = displayLinkValue(property, result, ['zhHans'])
+    status =
+      display.kind === 'links' && display.numbered
+        ? display.links.map(link => link.label).join(' / ')
+        : 'Invalid'
+  } catch {
+    status = 'Invalid'
+  }
+}
+</script>
+<button type="button" onclick={save}>Save fixture</button>
+<output>{status}</output>
+<Fields
+  localeKey="en"
+  locales={['en', 'zh-Hant', 'zh-Hans']}
+  nonTranslatableItems={[{ property, value, onChange: next => (value = String(next)) }]}
+  translatableSpecifierItems={[]}
+  onTranslate={async () => false}
+  onToggleGenAI={() => {}}
+  onResetLocale={() => {}}
+  onValueChange={() => {}}
+/>

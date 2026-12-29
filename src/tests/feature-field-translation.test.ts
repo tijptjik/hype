@@ -35,11 +35,16 @@ const { translate } = vi.hoisted(() => ({
   })),
 }))
 vi.mock('#lib/api/translation.remote.js', () => ({ translateContentField: translate }))
+const originalAnimate = Element.prototype.animate
 beforeEach(() => {
   vi.useRealTimers()
+  Element.prototype.animate = () => ({ cancel() {} }) as Animation
   translate.mockClear()
 })
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  Element.prototype.animate = originalAnimate
+})
 
 it('keeps a fourth-language field suggestion unpublished until explicit acceptance', async () => {
   const onTranslation = vi.fn()
@@ -66,6 +71,8 @@ it('keeps a fourth-language field suggestion unpublished until explicit acceptan
   })
   const form = view.container.querySelector('form')
   if (!form) throw Error('Missing fixture form')
+  // Reveal the target locale before reviewing its individual suggestion.
+  await fireEvent.click(screen.getByRole('button', { name: 'Multilingual' }))
   await fireEvent.submit(form)
   await fireEvent.click(screen.getByRole('button', { name: 'Translate from English' }))
   await waitFor(() => expect(onTranslation).toHaveBeenCalledTimes(1))

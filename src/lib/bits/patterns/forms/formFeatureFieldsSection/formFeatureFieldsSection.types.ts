@@ -12,6 +12,7 @@ export type FeatureFieldSectionItem = {
 export type FormFeatureFieldsSectionProps = {
   title?: string
   subtitle?: string
+  separateLinkLabels?: boolean
   localeKey: 'en' | 'zhHans' | 'zhHant'
   items: FeatureFieldSectionItem[]
   columns?: 1 | 2 | 3

@@ -6,6 +6,7 @@ import type { FormFeatureFieldsSectionProps } from './formFeatureFieldsSection.t
 let {
   title,
   subtitle,
+  separateLinkLabels = false,
   localeKey,
   items,
   columns = 1,
@@ -32,6 +33,7 @@ const gridClass = $derived(
   <div class={gridClass}>
     {#each items as item (item.property.id)}
       <FormFeatureField
+        {separateLinkLabels}
         property={item.property}
         {localeKey}
         value={item.value}

@@ -38,6 +38,7 @@ import { isMultiSelectProperty } from '#lib/properties/selection.js'
 let {
   property,
   idPrefix = 'feature-field',
+  separateLinkLabels = false,
   localeKey,
   value = '',
   checked = false,
@@ -200,6 +201,7 @@ const fieldClass = $derived(
         />
       {:else if property.dataType === 'link'}
         <FeatureFieldLinks
+          mode={separateLinkLabels ? 'urls' : 'combined'}
           collapsed={linksCollapsed}
           bind:this={linkControl}
           headerAction={true}

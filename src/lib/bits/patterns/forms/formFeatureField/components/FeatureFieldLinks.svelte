@@ -21,6 +21,9 @@ import { getLinkTitle } from '#lib/api/link.remote.js'
 import { LINK_LIMIT, type LinkItem } from '#lib/properties/value.js'
 
 let {
+  mode = 'combined',
+  fieldLabel = '',
+  shownLocales,
   value = '',
   cardinality = 'one',
   isEditing = true,
@@ -28,6 +31,9 @@ let {
   collapsed = false,
   onChange,
 }: {
+  mode?: 'combined' | 'urls' | 'labels'
+  fieldLabel?: string
+  shownLocales?: string[]
   collapsed?: boolean
   headerAction?: boolean
   value?: string | null
@@ -119,6 +125,9 @@ async function lookupTitle(id: string, url: string): Promise<void> {
 const dragId = $props.id()
 const dragGroup = `feature-links-${dragId}`
 const locales = ['en', 'zhHant', 'zhHans'] as const
+const displayed = $derived(
+  shownLocales ? locales.filter(key => shownLocales?.includes(key)) : locales,
+)
 function save(items: LinkItem[]): void {
   onChange(JSON.stringify({ version: 1, items }))
 }
@@ -202,7 +211,7 @@ export function canAdd(): boolean {
  * @returns Nothing; emits the updated collection.
  */
 export function add(): void {
-  if (canAdd())
+  if (mode !== 'labels' && isEditing && canAdd())
     save([...decoded.items, { id: crypto.randomUUID(), url: '', label: {} }])
 }
 </script>
@@ -213,14 +222,18 @@ export function add(): void {
     collapsed ? 'gap-0' : 'gap-4',
   ]}
 >
-  {#if !decoded.available}
+  {#if mode === 'labels' && (!decoded.available || !decoded.items.length)}
+    <!-- Unsupported and empty collections are handled by the shared URL editor. -->
+  {:else if !decoded.available}
     <p role="status">
       This value requires a newer editor. The stored value is preserved.
     </p>
   {:else}
     {#each decoded.items as item, index (item.id)}
       <section
-        aria-label={`Link ${index + 1}`}
+        aria-label={mode === 'labels'
+          ? `${fieldLabel} · Link ${index + 1} text`
+          : `Link ${index + 1}`}
         class={[
           'border-border min-w-0 border-b last:border-0',
           collapsed ? 'py-2' : 'space-y-3 pb-5',
@@ -230,103 +243,116 @@ export function add(): void {
           containerGroup: dragGroup,
           dragData: { id: item.id },
           handle: '[data-link-drag-handle]',
-          disabled: !isEditing || decoded.items.length < 2,
+          disabled: mode === 'labels' || !isEditing || decoded.items.length < 2,
           attributes: { draggingClass: 'opacity-40' },
         }}
         use:droppable={{
           container: `${dragGroup}-${item.id}`,
           containerGroup: dragGroup,
-          disabled: !isEditing,
+          disabled: mode === 'labels' || !isEditing,
           callbacks: { onDrop: state => dropLink(state, item.id) },
           attributes: { dragOverClass: 'ring-2' },
         }}
       >
-        <div class="grid min-h-9 grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
-          <div class="flex min-w-0 items-center gap-2">
-            {#if isEditing && (collapsed || decoded.items.length > 1)}
+        {#if mode === 'labels'}
+          <div class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+            <strong class="text-sm font-semibold"
+              >{fieldLabel} · Link {index + 1}</strong
+            >
+            <span class="text-muted-foreground text-xs [overflow-wrap:anywhere]"
+              >{item.url}</span
+            >
+          </div>
+        {:else}
+          <div class="grid min-h-9 grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
+            <div class="flex min-w-0 items-center gap-2">
+              {#if isEditing && (collapsed || decoded.items.length > 1)}
+                <button
+                  type="button"
+                  data-link-drag-handle
+                  disabled={decoded.items.length < 2}
+                  aria-label={`Reorder link ${index + 1}`}
+                  data-tooltip="Drag to reorder; Alt + arrow keys to move"
+                  class="text-muted-foreground hover:bg-primary/10 hover:text-primary flex size-8 shrink-0 cursor-grab items-center justify-center rounded active:cursor-grabbing disabled:cursor-default disabled:opacity-40"
+                  onkeydown={event => {
+                    if (event.altKey && ['ArrowUp', 'ArrowDown'].includes(event.key)) {
+                      event.preventDefault()
+                      move(index, event.key === 'ArrowUp' ? -1 : 1)
+                    }
+                  }}
+                >
+                  <GripIcon class="size-5" />
+                </button>
+              {/if}
+              {#if collapsed}
+                <span
+                  class="text-foreground block min-w-0 flex-1 text-base leading-6 font-medium break-words"
+                  data-tooltip={item.label[getLocaleKey()]?.trim() ||
+                    item.label.en?.trim() ||
+                    m.property__link_untitled()}
+                  >{item.label[getLocaleKey()]?.trim() ||
+                    item.label.en?.trim() ||
+                    m.property__link_untitled()}</span
+                >
+              {:else}
+                <label
+                  for={`${dragId}-${item.id}-url`}
+                  class="text-muted-foreground text-xs font-semibold"
+                  >{mode === 'urls' ? `Link ${index + 1} · URL` : 'URL'}</label
+                >
+              {/if}
+            </div>
+            {#if isEditing}
               <button
                 type="button"
-                data-link-drag-handle
-                disabled={decoded.items.length < 2}
-                aria-label={`Reorder link ${index + 1}`}
-                data-tooltip="Drag to reorder; Alt + arrow keys to move"
-                class="text-muted-foreground hover:bg-primary/10 hover:text-primary flex size-8 shrink-0 cursor-grab items-center justify-center rounded active:cursor-grabbing disabled:cursor-default disabled:opacity-40"
-                onkeydown={event => {
-                  if (event.altKey && ['ArrowUp', 'ArrowDown'].includes(event.key)) {
-                    event.preventDefault()
-                    move(index, event.key === 'ArrowUp' ? -1 : 1)
-                  }
-                }}
+                aria-label={`Remove link ${index + 1}`}
+                data-tooltip="Remove link"
+                class="text-muted-foreground hover:bg-destructive/10 hover:text-destructive flex size-8 items-center justify-center rounded"
+                onclick={() => save(decoded.items.filter(link => link.id !== item.id))}
               >
-                <GripIcon class="size-5" />
+                <TrashIcon class="size-5" />
               </button>
             {/if}
-            {#if collapsed}
-              <span
-                class="text-foreground block min-w-0 flex-1 text-base leading-6 font-medium break-words"
-                data-tooltip={item.label[getLocaleKey()]?.trim() ||
-                  item.label.en?.trim() ||
-                  m.property__link_untitled()}
-                >{item.label[getLocaleKey()]?.trim() ||
-                  item.label.en?.trim() ||
-                  m.property__link_untitled()}</span
-              >
-            {:else}
-              <label
-                for={`${dragId}-${item.id}-url`}
-                class="text-muted-foreground text-xs font-semibold"
-                >URL</label
-              >
-            {/if}
           </div>
-          {#if isEditing}
-            <button
-              type="button"
-              aria-label={`Remove link ${index + 1}`}
-              data-tooltip="Remove link"
-              class="text-muted-foreground hover:bg-destructive/10 hover:text-destructive flex size-8 items-center justify-center rounded"
-              onclick={() => save(decoded.items.filter(link => link.id !== item.id))}
-            >
-              <TrashIcon class="size-5" />
-            </button>
+          {#if !collapsed}
+            <TextInput
+              name=""
+              id={`${dragId}-${item.id}-url`}
+              label=""
+              value={item.url}
+              {isEditing}
+              placeholder="https://"
+              inputAttrs={{
+                type: 'url',
+                maxlength: 2048,
+                required: true,
+                onpaste: (event: ClipboardEvent) => {
+                  const pasted = event.clipboardData?.getData('text').trim() ?? ''
+                  if (/^https?:\/\//i.test(pasted)) {
+                    event.preventDefault()
+                    update(item.id, 'url', pasted)
+                    void lookupTitle(item.id, pasted)
+                  }
+                },
+                onblur: (event: FocusEvent) => {
+                  void lookupTitle(
+                    item.id,
+                    (event.currentTarget as HTMLInputElement).value.trim(),
+                  )
+                },
+              }}
+              onValueChange={text => update(item.id, 'url', text)}
+            />
+            {#if isEditing && titleStatus[item.id]}
+              <p role="status" class="text-muted-foreground text-xs">
+                {titleStatus[item.id]}
+              </p>
+            {/if}
           {/if}
-        </div>
-        {#if !collapsed}
-          <TextInput
-            name=""
-            id={`${dragId}-${item.id}-url`}
-            label=""
-            value={item.url}
-            {isEditing}
-            placeholder="https://"
-            inputAttrs={{
-              type: 'url',
-              maxlength: 2048,
-              required: true,
-              onpaste: (event: ClipboardEvent) => {
-                const pasted = event.clipboardData?.getData('text').trim() ?? ''
-                if (/^https?:\/\//i.test(pasted)) {
-                  event.preventDefault()
-                  update(item.id, 'url', pasted)
-                  void lookupTitle(item.id, pasted)
-                }
-              },
-              onblur: (event: FocusEvent) => {
-                void lookupTitle(
-                  item.id,
-                  (event.currentTarget as HTMLInputElement).value.trim(),
-                )
-              },
-            }}
-            onValueChange={text => update(item.id, 'url', text)}
-          />
-          {#if isEditing && titleStatus[item.id]}
-            <p role="status" class="text-muted-foreground text-xs">
-              {titleStatus[item.id]}
-            </p>
-          {/if}
+        {/if}
+        {#if mode !== 'urls' && !collapsed}
           <div class="grid min-w-0 grid-cols-1 gap-y-4 @min-[780px]/links:grid-cols-3">
-            {#each locales as locale}
+            {#each displayed as locale (locale)}
               <FormSection
                 {locale}
                 {isEditing}
@@ -353,7 +379,7 @@ export function add(): void {
                   {isEditing}
                   inputAttrs={{
                     maxlength: 256,
-                    'aria-label': `Link text — ${locale === 'en' ? 'English' : locale === 'zhHant' ? '繁體中文' : '简体中文'}`,
+                    'aria-label': `${mode === 'labels' ? fieldLabel + ' · Link ' + (index + 1) + ' · ' : ''}Link text — ${locale === 'en' ? 'English' : locale === 'zhHant' ? '繁體中文' : '简体中文'}`,
                   }}
                   onValueChange={text => update(item.id, locale, text)}
                 />
@@ -363,7 +389,7 @@ export function add(): void {
         {/if}
       </section>
     {/each}
-    {#if isEditing && !headerAction && canAdd()}
+    {#if mode !== 'labels' && isEditing && !headerAction && canAdd()}
       <button
         type="button"
         class="border-primary/25 text-primary hover:bg-primary/10 inline-flex min-h-9 items-center gap-2 self-start rounded border px-3 text-sm"
