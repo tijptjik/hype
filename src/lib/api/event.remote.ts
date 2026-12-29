@@ -338,6 +338,98 @@ export const claimOccurrence = guardedCommand(
   },
 )
 
+// Discover only published, accepted gallery pins in the managed project. The
+// chosen immutable revision belongs to the event independently of its venues.
+const artworkGallery = `SELECT pin.imageRevisionId id,min(i.title) title FROM feature f
+ JOIN layer l ON l.id=f.layerId AND l.projectId=f.projectId
+ JOIN featureI18n i ON i.featureId=f.id AND i.locale='en'
+ JOIN featureRevision r ON r.id=f.currentRevisionId AND r.featureId=f.id
+ JOIN featureRevisionImage pin ON pin.featureRevisionId=r.id
+ JOIN featureImage fi ON fi.featureId=f.id AND fi.imageId=pin.imageId AND fi.isPublished
+ JOIN image im ON im.id=fi.imageId AND NOT im.isArchived
+ JOIN imageRevision ir ON ir.id=pin.imageRevisionId AND ir.imageId=im.id
+ JOIN json_each(r.content,'$.gallery.entries') j ON j.key=im.id
+ WHERE f.projectId=?1 AND f.isPublished AND NOT f.isDraft AND NOT f.isArchived AND l.isPublished AND NOT l.isArchived
+ AND json_extract(j.value,'$.imageRevisionId')=ir.id AND json_extract(j.value,'$.isPublished')=1
+ GROUP BY pin.imageRevisionId`
+
+/** List images a manager can explicitly attach to an event or programme.
+ * @param input Owning project
+ * @returns Published revision choices
+ */
+export const eventArtwork = guardedQuery(projectInput, async (input, ctx) => {
+  const { db, manager } = await access(ctx, input.projectId)
+  if (!manager) error(403, 'Project manager required')
+  return (
+    await db
+      .prepare(artworkGallery + ' ORDER BY title,id')
+      .bind(input.projectId)
+      .all<{ id: string; title: string }>()
+  ).results
+})
+
+/** Validate changed artwork against the same gallery used by the picker.
+ * @param db Project database
+ * @param projectId Owning project
+ * @param revision Selected immutable image, omitted to remove
+ * @returns Nothing for an eligible revision
+ */
+async function verifyArtwork(
+  db: D1Database,
+  projectId: string,
+  revision?: string,
+): Promise<void> {
+  if (
+    revision &&
+    !(await db
+      .prepare(`SELECT 1 FROM (${artworkGallery}) WHERE id=?2`)
+      .bind(projectId, revision)
+      .first())
+  )
+    error(403, 'Choose a published project image')
+}
+
+/** Update only artwork, retaining schedule identity and all other event fields.
+ * @param input Project, event, expected head and optional image
+ * @returns Appended revision ID
+ */
+export const saveEventArtwork = guardedCommand(
+  identity.extend({
+    previousRevisionId: resourceId,
+    artworkRevisionId: resourceId.optional(),
+  }),
+  async (input, ctx) => {
+    const { db, manager, zone } = await access(ctx, input.projectId)
+    if (!manager || input.projectId === 'hypeIndex001')
+      error(403, 'Project manager required')
+    const old = await current(db, input)
+    if (!old || old.revisionId !== input.previousRevisionId)
+      error(409, 'This event changed')
+    await verifyArtwork(db, input.projectId, input.artworkRevisionId)
+    const content = { ...old.data, artworkRevisionId: input.artworkRevisionId }
+    return (
+      await commit(
+        db,
+        revisions(
+          db,
+          input.projectId,
+          ctx.userId,
+          'Update event artwork',
+          [
+            {
+              kind: 'event',
+              resourceId: input.id,
+              previousRevisionId: old.revisionId,
+              content,
+            },
+          ],
+          zone,
+        ),
+      )
+    )[0]
+  },
+)
+
 /** Create, reschedule, publish, cancel or archive an independent event.
  * @param input Full editable snapshot, reason and expected head
  * @returns New immutable revision ID
@@ -381,6 +473,10 @@ export const saveEvent = guardedCommand(
         error(403, 'Project manager required')
       data.permissions = prior.permissions
       data.properties = prior.properties
+    }
+    if (data.artworkRevisionId !== old?.data.artworkRevisionId) {
+      if (!manager) error(403, 'Project manager required')
+      await verifyArtwork(db, input.projectId, data.artworkRevisionId)
     }
     const content = { ...data, source: old?.data.source ?? null }
     return (
@@ -800,10 +896,15 @@ export const getAdminEvent = guardedQuery(
       error(403, 'Admin account required')
     const db = ctx.event.locals.platform?.env.DB
     const row = await db
-      ?.prepare(`SELECT e.projectId,e.content,v.id IS NOT NULL AS visible
+      ?.prepare(`SELECT e.projectId,e.revisionId,e.content,v.id IS NOT NULL AS visible
       FROM event e LEFT JOIN eventPublic v ON v.id=e.id WHERE e.id=?`)
       .bind(id)
-      .first<{ projectId: string; content: string; visible: number }>()
+      .first<{
+        projectId: string
+        revisionId: string
+        content: string
+        visible: number
+      }>()
     if (!db || !row) error(404, 'Event unavailable')
     const { manager } = await access(ctx, row.projectId)
     const {
@@ -844,6 +945,9 @@ export const getAdminEvent = guardedQuery(
         : []
     return {
       locations,
+      canManageArtwork: manager && row.projectId !== 'hypeIndex001',
+      revisionId: row.revisionId,
+      artworkRevisionId: readEvent(row.content).artworkRevisionId,
       projectId: row.projectId,
       translations,
       start,

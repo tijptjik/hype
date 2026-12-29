@@ -19,6 +19,7 @@ type Edition = {
   project: string
   layer: string | null
   title: string
+  artworkRevisionId: string | null
   intro: string
   start: string
   end: string
@@ -53,7 +54,7 @@ const editions = `SELECT e.id,p.id project,NULL layer,
  AND l.projectId=p.id AND l.isPublished AND NOT l.isArchived ORDER BY l.rank,l.id LIMIT 1),'') intro,
  e.start,e.end,json_extract(e.content,'$.admission') admission,p.timeZone zone,
  CASE WHEN e.id=?1 THEN '' ELSE substr(e.start,1,4) END year,
- (SELECT group_concat(v.name,' · ') FROM eventLocation el JOIN eventVenue v ON v.id=el.locationId WHERE el.eventId=e.id) venue
+ (SELECT group_concat(v.name,' · ') FROM eventLocation el JOIN eventVenue v ON v.id=el.locationId WHERE el.eventId=e.id) venue,json_extract(e.content,'$.artworkRevisionId') artworkRevisionId
  FROM eventPublic pub JOIN event e ON e.id=pub.id JOIN project p ON p.id=e.projectId
  JOIN organisation o ON o.id=p.organisationId AND NOT o.isArchived
  WHERE e.parentId IS NULL AND e.type IN ('programme','event')
@@ -63,7 +64,7 @@ const editions = `SELECT e.id,p.id project,NULL layer,
  AND (e.projectId!='hypeIndex001' OR EXISTS(SELECT 1 FROM eventClaimable WHERE id=e.id))
  UNION ALL
  SELECT '',p.id,l.id,p.code,json_extract(j.value,'$.micrositeTemplate'),coalesce(nullif(pi.name,''),i.name),coalesce(nullif(loc.description,''),li.description),json_extract(j.value,'$.date'),json_extract(j.value,'$.date'),
- NULL,p.timeZone,substr(json_extract(j.value,'$.date'),1,4),NULL
+ NULL,p.timeZone,substr(json_extract(j.value,'$.date'),1,4),NULL,NULL
  FROM json_each(?2) j JOIN project p ON p.id=json_extract(j.value,'$.project')
  JOIN organisation o ON o.id=p.organisationId AND NOT o.isArchived
  JOIN projectI18n i ON i.projectId=p.id AND i.locale='en'

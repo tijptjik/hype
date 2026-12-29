@@ -78,6 +78,7 @@ export const eventContent = z
       .optional(),
     dateOnly: z.boolean().optional(),
     timeZone: z.string().max(80).refine(validZone).optional(),
+    artworkRevisionId: resourceId.optional(),
     micrositeTemplate: z.enum(['general', 'books']).optional(),
     programmeLayerIds: features.default([]),
     layerIds: features.default([]),

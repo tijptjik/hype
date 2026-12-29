@@ -336,10 +336,12 @@ const control = 'rounded-md border border-border bg-panel px-3 py-2 text-sm'
             </p>
           {/if}
           <h2 class="text-xl font-semibold">{title(e.content).title}</h2>
-          {#if title(e.content).image}
+          {#if e.content.artworkRevisionId || title(e.content).image}
             <img
               class="max-h-52 rounded-lg object-contain"
-              src={title(e.content).image}
+              src={e.content.artworkRevisionId
+                ? `/api/images/revisions/${e.content.artworkRevisionId}?t=c_fit,h_1024,w_1024`
+                : title(e.content).image}
               alt={title(e.content).alt ?? ''}
               referrerpolicy="no-referrer"
             >

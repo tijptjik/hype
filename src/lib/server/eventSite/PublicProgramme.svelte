@@ -260,6 +260,16 @@ const text = [
   {:else}
     <section>
       <div>
+        {#if e.artworkRevisionId}
+          <img
+            src={(prefix
+              ? '/api/images/revisions/'
+              : 'https://hype.hk/api/images/revisions/') +
+              encodeURIComponent(e.artworkRevisionId) +
+              '?t=c_fit,h_1024,w_1024'}
+            alt={e.title}
+          >
+        {/if}
         {#if e.intro}
           <p>{e.intro}</p>
         {/if}

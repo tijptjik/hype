@@ -2,8 +2,9 @@
 // SVELTE
 import { page } from '$app/state'
 // API
-import { getAdminEvent } from '#lib/api/event.remote.js'
+import { getAdminEvent, saveEventArtwork } from '#lib/api/event.remote.js'
 // COMPONENTS
+import EventArtwork from '#lib/bits/patterns/events/EventArtwork.svelte'
 import ProgrammeTemplate from '#lib/bits/patterns/events/ProgrammeTemplate.svelte'
 // CONTEXT
 import { getAdminCtx } from '#lib/context/admin.svelte.js'
@@ -24,6 +25,32 @@ const query = $derived(
   }),
 )
 const row = $derived(query.current)
+let artwork = $derived(row?.artworkRevisionId)
+let busy = $state(false)
+let notice = $state('')
+
+/** Persist a manager's selection against the displayed revision.
+ * @returns Resolves when the detail view has refreshed.
+ */
+async function saveArtwork(): Promise<void> {
+  const id = page.params.event
+  if (!id || !row?.canManageArtwork || busy) return
+  busy = true
+  notice = ''
+  try {
+    await saveEventArtwork({
+      id,
+      projectId: row.projectId,
+      previousRevisionId: row.revisionId,
+      artworkRevisionId: artwork,
+    })
+    await query.refresh()
+  } catch {
+    notice = 'Unable to save artwork. Reload to check for changes.'
+  } finally {
+    busy = false
+  }
+}
 const translation = $derived(
   row &&
     (row.translations[getLocale()] ??
@@ -58,6 +85,41 @@ $effect(() => {
       </div>
       <h1 class="text-3xl font-semibold break-words">{translation.title}</h1>
       <p>{row.start.replace('T', ' ')} – {row.end.replace('T', ' ')}</p>
+      {#if row.canManageArtwork}
+        <fieldset disabled={busy} class="grid gap-2">
+          <EventArtwork
+            projectId={row.projectId}
+            value={artwork}
+            change={value => (artwork = value)}
+          />
+          {#if artwork !== row.artworkRevisionId}
+            <button
+              type="button"
+              class="bg-primary text-primary-content justify-self-start rounded-full px-4 py-2"
+              onclick={saveArtwork}
+            >
+              Save artwork
+            </button>
+          {/if}
+          {#if notice}
+            <p role="alert">{notice}</p>
+          {/if}
+        </fieldset>
+      {:else if row.artworkRevisionId}
+        <img
+          class="max-h-64 rounded-lg"
+          src={`/api/images/revisions/${row.artworkRevisionId}?t=c_fit,h_1024,w_1024`}
+          alt={translation.alt ?? ''}
+        >
+      {/if}
+      {#if !row.artworkRevisionId && translation.image}
+        <img
+          class="max-h-64 rounded-lg"
+          src={translation.image}
+          alt={translation.alt ?? ''}
+          referrerpolicy="no-referrer"
+        >
+      {/if}
       {#if row.type === 'programme' && page.params.event}
         {#key page.params.event}
           <ProgrammeTemplate id={page.params.event} />

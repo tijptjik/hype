@@ -73,6 +73,7 @@ import {
   changeListingStatus,
   saveSpaceLimit,
   saveEventSchedule,
+  saveEventArtwork,
 } from '#lib/api/event.remote.js'
 
 const input = {
@@ -157,4 +158,16 @@ it('self-publication grants no coordinator or space management rights', async ()
       },
     }),
   ).rejects.toMatchObject({ status: 403 })
+})
+
+it('rejects artwork changes without project management permission', async () => {
+  await expect(
+    saveEventArtwork({
+      projectId: 'p',
+      id: 'example',
+      previousRevisionId: 'v1',
+      artworkRevisionId: 'foreign',
+    }),
+  ).rejects.toMatchObject({ status: 403 })
+  expect(fixture.batch).not.toHaveBeenCalled()
 })

@@ -8,6 +8,8 @@ import {
   eventVenues,
   saveEvent,
 } from '#lib/api/event.remote.js'
+// BITS
+import EventArtwork from './EventArtwork.svelte'
 // DOMAIN
 import {
   eventContent,
@@ -316,6 +318,13 @@ async function submit() {
       bind:value={draft.translations[locale].description}
     ></textarea></label
   >
+  {#if manager}
+    <EventArtwork
+      {projectId}
+      value={draft.artworkRevisionId}
+      change={value => (draft.artworkRevisionId = value)}
+    />
+  {/if}
   <label
     >Image URL<input
       type="url"
