@@ -15,6 +15,7 @@ import SimpleTooltip from '#lib/bits/core/tooltip/SimpleTooltip.svelte'
 import SearchIcon from 'virtual:icons/proicons/search'
 import ChevronDownIcon from 'virtual:icons/lucide/chevron-down'
 // COMPONENTS
+import { getLinkedFields } from '../linkedFields/linkedFields.svelte.js'
 import AddressMap from './AddressMap.svelte'
 import AddressEditorLayout from './AddressEditorLayout.svelte'
 import AddressDisplayField from './AddressDisplayField.svelte'
@@ -31,6 +32,7 @@ import {
   getAddressUnits,
 } from '#lib/addresses/featureAddress.js'
 // TYPES
+import type { AddressOverrideFields } from '#lib/addresses/overviewOverrides.js'
 import type { ProfileLocaleState } from '../featureLocation/profileLocales.js'
 import type { AccessibilityDraft } from '#lib/locations/accessibility.js'
 import type { NearbyStreet } from '#lib/map/nearbyStreets.js'
@@ -53,6 +55,8 @@ let {
   onSuggestStreetNumber,
   locationKind,
   identityFields,
+  afterAccessibility,
+  addressOverrideFields,
   identityControls,
   identityInfo,
   locationControl,
@@ -113,6 +117,8 @@ let {
   onSuggestStreetNumber?: () => Promise<string | null>
   locationKind?: string
   identityFields?: Snippet<[boolean]>
+  addressOverrideFields?: AddressOverrideFields
+  afterAccessibility?: Snippet<[boolean]>
   identityControls?: Snippet
   identityInfo?: Snippet
   coordinatesInLocationControl?: boolean
@@ -382,6 +388,7 @@ async function enterCoordinates(event: KeyboardEvent): Promise<void> {
 $effect(() => {
   onMapControlsChange?.(locationMapControls)
 })
+const linkedFields = getLinkedFields()
 </script>
 
 {#snippet expandedCoordinatesControl()}
@@ -504,6 +511,13 @@ $effect(() => {
             data-compact-coordinates
           >
             <SatelliteIcon class="size-5" aria-hidden="true" />
+            {#if !isEditing && linkedFields?.addressReset?.available('geometry')}
+              <span
+                class="ml-1 size-1.5 rounded-full bg-current"
+                role="img"
+                aria-label={m.feature_address_overridden()}
+              ></span>
+            {/if}
           </span>
         {/snippet}
         {@render expandedCoordinatesControl()}
@@ -814,6 +828,8 @@ $effect(() => {
       {identityControls}
       {identityInfo}
       {identityFields}
+      {afterAccessibility}
+      {addressOverrideFields}
       {accessibilityDraft}
       {accessibilityDraftKey}
       {onAccessibilityDraftChange}

@@ -356,8 +356,9 @@ function measureToolbar(
       ? 'grid grid-cols-[minmax(0,1fr)_auto]'
       : singleRowToolbar && balancedSideWidth !== null
         ? 'grid'
-        : 'flex'} items-center justify-between gap-x-[clamp(0.5rem,2vw,2rem)] gap-y-3 border-b border-border/60 bg-panel px-6 py-3 {!singleRowToolbar &&
-    (locationControl || (isEditing && showLookup))
+        : 'flex'} items-center justify-between gap-x-[clamp(0.5rem,2vw,2rem)] gap-y-3 border-b border-border/60 bg-panel px-6 {singleRowToolbar
+      ? 'py-1'
+      : 'py-3'} {!singleRowToolbar && (locationControl || (isEditing && showLookup))
       ? 'flex-wrap'
       : 'flex-nowrap'}"
   >

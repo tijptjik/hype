@@ -17,6 +17,7 @@ import StreetIcon from 'virtual:icons/lucide/signpost'
 // LOCALES
 import { shortLocaleLabel } from '#lib/bits/custom/localeControls/localeControls.js'
 // ADDRESS
+import { showsAddressOverride } from '#lib/addresses/overviewOverrides.js'
 import { addressComponentValue } from '#lib/addresses/presentation.js'
 import {
   primaryBuildingStreet,
@@ -24,6 +25,7 @@ import {
 } from '#lib/locations/buildingStreetAddresses.js'
 import { formatFloor } from '#lib/addresses/address3d.js'
 // TYPES
+import type { AddressOverrideFields } from '#lib/addresses/overviewOverrides.js'
 import type { FeatureAddress } from '#lib/addresses/featureAddress.js'
 import type { EditableAddressField } from '#lib/addresses/addressExpressions.js'
 import type { LocaleKey } from '#lib/types.js'
@@ -38,10 +40,12 @@ let {
   buildingStreets = [],
   displayRows = [],
   displayStale = false,
+  addressOverrideFields,
 }: {
   buildingStreets?: BuildingStreet[]
   displayRows?: { tag: string; value: string }[]
   displayStale?: boolean
+  addressOverrideFields?: AddressOverrideFields
   address: FeatureAddress
   locales: { tag: string; key?: LocaleKey }[]
   primaryLocale: string
@@ -140,6 +144,17 @@ const sections = $derived(
 )
 </script>
 
+{#snippet overrideDot(field: EditableAddressField, rows: { tag: string }[])}
+  {#if showsAddressOverride(addressOverrideFields, address, field, rows)}
+    <span
+      class="bg-primary/70 ml-1 inline-block size-1.5 rounded-full align-middle"
+      data-address-override
+    >
+      <span class="sr-only">{m.feature_address_overridden()}</span>
+    </span>
+  {/if}
+{/snippet}
+
 {#if sections.length || displayRows.length}
   <div
     transition:slide={{ duration: reducedMotion.current ? 0 : 200, easing: cubicInOut }}
@@ -162,7 +177,10 @@ const sections = $derived(
           <h3
             class="text-muted-foreground text-xs font-semibold tracking-wide capitalize"
           >
-            {m.feature_address_formattedAddress()}
+            {m.feature_address_formattedAddress()}{@render overrideDot(
+              'formattedAddress',
+              displayRows,
+            )}
           </h3>
           <div class="flex min-w-0 flex-col gap-1">
             {#each displayRows as { tag, value } (tag)}
@@ -208,7 +226,7 @@ const sections = $derived(
               {#each row.fields as { field, values, shared } (field)}
                 <div class="min-w-0" data-address-part={field}>
                   <dt class="text-muted-foreground mb-1 text-xs">
-                    {labels[field]}
+                    {labels[field]}{@render overrideDot(field, values)}
                     {#if row.primary && field === 'buildingNumberExpression'}
                       <span class="text-primary ml-2"
                         >{m.building_street_primary()}</span

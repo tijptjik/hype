@@ -1,7 +1,12 @@
 <script lang="ts">
+// SVELTE
+import { tick } from 'svelte'
 // LINKED FIELD CONTROLS
 import LinkedFieldToggle from '../linkedFields/LinkedFieldToggle.svelte'
-import { getLinkedFields } from '../linkedFields/linkedFields.svelte.js'
+import {
+  getLinkedFields,
+  getLocationParts,
+} from '../linkedFields/linkedFields.svelte.js'
 import ResetIcon from 'virtual:icons/lucide/rotate-ccw'
 import TagIcon from 'virtual:icons/lucide/tag'
 const linkedFields = getLinkedFields()
@@ -61,6 +66,7 @@ const modes = $derived([
 /** Keep the first editor revision so refreshed source data cannot silently rebase a draft. */
 function change(choice: LocationBrandEdit['choice']): void {
   if (!isEditing) return
+  revealed = false
   onChange({
     expectedRevision: pending?.expectedRevision ?? association.version,
     choice,
@@ -78,32 +84,62 @@ function rename(index: number, names: Record<string, string>): void {
   )
   change({ mode: 'override', value: next })
 }
+let section = $state<HTMLElement>()
+/** Add through the existing editor and focus the new localized name. */
+async function addBrand(): Promise<void> {
+  if (!brands.some(brand => !Object.values(brand.names).some(value => value?.trim())))
+    change({
+      mode: 'override',
+      value: [...brands, { identifiers: {}, names: { en: '' } }],
+    })
+  await tick()
+  const inputs = section?.querySelectorAll<HTMLInputElement>('input:not([type=hidden])')
+  inputs?.[inputs.length - 1]?.focus()
+}
+const parts = getLocationParts()
+let revealed = $state(false)
+const unused = $derived(
+  Boolean(parts && inline && isEditing && !brands.length && !revealed),
+)
+$effect(() => {
+  if (!parts || !unused) return
+  parts.brand = async () => {
+    revealed = true
+    await tick()
+    section?.focus()
+  }
+  return () => {
+    parts.brand = undefined
+  }
+})
 </script>
 
 <section
-  hidden={linkedFields && !linkedFields.visible('brands')}
+  bind:this={section}
+  tabindex="-1"
+  hidden={unused || (linkedFields && !linkedFields.visible('brands'))}
   class="border-border min-w-0 space-y-4 border-t pt-5"
   aria-label={m.location_brand_title()}
 >
-  <h3 class="flex items-center gap-2 text-base font-semibold">
-    <TagIcon class="size-4" aria-hidden="true" />
-    {m.location_brand_title()}<LinkedFieldToggle
-      field="brands"
-      label={m.location_brand_title()}
-    />
-    {#if inline && isEditing}
-      <button
-        type="button"
-        aria-label={m.location_brand_reset()}
-        title={m.location_brand_reset()}
-        class="text-muted-foreground hover:text-primary inline-flex size-8 items-center justify-center rounded-md"
-        onclick={() => change(canInherit ? { mode: 'inherit' } : { mode: 'clear' })}
-      >
-        <ResetIcon class="size-4" aria-hidden="true" />
-      </button>
-    {/if}
-  </h3>
-  {#if inline && pending?.choice.mode === 'inherit'}
+  <div class="flex min-w-0 flex-wrap items-center gap-x-2">
+    <h3 class="flex items-center gap-2 text-base font-semibold">
+      <TagIcon class="text-primary size-5" aria-hidden="true" />
+      {m.location_brand_title()}
+      {#if inline && isEditing && linkedFields}
+        <button
+          type="button"
+          aria-label={m.location_brand_reset()}
+          title={m.location_brand_reset()}
+          class="text-muted-foreground hover:text-primary inline-flex size-8 items-center justify-center rounded-md"
+          onclick={() => change(canInherit ? { mode: 'inherit' } : { mode: 'clear' })}
+        >
+          <ResetIcon class="size-4" aria-hidden="true" />
+        </button>
+      {/if}
+    </h3>
+    <LinkedFieldToggle field="brands" label={m.location_brand_title()} />
+  </div>
+  {#if inline && linkedFields && pending?.choice.mode === 'inherit'}
     <p role="status" class="text-muted-foreground text-sm">
       {m.location_brand_reset_pending()}
     </p>
@@ -147,15 +183,7 @@ function rename(index: number, names: Record<string, string>): void {
       </div>
     {/each}
     {#if isEditing}
-      <Button
-        type="button"
-        text={m.location_brand_add()}
-        onClick={() =>
-          change({
-            mode: 'override',
-            value: [...brands, { identifiers: {}, names: { en: '' } }],
-          })}
-      />
+      <Button type="button" text={m.location_brand_add()} onClick={addBrand} />
     {/if}
   {:else if mode === 'inherit'}
     <p class="text-muted-foreground text-sm">

@@ -28,42 +28,25 @@ try {
   })
   await page.getByRole('button', { name: 'Location', exact: true }).click()
   await page.getByRole('button', { name: 'Edit', exact: true }).click()
-  await page.getByRole('button', { name: 'Section Sync', exact: true }).click()
-  const toggle = page.locator('[data-linked-field="names"]')
-  await toggle.waitFor()
-  const original = await toggle.getAttribute('data-linked-mode')
-  assert.equal(original, 'community')
-  for (const mode of ['community', 'internal']) {
-    await page.mouse.move(1100, 100)
-    await page
-      .locator('[data-linked-section-help]:visible')
-      .waitFor({ state: 'hidden' })
-    await toggle.hover()
-    const help = page.locator('[data-linked-section-help]:visible')
+  const section = page.locator('[data-linked-field="names"]')
+  await section.waitFor()
+  const original = await section.getAttribute('data-linked-mode')
+  const address = page.locator('[data-linked-field="location"]')
+  const addressMode = await address.getAttribute('data-linked-mode')
+  for (const mode of ['community', 'internal', original]) {
+    await section.locator(`[data-destination="${mode}"]`).click()
+    assert.equal(await section.getAttribute('data-linked-mode'), mode)
+    assert.equal(await address.getAttribute('data-linked-mode'), addressMode)
+    await section.getByRole('switch').hover()
+    const help = page.getByRole('tooltip')
     await help.waitFor()
-    await page.waitForTimeout(400)
-    assert(await help.isVisible())
     assert(
       (await help.innerText()).includes(
-        mode === 'community' ? 'Community section' : 'Internal section',
+        mode === 'community' ? 'immediately' : 'organisation',
       ),
     )
-    assert(
-      (await help.innerText()).includes(
-        mode === 'community'
-          ? 'keep your entries from becoming a community curation'
-          : 'contribute your changes to the community',
-      ),
-    )
-    assert((await help.innerText()).includes('Check Sync policy'))
-    assert.equal(await help.locator('svg').count(), 2)
-    assert.equal(await toggle.getAttribute('title'), null)
     await page.screenshot({ path: `${output}/linked-section-${mode}.png` })
-    await page.keyboard.press('Escape')
-    await toggle.click()
-    await page.keyboard.press('Escape')
   }
-  assert.equal(await toggle.getAttribute('data-linked-mode'), original)
   assert.deepEqual(submits, [])
 } finally {
   await browser.close()

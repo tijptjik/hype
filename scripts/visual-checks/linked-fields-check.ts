@@ -19,12 +19,9 @@ for (const [name, engine] of [
         }),
       )
       await page.goto(`${origin}/__linked-fields.html`)
-      const toggle = page.getByRole('button', { name: 'Linked sections', exact: true })
-      await toggle.waitFor()
-      if (await page.locator('[data-linked-field]').count())
-        throw new Error('Controls visible outside editing mode')
-      await page.getByRole('heading', { name: 'Communications', exact: true }).waitFor()
-      await page.getByRole('button', { name: 'Add website', exact: true }).click()
+      const toolbar = page.locator('[data-linked-fields-toolbar]')
+      await toolbar.waitFor()
+      await page.getByRole('button', { name: 'Websites', exact: true }).click()
       await page
         .getByRole('textbox', { name: 'Websites 1', exact: true })
         .fill('https://example.com')
@@ -51,43 +48,39 @@ for (const [name, engine] of [
           .mobility?.stepFreeEntrance !== 'yes'
       )
         throw new Error('Mobility did not stage in the parent form')
-      await toggle.click()
       const communications = page.locator('[data-linked-field="phoneNumber"]')
-      if ((await communications.getAttribute('data-linked-mode')) !== 'mixed')
-        throw new Error('Legacy mixed section is not identified')
-      if (
-        await page
-          .locator('[data-linked-field="websites"], [data-linked-field="socials"]')
-          .count()
-      )
-        throw new Error('Individual contact controls remain')
-      await communications.click()
+      if ((await communications.getAttribute('data-linked-mode')) !== 'community')
+        throw new Error('Website default not identified')
+      await communications.locator('[data-destination="internal"]').click()
       const internalModes = JSON.parse(
         (await page.locator('[data-modes]').textContent()) ?? '{}',
       )
       if (
-        ['phoneNumber', 'websites', 'socials'].some(
-          field => internalModes[field] !== 'internal',
-        )
+        internalModes.websites !== 'internal' ||
+        internalModes.phoneNumber !== 'community'
       )
-        throw new Error('Communications did not switch together')
-      await communications.click()
+        throw new Error('Unexpected contact change')
+      await communications.locator('[data-destination="community"]').click()
       const communityModes = JSON.parse(
         (await page.locator('[data-modes]').textContent()) ?? '{}',
       )
       if (
-        ['phoneNumber', 'websites', 'socials'].some(
-          field => communityModes[field] !== 'community',
-        )
+        communityModes.websites !== 'community' ||
+        communityModes.socials !== 'internal'
       )
-        throw new Error('Communications did not rejoin together')
+        throw new Error('Social override changed')
+      await page.getByRole('button', { name: 'Sample establishment' }).click()
+      await page
+        .getByRole('textbox', { name: 'Name', exact: true })
+        .fill('Sample establishment edited')
       const names = page.locator('[data-linked-field="names"]')
-      await names.click()
+      await names.locator('[data-destination="internal"]').click()
       if ((await names.getAttribute('data-linked-mode')) !== 'internal')
         throw new Error('Name assignment did not change')
-      if (!(await names.getAttribute('aria-label'))?.includes('not a privacy setting'))
-        throw new Error('Internal meaning missing')
-      await page.getByRole('button', { name: 'Internal', exact: true }).click()
+      await toolbar.getByRole('button', { name: 'Sections' }).click()
+      const shared = toolbar.getByRole('button', { name: 'Shared', exact: true })
+      const overrides = toolbar.getByRole('button', { name: 'Feature overrides' })
+      await overrides.click()
       if (await page.locator('[data-draft-location-name]').isVisible())
         throw new Error('Internal names not filtered')
       if (
@@ -96,15 +89,15 @@ for (const [name, engine] of [
           .isVisible())
       )
         throw new Error('Community address filtered')
-      await page.getByRole('button', { name: 'Internal', exact: true }).click()
-      await page.getByRole('button', { name: 'Community', exact: true }).click()
+      await overrides.click()
+      await shared.click()
       if (
         await page
           .locator('[data-address-group="buildingNumberExpression"]')
           .isVisible()
       )
         throw new Error('Community address not filtered')
-      await toggle.click()
+      await shared.click()
       if (
         !(await page
           .locator('[data-address-group="buildingNumberExpression"]')
@@ -117,10 +110,9 @@ for (const [name, engine] of [
         )
       )
         throw new Error('Filtering lost input')
-      await toggle.click()
-      await page.getByRole('button', { name: 'Community', exact: true }).click()
       await page.getByRole('button', { name: 'Toggle manual', exact: true }).click()
-      if (!(await names.isDisabled())) throw new Error('Manual Location can contribute')
+      if (!(await names.locator('[data-destination="community"]').isDisabled()))
+        throw new Error('Manual Location can contribute')
       if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth))
         throw new Error('Horizontal overflow')
       await page.screenshot({

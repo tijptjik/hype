@@ -28,15 +28,37 @@ let modes = $state<Record<LinkedField, LinkedFieldMode>>({
   socials: 'internal',
   brands: 'internal',
   location: 'community',
+  geometry: 'community',
 })
 let editing = $state(true)
 let manual = $state(false)
+let moved = $state(false)
+let savedPosition = $state(false)
+let pending = $state({ location: false, geometry: false })
 provideLinkedFields(
   new LinkedFields(
     () => editing,
     () => !manual,
     field => modes[field],
-    (field, mode) => (modes[field] = mode),
+    (fields, mode) => {
+      for (const field of fields) modes[field] = mode
+    },
+    {
+      available: () => savedPosition,
+      pending: field => pending[field],
+      toggle: field => (pending[field] = !pending[field]),
+      any: () => savedPosition && (!pending.geometry || !pending.location),
+    },
+    field =>
+      field === 'location'
+        ? pending.location
+        : field === 'geometry'
+          ? moved || pending.geometry
+          : field === 'names'
+            ? names.en !== 'Sample establishment'
+            : field === 'websites'
+              ? Boolean(contacts.websites?.length)
+              : false,
   ),
 )
 let names = $state({ en: 'Sample establishment' })
@@ -53,6 +75,10 @@ let contacts = $state<LocationProfileEdit['values']>({
 let mobility = $state<AccessibilityDraft | undefined>({})
 </script>
 <main class="bits-theme bg-panel text-foreground mx-auto max-w-5xl p-4">
+  <button type="button" onclick={() => (savedPosition = !savedPosition)}>
+    Toggle saved position
+  </button>
+  <button type="button" onclick={() => (moved = !moved)}>Move or restore marker</button>
   <button type="button" onclick={() => (editing = !editing)}>Toggle editing</button>
   <button
     type="button"
@@ -71,11 +97,8 @@ let mobility = $state<AccessibilityDraft | undefined>({})
       isEditing={editing}
       onChange={next => (names = next as typeof names)}
     />
-    <LocationCommunications
-      value={contacts}
-      isEditing={editing}
-      onChange={value => (contacts = { ...contacts, ...value })}
-    />
+  {/snippet}
+  {#snippet afterAccessibility()}
     <div class="col-span-6">
       <LocationBrandEditor
         inline
@@ -89,10 +112,16 @@ let mobility = $state<AccessibilityDraft | undefined>({})
         onChange={next => (brandEdit = next)}
       />
     </div>
+    <LocationCommunications
+      value={contacts}
+      isEditing={editing}
+      onChange={value => (contacts = { ...contacts, ...value })}
+    />
   {/snippet}
   <AddressDetails
     {address}
     {identityFields}
+    {afterAccessibility}
     accessibilityDraft={mobility}
     onAccessibilityDraftChange={value => (mobility = value)}
     locationKind="establishment"

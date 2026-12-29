@@ -2,28 +2,62 @@
 import { getContext, setContext } from 'svelte'
 
 export type LinkedField =
-  'names' | 'phoneNumber' | 'websites' | 'socials' | 'brands' | 'location'
+  'names' | 'phoneNumber' | 'websites' | 'socials' | 'brands' | 'location' | 'geometry'
 export type LinkedFieldMode = 'community' | 'internal'
 const key = Symbol('linked-fields')
+const partsKey = Symbol('location-parts')
+export type ContactField = 'phoneNumber' | 'websites' | 'socials'
+
+/** Only unoccupied parts are registered by the mounted editor sections. */
+class LocationParts {
+  brand = $state<(() => void) | undefined>()
+  contacts = $state<Partial<Record<ContactField, () => void>>>({})
+}
+
+/** Provide one set of sidebar actions for this editor. @returns The form-local actions. */
+export function provideLocationParts(): LocationParts {
+  return setContext(partsKey, new LocationParts())
+}
+
+/** Read sidebar actions without requiring a linked Feature. @returns Actions when the editor has a sidebar. */
+export function getLocationParts(): LocationParts | undefined {
+  return getContext<LocationParts | undefined>(partsKey)
+}
 
 /** Form-local presentation; assignments remain owned by the existing form save path. */
 export class LinkedFields {
-  expanded = $state(false)
-  community = $state(true)
-  internal = $state(true)
+  filter = $state<'all' | 'none' | LinkedFieldMode>('all')
 
   constructor(
     readonly available: () => boolean,
     readonly canShare: () => boolean,
     readonly mode: (field: LinkedField) => LinkedFieldMode,
-    readonly change: (field: LinkedField, mode: LinkedFieldMode) => void,
+    readonly change: (fields: LinkedField[], mode: LinkedFieldMode) => void,
+    readonly addressReset?: {
+      available: (field: 'location' | 'geometry') => boolean
+      pending: (field: 'location' | 'geometry') => boolean
+      toggle: (field: 'location' | 'geometry') => void
+      any: () => boolean
+    },
+    readonly dirty: (field: LinkedField | 'accessibility') => boolean = () => false,
+    readonly profile?: {
+      owned: (field: LinkedField, locale?: string) => boolean
+      pending: (field: LinkedField, locale?: string) => boolean
+      toggle: (field: 'names' | ContactField, locale?: string) => void
+      locales: () => string[]
+    },
   ) {}
 
   /** Filter presentation without unmounting inputs or changing their values.
    * @param field Assignment being displayed. @returns Whether the field is visible.
    */
-  visible(field: LinkedField): boolean {
-    return !this.available() || !this.expanded || this[this.mode(field)]
+  visible(field: LinkedField, locale?: string): boolean {
+    const origin = this.profile
+      ? this.profile.owned(field, locale)
+        ? 'internal'
+        : 'community'
+      : this.mode(field)
+    return !this.available() || this.filter === 'all' || this.filter === origin
   }
 }
 
@@ -31,6 +65,7 @@ export class LinkedFields {
  * @param editor Form-owned state. @returns The same editor.
  */
 export function provideLinkedFields(editor: LinkedFields): LinkedFields {
+  provideLocationParts()
   return setContext(key, editor)
 }
 

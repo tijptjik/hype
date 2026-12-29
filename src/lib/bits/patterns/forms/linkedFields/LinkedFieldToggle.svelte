@@ -1,10 +1,7 @@
 <script lang="ts">
-// COMPONENTS
-import SimpleTooltip from '#lib/bits/core/tooltip/SimpleTooltip.svelte'
 // ICONS
 import CommunityIcon from '#lib/bits/custom/icon/CommunityIcon.svelte'
-import MixedIcon from 'virtual:icons/lucide/minus'
-import LockIcon from 'virtual:icons/lucide/lock-keyhole'
+import OverrideIcon from 'virtual:icons/lucide/pencil'
 // I18N
 import { m } from '#lib/i18n.js'
 // CONTEXT
@@ -15,77 +12,62 @@ let {
   label,
 }: { field: LinkedField; fields?: LinkedField[]; label: string } = $props()
 const editor = getLinkedFields()
-const community = $derived(fields.every(key => editor?.mode(key) === 'community'))
-const mixed = $derived(
-  !community && fields.some(key => editor?.mode(key) === 'community'),
+const uid = $props.id()
+// Legacy mixed communications remain separate until an explicit whole-section choice.
+const mode = $derived(
+  fields.every(key => editor?.mode(key) === 'community')
+    ? 'community'
+    : fields.every(key => editor?.mode(key) === 'internal')
+      ? 'internal'
+      : 'mixed',
 )
-const disabled = $derived(!community && !mixed && !editor?.canShare())
-const description = $derived(
-  mixed
-    ? m.linked_sections_mixed({ field: label })
-    : disabled
-      ? m.linked_fields_internal_only({ field: label })
-      : community
-        ? `${label}: ${m.linked_sections_community()}. ${m.linked_sections_switch_internal()}`
-        : `${label}: ${m.linked_sections_internal()}. ${m.linked_sections_switch_community()}`,
+const help = $derived(
+  !editor?.canShare()
+    ? m.linked_manual_help()
+    : mode === 'mixed'
+      ? m.linked_mixed_help()
+      : mode === 'community'
+        ? m.linked_shared_help()
+        : m.linked_override_help(),
 )
 </script>
 
-{#if editor?.available() && editor.expanded}
-  <SimpleTooltip
-    triggerProps={{ tabindex: -1 }}
-    contentProps={{ side: 'bottom', 'aria-label': label }}
-    contentClass="w-80 max-w-[calc(100vw-2rem)] p-4 text-left"
+{#if editor?.available() && fields.some(key => editor?.dirty(key))}
+  {@const current =
+    mode === 'mixed'
+      ? m.linked_mixed()
+      : mode === 'community'
+        ? m.linked_shared()
+        : m.linked_override()}
+  <div
+    class="ml-auto flex max-w-full min-w-0 items-center justify-end gap-3 text-xs font-normal"
+    data-linked-field={field}
+    data-linked-mode={mode}
   >
-    {#snippet trigger()}
-      <button
-        type="button"
-        class="text-primary hover:bg-primary/10 focus-visible:outline-primary inline-flex size-8 shrink-0 items-center justify-center rounded-md focus-visible:outline-2 disabled:opacity-50"
-        aria-label={description}
-        data-linked-field={field}
-        data-linked-mode={mixed ? 'mixed' : community ? 'community' : 'internal'}
-        {disabled}
-        onclick={() => {
-          const mode = community || mixed ? 'internal' : 'community'
-          for (const key of fields) editor.change(key, mode)
-        }}
-      >
-        {#if mixed}
-          <MixedIcon class="size-4" aria-hidden="true" />
-        {:else if community}
-          <CommunityIcon class="size-4" aria-hidden="true" />
-        {:else}
-          <LockIcon class="size-4" aria-hidden="true" />
-        {/if}
-      </button>
-    {/snippet}
-    <div class="space-y-3 text-sm" data-linked-section-help>
-      <p class="flex items-center gap-2 font-semibold">
-        {#if mixed}
-          <MixedIcon class="size-4 shrink-0" aria-hidden="true" />
-          {m.linked_sections_mixed({ field: label })}
-        {:else if community}
-          <CommunityIcon class="size-4 shrink-0" aria-hidden="true" />
-          {m.linked_sections_community()}
-        {:else}
-          <LockIcon class="size-4 shrink-0" aria-hidden="true" />
-          {m.linked_sections_internal()}
-        {/if}
-      </p>
-      <p class="flex items-start gap-2">
-        {#if disabled}
-          {m.linked_fields_internal_only({ field: label })}
-        {:else if community || mixed}
-          <LockIcon class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-          {m.linked_sections_switch_internal()}
-        {:else}
-          <CommunityIcon class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-          {m.linked_sections_switch_community()}
-        {/if}
-      </p>
-      <p class="text-muted-foreground border-border border-t pt-3">
-        {m.linked_sections_policy_reminder()}
-      </p>
-    </div>
-  </SimpleTooltip>
+    <span data-save-as class="text-muted-foreground shrink-0 text-xs"
+      >{m.linked_apply()}</span
+    >
+    <span id={uid} class="sr-only" data-linked-section-help>{help}</span>
+
+    <button
+      type="button"
+      aria-label={label + ' · ' + current}
+      aria-describedby={uid}
+      data-tooltip={help}
+      disabled={!editor.canShare() ||
+        editor.profile?.pending(field) ||
+        ((field === 'location' || field === 'geometry') &&
+          editor.addressReset?.pending(field))}
+      data-destination={mode === 'community' ? 'internal' : 'community'}
+      class="border-border text-foreground hover:bg-muted focus-visible:outline-primary inline-flex min-h-8 items-center gap-1 rounded-md border px-2 text-xs focus-visible:outline-2 disabled:opacity-60"
+      onclick={() =>
+        editor.change(fields, mode === 'community' ? 'internal' : 'community')}
+    >
+      {#if mode === 'community'}
+        <CommunityIcon class="size-4" aria-hidden="true" />
+      {:else if mode === 'internal'}
+        <OverrideIcon class="size-4" aria-hidden="true" />
+      {/if}{current}
+    </button>
+  </div>
 {/if}

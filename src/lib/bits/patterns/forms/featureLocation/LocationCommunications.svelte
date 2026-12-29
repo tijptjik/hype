@@ -1,17 +1,27 @@
 <script lang="ts">
+// SVELTE
+import { tick } from 'svelte'
 // ICONS
+import CommunicationsIcon from 'virtual:icons/lucide/messages-square'
 import PhoneIcon from 'virtual:icons/lucide/phone'
 import LinkIcon from 'virtual:icons/lucide/link'
 import AtIcon from 'virtual:icons/lucide/at-sign'
 import PlusIcon from 'virtual:icons/lucide/plus'
 import RemoveIcon from 'virtual:icons/lucide/x'
+// SOCIAL LINKS
+import LocationContactLink from './LocationContactLink.svelte'
+import { updateSocialLink } from '#lib/locations/socialLinks.js'
 // I18N
 import { m } from '#lib/i18n.js'
 // COMPONENTS
 import LinkedFieldToggle from '../linkedFields/LinkedFieldToggle.svelte'
 import FeatureFieldPhone from '../formFeatureField/components/FeatureFieldPhone.svelte'
 // CONTEXT
-import { getLinkedFields } from '../linkedFields/linkedFields.svelte.js'
+import {
+  getLinkedFields,
+  getLocationParts,
+  type ContactField,
+} from '../linkedFields/linkedFields.svelte.js'
 // TYPES
 import type { LocationProfileEdit } from '#lib/locations/profileEdit.js'
 let {
@@ -30,148 +40,215 @@ const uid = $props.id()
 const contactFields = ['phoneNumber', 'websites', 'socials'] as const
 // Legacy mixed assignments remain intact until the whole section is explicitly changed.
 const visible = $derived(
-  !editor?.available() ||
-    !editor.expanded ||
-    contactFields.some(field => editor.visible(field)),
+  !editor?.available() || contactFields.some(field => editor.visible(field)),
 )
+const changed = $derived(
+  contactFields.filter(key => editor?.dirty(key) && !editor.profile?.pending(key)),
+)
+/** Empty overrides still need an accessible reset action. */
+function show(field: ContactField): boolean {
+  return (
+    (!editor || editor.visible(field)) &&
+    (!parts ||
+      present[field] ||
+      Boolean(
+        editor?.available() && (editor.profile?.owned(field) || editor.dirty(field)),
+      ))
+  )
+}
 const websites = $derived(value.websites ?? [])
 const socials = $derived(Object.entries(value.socials ?? {}))
-/** Rename a platform without overwriting another contact.
- * @param index Edited row. @param input Active platform input. @returns Nothing.
- */
-function renameSocial(index: number, input: HTMLInputElement): void {
-  if (socials.some(([service], i) => i !== index && service === input.value)) {
-    input.value = socials[index][0]
-    return
-  }
-  onChange({
-    socials: Object.fromEntries(
-      socials.map((entry, i) => (i === index ? [input.value, entry[1]] : entry)),
-    ),
-  })
+const parts = getLocationParts()
+let phoneControl = $state<ReturnType<typeof FeatureFieldPhone>>()
+let phoneRevealed = $state(false)
+
+const present = $derived({
+  phoneNumber: Boolean(value.phoneNumber?.length || phoneRevealed),
+  websites: Boolean(websites.length),
+  socials: Boolean(socials.length),
+})
+let section = $state<HTMLElement>()
+
+/** Reuse incomplete rows and focus the existing section instead of duplicating controls. */
+async function addContact(field: (typeof contactFields)[number]): Promise<void> {
+  if (field === 'phoneNumber') phoneRevealed = true
+  else if (field === 'websites') {
+    if (!websites.includes('')) onChange({ websites: [...websites, ''] })
+  } else if (!socials.some(([service, url]) => !service || !url))
+    onChange({ socials: { ...value.socials, '': '' } })
+  await tick()
+  const inputs = section?.querySelectorAll<HTMLInputElement>(
+    `[data-contact="${field}"] input:not([type=hidden])`,
+  )
+  if (inputs?.length)
+    (
+      Array.from(inputs).find(input => !input.value) ?? inputs[inputs.length - 1]
+    ).focus()
 }
+$effect(() => {
+  if (!parts || !isEditing || !visible) return
+  const available: Partial<Record<ContactField, () => void>> = {}
+  for (const field of contactFields)
+    if (
+      !present[field] &&
+      (!editor || editor.visible(field)) &&
+      !editor?.profile?.pending(field)
+    )
+      available[field] = () => addContact(field)
+  parts.contacts = available
+  return () => {
+    parts.contacts = {}
+  }
+})
 </script>
 
+{#snippet actions(field: ContactField, label: string, disabled: boolean)}
+  {#if isEditing && !editor?.profile?.pending(field)}
+    <button
+      type="button"
+      aria-label={label}
+      data-tooltip={label}
+      {disabled}
+      class="text-primary hover:bg-muted inline-flex min-h-8 items-center gap-1 rounded px-1.5 text-xs font-medium disabled:opacity-40"
+      onclick={() =>
+        field === 'phoneNumber' ? phoneControl?.add() : addContact(field)}
+    >
+      <PlusIcon class="size-3.5" aria-hidden="true" />{m.location_contact_new()}
+    </button>
+  {/if}
+  {#if isEditing && editor?.available() && editor.profile?.owned(field)}
+    <button
+      type="button"
+      data-contact-reset={field}
+      class="text-primary ml-auto text-xs font-normal"
+      onclick={() => editor?.profile?.toggle(field)}
+    >
+      {editor.profile.pending(field)
+        ? m.linked_undo_address()
+        : m.linked_reset_shared_values()}
+    </button>
+  {/if}
+{/snippet}
 <section
-  hidden={!visible}
-  class="col-span-6 min-w-0 space-y-5"
+  bind:this={section}
+  hidden={!visible || !contactFields.some(show)}
+  class="border-border col-span-6 min-w-0 space-y-5 border-t pt-5"
   aria-label={m.location_communications()}
 >
-  <h3 class="flex items-center gap-2 text-base font-semibold">
-    {m.location_communications()}<LinkedFieldToggle
+  <div class="flex min-w-0 flex-wrap items-center gap-x-2">
+    <h3 class="flex items-center gap-2 text-base font-semibold">
+      <CommunicationsIcon
+        class="text-primary size-5"
+        aria-hidden="true"
+      />{m.location_communications()}
+    </h3>
+    <LinkedFieldToggle
       field="phoneNumber"
-      fields={['phoneNumber', 'websites', 'socials']}
+      fields={changed}
       label={m.location_communications()}
     />
-  </h3>
-  <div class="min-w-0 space-y-2">
-    <h4 class="flex items-center gap-2 text-sm font-semibold">
+  </div>
+  <div
+    hidden={!show('phoneNumber')}
+    data-contact="phoneNumber"
+    class="min-w-0 space-y-1"
+  >
+    <h4 class="flex flex-wrap items-center gap-2 text-sm font-semibold">
       <PhoneIcon class="size-4" aria-hidden="true" />
       {m.location_field_phone()}
+      {@render actions(
+        'phoneNumber',
+        m.location_contact_add_phone(),
+        !phoneControl?.canAdd(),
+      )}
     </h4>
-    <FeatureFieldPhone
-      id={`${uid}-phone`}
-      value={JSON.stringify(value.phoneNumber ?? [])}
-      {isEditing}
-      onChange={text => onChange({ phoneNumber: JSON.parse(text) })}
-    />
-  </div>
-  <div class="min-w-0 space-y-2">
-    <h4 class="flex items-center gap-2 text-sm font-semibold">
-      <LinkIcon class="size-4" aria-hidden="true" />
-      {m.location_websites()}
-    </h4>
-    {#each websites as url, index}
-      <div class="flex min-w-0 items-center gap-2">
-        <input
-          aria-label={`${m.location_websites()} ${index + 1}`}
-          type="url"
-          value={url}
-          readonly={!isEditing}
-          class="border-border min-w-0 flex-1 rounded-md border bg-transparent px-3 py-2"
-          oninput={event =>
-            onChange({
-              websites: websites.map((value, i) =>
-                i === index ? event.currentTarget.value : value,
-              ),
-            })}
-        >
-        {#if isEditing}
-          <button
-            type="button"
-            aria-label={m.location_remove_contact()}
-            onclick={() =>
-              onChange({ websites: websites.filter((_, i) => i !== index) })}
-          >
-            <RemoveIcon class="size-4" />
-          </button>
-        {/if}
+    {#if !editor?.profile?.pending('phoneNumber')}
+      <div class="min-w-0 pl-6">
+        <FeatureFieldPhone
+          bind:this={phoneControl}
+          headerAction
+          compact
+          allowRemoveLast={Boolean(parts)}
+          id={`${uid}-phone`}
+          value={JSON.stringify(value.phoneNumber ?? [])}
+          {isEditing}
+          onChange={text => {
+            const phoneNumber = text ? JSON.parse(text) : []
+            phoneRevealed = phoneNumber.length > 0
+            onChange({ phoneNumber })
+          }}
+        />
       </div>
-    {/each}
-    {#if isEditing}
-      <button
-        type="button"
-        class="text-primary inline-flex items-center gap-2 text-sm"
-        onclick={() => onChange({ websites: [...websites, ''] })}
-      >
-        <PlusIcon class="size-4" />{m.location_add_website()}
-      </button>
     {/if}
   </div>
-  <div class="min-w-0 space-y-2">
-    <h4 class="flex items-center gap-2 text-sm font-semibold">
+  <div hidden={!show('websites')} data-contact="websites" class="min-w-0 space-y-1">
+    <h4 class="flex flex-wrap items-center gap-2 text-sm font-semibold">
+      <LinkIcon class="size-4" aria-hidden="true" />
+      {m.location_websites()}
+      {@render actions('websites', m.location_add_website(), websites.includes(''))}
+    </h4>
+    {#if !editor?.profile?.pending('websites')}
+      {#each websites as url, index}
+        <div class="flex min-w-0 items-center gap-2 pl-6">
+          <LocationContactLink
+            value={url}
+            label={`${m.location_websites()} ${index + 1}`}
+            {isEditing}
+            onChange={next =>
+              onChange({
+                websites: websites.map((value, i) => (i === index ? next : value)),
+              })}
+          />
+          {#if isEditing}
+            <button
+              type="button"
+              class="text-muted-foreground hover:bg-destructive/10 hover:text-destructive flex size-9 shrink-0 items-center justify-center rounded"
+              aria-label={m.location_remove_contact()}
+              onclick={() =>
+                onChange({ websites: websites.filter((_, i) => i !== index) })}
+            >
+              <RemoveIcon class="size-4" />
+            </button>
+          {/if}
+        </div>
+      {/each}
+    {/if}
+  </div>
+  <div hidden={!show('socials')} data-contact="socials" class="min-w-0 space-y-1">
+    <h4 class="flex flex-wrap items-center gap-2 text-sm font-semibold">
       <AtIcon class="size-4" aria-hidden="true" />
       {m.location_socials()}
+      {@render actions(
+        'socials',
+        m.location_add_social(),
+        socials.some(([service, url]) => !service || !url),
+      )}
     </h4>
-    {#each socials as [service, url], index}
-      <div class="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-2">
-        <div class="grid min-w-0 gap-2">
-          <input
-            aria-label={m.location_social_service()}
-            value={service}
-            readonly={!isEditing}
-            class="border-border min-w-0 rounded-md border bg-transparent px-3 py-2"
-            oninput={event => renameSocial(index, event.currentTarget)}
-          >
-          <input
-            aria-label={`${m.location_socials()} ${index + 1}`}
-            type="url"
+    {#if !editor?.profile?.pending('socials')}
+      {#each socials as [, url], index}
+        <div class="flex min-w-0 items-center gap-2 pl-6">
+          <LocationContactLink
             value={url}
-            readonly={!isEditing}
-            class="border-border min-w-0 rounded-md border bg-transparent px-3 py-2"
-            oninput={event =>
-              onChange({
-                socials: Object.fromEntries(
-                  socials.map((entry, i) =>
-                    i === index ? [service, event.currentTarget.value] : entry,
-                  ),
-                ),
-              })}
-          >
+            label={`${m.location_socials()} ${index + 1}`}
+            {isEditing}
+            onChange={next =>
+              onChange({ socials: updateSocialLink(socials, index, next) })}
+          />
+          {#if isEditing}
+            <button
+              type="button"
+              class="text-muted-foreground hover:bg-destructive/10 hover:text-destructive flex size-9 shrink-0 items-center justify-center rounded"
+              aria-label={m.location_remove_contact()}
+              onclick={() =>
+                onChange({
+                  socials: Object.fromEntries(socials.filter((_, i) => i !== index)),
+                })}
+            >
+              <RemoveIcon class="size-4" />
+            </button>
+          {/if}
         </div>
-        {#if isEditing}
-          <button
-            type="button"
-            aria-label={m.location_remove_contact()}
-            onclick={() =>
-              onChange({
-                socials: Object.fromEntries(socials.filter((_, i) => i !== index)),
-              })}
-          >
-            <RemoveIcon class="size-4" />
-          </button>
-        {/if}
-      </div>
-    {/each}
-    {#if isEditing}
-      <button
-        type="button"
-        class="text-primary inline-flex items-center gap-2 text-sm"
-        disabled={socials.some(([service, url]) => !service || !url)}
-        onclick={() => onChange({ socials: { ...value.socials, '': '' } })}
-      >
-        <PlusIcon class="size-4" />{m.location_add_social()}
-      </button>
+      {/each}
     {/if}
   </div>
 </section>

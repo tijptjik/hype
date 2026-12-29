@@ -7,8 +7,17 @@ import TranslationSuggestion from '../translationReview/TranslationSuggestion.sv
 // LINKED FIELD CONTROLS
 import LinkedFieldsToolbar from '../linkedFields/LinkedFieldsToolbar.svelte'
 import LinkedFieldToggle from '../linkedFields/LinkedFieldToggle.svelte'
-import { getLinkedFields } from '../linkedFields/linkedFields.svelte.js'
+import {
+  getLocationParts,
+  getLinkedFields,
+  type ContactField,
+} from '../linkedFields/linkedFields.svelte.js'
 const linkedFields = getLinkedFields()
+const parts = getLocationParts()
+const contactOptions = $derived(Object.keys(parts?.contacts ?? {}) as ContactField[])
+const offerBrand = $derived(
+  parts?.brand && (!linkedFields || linkedFields.visible('brands')),
+)
 
 // ADDRESS LOCALES
 import { addressLocaleLabel } from './addressLocaleLabel.js'
@@ -59,6 +68,7 @@ import { Button } from '#lib/bits/core/index.js'
 import { TextInput, SelectField } from '#lib/bits/custom/form/index.js'
 // ICONS
 import SearchIcon from 'virtual:icons/lucide/search'
+import AddressIcon from 'virtual:icons/lucide/map'
 import MarkerIcon from 'virtual:icons/lucide/map-pin'
 import UnitIcon from 'virtual:icons/lucide/door-open'
 import ResetIcon from 'virtual:icons/lucide/rotate-ccw'
@@ -117,6 +127,7 @@ import {
   addressTerm,
 } from '#lib/addresses/address3d.js'
 // TYPES
+import type { AddressOverrideFields } from '#lib/addresses/overviewOverrides.js'
 import type { AccessibilityDraft } from '#lib/locations/accessibility.js'
 import type { AddressDivision } from '#lib/addresses/divisions.js'
 import type { FeatureAddress } from '#lib/addresses/featureAddress.js'
@@ -139,7 +150,10 @@ let {
   suggestionKey = '',
   coordinates,
   locationKind,
+  locationParts,
   identityFields,
+  afterAccessibility,
+  addressOverrideFields,
   displayAddressActions,
   streetAddresses,
   buildingStreets = [],
@@ -186,7 +200,10 @@ let {
   suggestionKey?: string
   coordinates?: readonly number[] | null
   locationKind?: string
+  locationParts?: Snippet
   identityFields?: Snippet<[boolean]>
+  addressOverrideFields?: AddressOverrideFields
+  afterAccessibility?: Snippet<[boolean]>
   displayAddressActions?: Snippet
   streetAddresses?: Snippet<[string[]]>
   buildingStreets?: BuildingStreet[]
@@ -867,7 +884,10 @@ const visibleFields = $derived(
 )
 $effect(() => {
   hasAvailableParts =
-    visibleFields.length < availableFields.length || canAddAccessibility
+    Boolean(locationParts) ||
+    visibleFields.length < availableFields.length ||
+    canAddAccessibility ||
+    Boolean(contactOptions.length || offerBrand)
 })
 const addableAddressParts = $derived(
   availableFields.filter(
@@ -1439,7 +1459,7 @@ function blockTypeFirst(locale: LocaleKey): boolean {
   {#if addableAddressParts.length}
     <fieldset class="min-w-0">
       <legend class="text-muted-foreground mb-4 text-sm">
-        {m.address_add_parts()}
+        {linkedFields || locationParts ? m.address_parts_rail() : m.address_add_parts()}
       </legend>
       <div class="flex flex-wrap gap-2">
         {#each addableAddressParts as field}
@@ -1481,6 +1501,38 @@ function blockTypeFirst(locale: LocaleKey): boolean {
       </div>
     </fieldset>
   {/if}
+  {@render locationParts?.()}
+  {#if offerBrand || contactOptions.length}
+    <fieldset class="mt-4 min-w-0">
+      <legend class="text-muted-foreground mb-4 text-sm">
+        {m.location_contact_parts()}
+      </legend>
+      <div class="flex flex-wrap gap-2">
+        {#if offerBrand}
+          <Button
+            type="button"
+            size="sm"
+            style="outline"
+            text={m.location_brand_title()}
+            onClick={() => parts?.brand?.()}
+          />
+        {/if}
+        {#each contactOptions as field}
+          <Button
+            type="button"
+            size="sm"
+            style="outline"
+            text={field === 'phoneNumber'
+              ? m.location_field_phone()
+              : field === 'websites'
+                ? m.location_websites()
+                : m.location_socials()}
+            onClick={() => parts?.contacts[field]?.()}
+          />
+        {/each}
+      </div>
+    </fieldset>
+  {/if}
 {/snippet}
 
 {#if splitColumns && isEditing}
@@ -1508,7 +1560,9 @@ function blockTypeFirst(locale: LocaleKey): boolean {
     >
       <PanelLeftIcon class="size-4" />
       <span class="text-xs font-medium [writing-mode:vertical-rl]"
-        >{m.address_parts_rail()}</span
+        >{linkedFields || locationParts
+          ? m.admin__forms_common_fields()
+          : m.address_parts_rail()}</span
       ><span class="text-xs tabular-nums"
         >{availableFields.length -
           visibleFields.length +
@@ -1537,12 +1591,18 @@ function blockTypeFirst(locale: LocaleKey): boolean {
           : 'w-80 flex-1 pr-4 pl-2 pt-2'} transition-[transform,opacity] duration-250 motion-reduce:transition-none {hasAvailableParts
           ? 'translate-x-0 opacity-100'
           : '-translate-x-full opacity-0'}"
-        aria-label={m.feature_address_title()}
+        aria-label={linkedFields || locationParts
+          ? m.admin__forms_common_fields()
+          : m.feature_address_title()}
         data-address-additions
       >
         <div class="shrink-0 space-y-1">
           <div class="flex min-h-10 items-center justify-between gap-2">
-            <h2 class="text-lg font-semibold">{m.feature_address_title()}</h2>
+            <h2 class="text-lg font-semibold">
+              {linkedFields || locationParts
+                ? m.admin__forms_common_fields()
+                : m.feature_address_title()}
+            </h2>
             {#if onToggleParts}
               <button
                 type="button"
@@ -1589,11 +1649,11 @@ function blockTypeFirst(locale: LocaleKey): boolean {
     <h2 class="shrink-0 text-lg font-semibold">
       {splitColumns ? m.feature_location_title() : m.feature_address_title()}
     </h2>
-    <div class="flex min-w-0 flex-[1_1_30rem] flex-wrap items-center justify-end gap-2">
+    <div class="flex min-w-0 flex-[1_1_30rem] items-center gap-2 overflow-x-auto">
       {@render identityControls?.()}
       {#if showLocaleToolbar}
         <LocaleToolbar
-          class="min-w-0 flex-[1_1_10rem]"
+          class="ml-auto min-w-max shrink-0"
           horizontal
           {selectedLocales}
           visibleLocales={addressLocaleState.visibleLocales}
@@ -1606,7 +1666,7 @@ function blockTypeFirst(locale: LocaleKey): boolean {
           onChange={change => changeLocaleState({ ...change, expanded: translations })}
         />
       {/if}
-      <LinkedFieldsToolbar />
+      <LinkedFieldsToolbar divider={showLocaleToolbar} />
       {@render identityInfo?.()}
     </div>
   </div>
@@ -1675,6 +1735,7 @@ function blockTypeFirst(locale: LocaleKey): boolean {
   {/snippet}
   {#if !isEditing}
     <AddressReadOnly
+      {addressOverrideFields}
       {address}
       locales={shownLocales.map(tag => ({ tag, key: addressLocaleKey(tag) }))}
       primaryLocale={selectedLocales[0]}
@@ -1708,9 +1769,56 @@ function blockTypeFirst(locale: LocaleKey): boolean {
   {:else}
     <div class="grid grid-cols-6 items-start gap-x-4 [&>*]:mb-6 [&>*:last-child]:mb-0">
       {@render identityFields?.(translations)}
+      {#each ['geometry', 'location'] as key}
+        {@const field = key === 'location' ? 'location' : 'geometry'}
+        {@const label =
+          field === 'location' ? m.feature_address_title() : m.linked_marker()}
+        {@const hint =
+          field === 'location' ? m.linked_address_pending() : m.linked_marker_pending()}
+        {#if linkedFields?.available() &&
+          linkedFields.visible(field) &&
+          (field === 'location' ||
+            linkedFields.dirty(field) ||
+            linkedFields.addressReset?.available(field))}
+          <div
+            data-position-part={field}
+            class="border-border col-span-6 flex min-w-0 flex-wrap items-center gap-2 border-t pt-5"
+          >
+            <h3 class="text-foreground flex items-center gap-2 text-base font-semibold">
+              {#if field === 'geometry'}
+                <MarkerIcon class="text-primary size-5" aria-hidden="true" />
+              {:else}
+                <AddressIcon class="text-primary size-5" aria-hidden="true" />
+              {/if}{label}
+            </h3>
+            {#if linkedFields.addressReset?.available(field)}
+              <button
+                type="button"
+                class="text-primary rounded px-1 py-1 text-xs underline-offset-4 hover:underline"
+                aria-pressed={linkedFields.addressReset.pending(field)}
+                data-tooltip={hint}
+                onclick={() => linkedFields?.addressReset?.toggle(field)}
+              >
+                {linkedFields.addressReset.pending(field)
+                  ? m.linked_undo_address()
+                  : field === 'geometry'
+                    ? m.linked_reset_shared_value()
+                    : m.linked_reset_shared_values()}
+              </button>
+            {/if}
+            <LinkedFieldToggle {field} {label} />
+            {#if linkedFields.addressReset?.pending(field)}
+              <p class="text-muted-foreground basis-full text-xs" role="status">
+                {hint}
+              </p>
+            {/if}
+          </div>
+        {/if}
+      {/each}
       {#if hideDisplayAddress && translations}
         <fieldset
           transition:localeSlide={{ duration: prefersReducedMotion.current ? 0 : 200 }}
+          hidden={linkedFields && !linkedFields.visible('location')}
           class="border-border/40 @container col-span-6 min-w-0 border-b pb-6"
         >
           <legend class="sr-only">
@@ -1763,18 +1871,12 @@ function blockTypeFirst(locale: LocaleKey): boolean {
           </div>
         </fieldset>
       {/if}
-      {#if !hasStructuredAddress && !addedFields.length}
+      {#if !hasStructuredAddress &&
+        !addedFields.length &&
+        (!linkedFields || linkedFields.visible('location'))}
         <div class="col-span-6">
           {@render emptyAddressHelp()}
         </div>
-      {/if}
-      {#if linkedFields?.available() &&
-        linkedFields.expanded &&
-        linkedFields.visible('location')}
-        <h3 class="col-span-6 flex items-center gap-2 text-sm font-semibold">
-          {m.feature_address_title()}
-          <LinkedFieldToggle field="location" label={m.feature_address_title()} />
-        </h3>
       {/if}
       {#each visibleGroups as {
         fields: group,
@@ -2838,6 +2940,11 @@ function blockTypeFirst(locale: LocaleKey): boolean {
           startEditing={accessibilityAdded}
         />
       {/key}
+    </div>
+  {/if}
+  {#if isEditing && afterAccessibility}
+    <div class="grid grid-cols-6 items-start gap-x-4 gap-y-6">
+      {@render afterAccessibility(translations)}
     </div>
   {/if}
   {#if isEditing && !splitColumns && address.association}

@@ -10,6 +10,8 @@ import type { LocationProfileEdit } from '#lib/locations/profileEdit.js'
 import { UNKNOWN_ACCESSIBILITY } from '#lib/locations/accessibility.js'
 import LocationBrandEditor from '#lib/bits/patterns/forms/featureLocation/LocationBrandEditor.svelte'
 // LINKED FIELD CONTROLS
+import { equalLocationValue } from '#lib/locations/baseline.js'
+import { LocationBrandEditSchema } from '#lib/locations/brandEdit.js'
 import {
   LinkedFields,
   provideLinkedFields,
@@ -1984,10 +1986,14 @@ const configuredFeatureForm = configureForm(() => ({
 }))
 
 const formCtx = $derived(configuredFeatureForm())
-const isDirty = $derived(Boolean(formCtx.dirty || hasProgrammaticDirtyChanges))
 const isRequiredInPreflight = createSchemaRequiredInferer(() => featureFormSource)
 const currentFormValue = $derived(formCtx.form.fields.value() as FeatureFormInput)
 const currentFeatureData = $derived(currentFormValue?.data ?? emptyFeatureFormSeed.data)
+const isDirty = $derived(
+  Boolean(
+    formCtx.dirty || hasProgrammaticDirtyChanges || currentFeatureData.locationReset,
+  ),
+)
 const showNameFields = $derived(
   !isNewFeatureRef ||
     namingChosen ||
@@ -2570,43 +2576,206 @@ const acceptedNameSource = $derived(
     ? getFeatureLocation({ featureId: currentFeatureId })
     : null,
 )
+let draftDestinations = $state<
+  Partial<
+    Record<
+      import('#lib/bits/patterns/forms/linkedFields/linkedFields.svelte.js').LinkedField,
+      'community' | 'internal'
+    >
+  >
+>({})
 const locationFieldModes = $derived(
   currentFeatureData.locationFieldModes as
     | Partial<
         Record<
-          'names' | 'phoneNumber' | 'websites' | 'socials' | 'brands' | 'location',
+          | 'names'
+          | 'phoneNumber'
+          | 'websites'
+          | 'socials'
+          | 'brands'
+          | 'location'
+          | 'geometry',
           'community' | 'internal'
         >
       >
     | undefined,
 )
+const pendingReset = $derived(
+  currentFeatureData.locationReset as
+    | import('#lib/locations/reset.js').LocationReset
+    | undefined,
+)
+type FieldKey =
+  import('#lib/bits/patterns/forms/linkedFields/linkedFields.svelte.js').LinkedField
+const ownedNameTags = $derived(
+  (acceptedNameSource?.current?.overrideNameLocales ?? []).map(canonicalContentTag),
+)
+/** Inspect the saved choice independently of where the next edit will go. */
+function ownsLinkedValue(field: FieldKey, locale?: string): boolean {
+  return field === 'names'
+    ? locale
+      ? ownedNameTags.includes(canonicalContentTag(locale))
+      : ownedNameTags.length > 0
+    : Boolean(acceptedNameSource?.current?.overrideFields?.includes(field))
+}
+/** A reset is a draft intent until the original association version is checked on Save. */
+function resetting(field: FieldKey, locale?: string): boolean {
+  if (field === 'names')
+    return locale
+      ? Boolean(pendingReset?.names.includes(canonicalContentTag(locale)))
+      : ownedNameTags.length > 0 &&
+          ownedNameTags.every(tag => pendingReset?.names.includes(tag))
+  return (
+    field !== 'brands' &&
+    Boolean(pendingReset?.[field === 'location' ? 'address' : field])
+  )
+}
+/** Stage or undo one field, preserving other reset intents and the initial concurrency token. */
+function toggleReset(field: Exclude<FieldKey, 'brands'>, locale?: string): void {
+  const source = acceptedNameSource?.current
+  if (!source || placeLinkBusy || !ownsLinkedValue(field, locale)) return
+  const next = {
+    ...(pendingReset ?? {
+      expectedRevision: source.version,
+      names: [],
+      phoneNumber: false,
+      location: false,
+    }),
+  }
+  if (field === 'names') {
+    const tags = locale ? [canonicalContentTag(locale)] : ownedNameTags
+    next.names = resetting(field, locale)
+      ? next.names.filter(tag => !tags.includes(canonicalContentTag(tag)))
+      : [...new Set([...next.names, ...tags])]
+  } else next[field === 'location' ? 'address' : field] = !resetting(field)
+  updateFormData(formCtx.form, data => {
+    if (
+      next.address ||
+      next.geometry ||
+      next.names.length ||
+      next.phoneNumber ||
+      next.websites ||
+      next.socials
+    )
+      return { ...data, locationReset: next }
+    const { locationReset: _reset, ...rest } = data
+    return rest
+  })
+}
 const linkedFields = provideLinkedFields(
   new LinkedFields(
     () => isEditing && !isNewFeatureRef && Boolean(acceptedNameSource?.current),
     () => acceptedNameSource?.current?.state !== 'manual',
     field =>
-      locationFieldModes?.[field] ??
-      acceptedNameSource?.current?.fieldEditModes?.[field] ??
-      (acceptedNameSource?.current?.state === 'manual' ? 'internal' : 'community'),
-    (field, mode) => {
-      updateFeatureData(data => ({
-        ...data,
-        locationFieldModes: {
-          ...acceptedNameSource?.current?.fieldEditModes,
-          ...locationFieldModes,
-          [field]: mode,
-        },
-      }))
-      hasProgrammaticDirtyChanges = true
+      resetting(field)
+        ? 'community'
+        : (draftDestinations[field] ??
+          locationFieldModes?.[field] ??
+          ((
+            field === 'names'
+              ? Object.keys(currentFeatureData.locationNames ?? {}).some(
+                  tag => ownsLinkedValue(field, tag) && !resetting(field, tag),
+                )
+              : ownsLinkedValue(field)
+          )
+            ? 'internal'
+            : acceptedNameSource?.current?.fieldEditModes?.[field]) ??
+          acceptedNameSource?.current?.defaultSaveDestination ??
+          'community'),
+    (fields, mode) => {
+      // Destination choices are draft controls, never a reason to submit an unchanged form.
+      for (const field of fields) draftDestinations[field] = mode
+    },
+    {
+      any: () =>
+        Boolean(
+          acceptedNameSource?.current?.overrideFields?.some(
+            field => field === 'accessibility' || !resetting(field as FieldKey),
+          ),
+        ),
+      available: field => {
+        const source = acceptedNameSource?.current
+        return Boolean(
+          source?.overrideFields?.includes(field) &&
+            !source.occupancyRevisionId &&
+            !source.addressRevisionId &&
+            !placeLinkBusy,
+        )
+      },
+      pending: field =>
+        Boolean(pendingReset?.[field === 'location' ? 'address' : 'geometry']),
+      toggle: toggleReset,
+    },
+    field => {
+      const source = acceptedNameSource?.current
+      if (!source) return false
+      if (
+        field !== 'accessibility' &&
+        (resetting(field) || (field === 'names' && pendingReset?.names.length))
+      )
+        return true
+      const saved = source.effective
+      if (field === 'geometry')
+        return (
+          Boolean(pendingReset?.geometry) ||
+          !equalLocationValue(
+            currentFeatureData.geometry,
+            featureFormSource.data.geometry,
+          )
+        )
+      if (field === 'location') {
+        if (pendingReset?.address) return true
+        // Marker drags can invalidate the match badge without editing address text.
+        const before = { ...featureFormSource.data.addressMeta?.address }
+        const after = { ...currentFeatureData.addressMeta?.address }
+        for (const address of [before, after]) {
+          delete address.markerCoordinates
+          if (
+            !equalLocationValue(
+              currentFeatureData.geometry,
+              featureFormSource.data.geometry,
+            )
+          )
+            Reflect.deleteProperty(address, 'matchStatus')
+        }
+        return !equalLocationValue(before, after)
+      }
+      if (field === 'names')
+        return Object.entries(currentFeatureData.locationNames ?? {}).some(
+          ([tag, value]) => value !== (saved.names[tag] ?? ''),
+        )
+      if (field === 'brands') {
+        const choice = LocationBrandEditSchema.safeParse(
+          currentFeatureData.locationBrandEdit,
+        ).data?.choice
+        if (!choice) return false
+        return choice.mode === 'override'
+          ? !equalLocationValue(choice.value, saved.brands ?? [])
+          : choice.mode !== source.brandMode
+      }
+      const value = profileLocationEdit?.values[field]
+      if (value === undefined) return false
+      if (field === 'accessibility')
+        return !equalLocationValue(
+          { ...UNKNOWN_ACCESSIBILITY, ...value },
+          { ...UNKNOWN_ACCESSIBILITY, ...saved.accessibility },
+        )
+      return !equalLocationValue(value, saved[field] ?? (field === 'socials' ? {} : []))
+    },
+    {
+      owned: ownsLinkedValue,
+      pending: resetting,
+      toggle: toggleReset,
+      locales: () => ownedNameTags,
     },
   ),
 )
 // Field visibility is local to this record, never a carried-over draft filter.
 $effect(() => {
   featureRef
-  linkedFields.expanded = false
-  linkedFields.community = true
-  linkedFields.internal = true
+  isEditing
+  linkedFields.filter = 'all'
+  draftDestinations = {}
 })
 const profileLocationEdit = $derived(
   currentFeatureData.locationProfileEdit as LocationProfileEdit | undefined,
@@ -2647,6 +2816,19 @@ const profileLocationNames = $derived.by(() => {
           ).map(([locale, name]) => [locale, name ?? '']),
         )
   const edits = currentFeatureData.locationNames as Record<string, string> | undefined
+  if (pendingReset?.names.length && !isNewFeatureRef) {
+    const result = { ...names, ...edits }
+    const shared = acceptedNameSource?.current?.sharedNames ?? {}
+    for (const tag of pendingReset.names) {
+      for (const key of Object.keys(result))
+        if (canonicalContentTag(key) === tag) delete result[key]
+      result[tag] =
+        shared[
+          Object.keys(shared).find(key => canonicalContentTag(key) === tag) ?? tag
+        ] ?? ''
+    }
+    return result
+  }
   if (edits && !isNewFeatureRef) return { ...names, ...edits }
   if (Object.values(names).some(name => name.trim())) return names
   // A described position can supply the linked title even without a named venue.
@@ -4354,7 +4536,14 @@ function onReset(): void {
 
 // Serialize non-native feature fields into hidden inputs before remote form submission.
 const programmaticFeatureInputEntries = $derived(
-  getProgrammaticFeatureInputEntries(currentFeatureData).map(entry => {
+  getProgrammaticFeatureInputEntries(
+    Object.keys(draftDestinations).length
+      ? {
+          ...currentFeatureData,
+          locationFieldModes: { ...locationFieldModes, ...draftDestinations },
+        }
+      : currentFeatureData,
+  ).map(entry => {
     // Register dynamic paths with the remote form so SvelteKit encodes its form identity.
     const path = entry.name.replace(/\[(\d+)\]/g, '.$1').split('.')
     let field: unknown = formCtx.form.fields
@@ -5587,15 +5776,9 @@ async function refreshLocationSource(): Promise<void> {
                       }}
                     />
                   {/if}
+                {/snippet}
+                {#snippet savedContactFields(translations: boolean)}
                   {#if acceptedNameSource?.current?.kind === 'establishment'}
-                    <LocationCommunications
-                      value={{
-                        ...acceptedNameSource.current.effective,
-                        ...profileLocationEdit?.values,
-                      }}
-                      {isEditing}
-                      onChange={stageLocationProfile}
-                    />
                     <div class="col-span-6 min-w-0">
                       <LocationBrandEditor
                         inline
@@ -5613,6 +5796,14 @@ async function refreshLocationSource(): Promise<void> {
                         }}
                       />
                     </div>
+                    <LocationCommunications
+                      value={{
+                        ...acceptedNameSource.current.effective,
+                        ...profileLocationEdit?.values,
+                      }}
+                      {isEditing}
+                      onChange={stageLocationProfile}
+                    />
                   {/if}
                 {/snippet}
                 {#snippet identityControls()}
@@ -5694,6 +5885,17 @@ async function refreshLocationSource(): Promise<void> {
                     : !isNewFeatureRef && acceptedNameSource?.current
                       ? savedIdentityFields
                       : undefined}
+                  addressOverrideFields={!isNewFeatureRef &&
+                  !isEditing &&
+                  acceptedNameSource?.current
+                    ? (acceptedNameSource.current.addressOverrideFields ?? {})
+                    : undefined}
+                  afterAccessibility={!isNewFeatureRef &&
+                  draftLocalKind !== 'establishment' &&
+                  draftLocalKind !== 'service_point' &&
+                  acceptedNameSource?.current?.kind === 'establishment'
+                    ? savedContactFields
+                    : undefined}
                   locationKind={locationKind ?? draftLocalKind}
                   {accessibilityLocationId}
                   accessibilityDraft={isNewFeatureRef
