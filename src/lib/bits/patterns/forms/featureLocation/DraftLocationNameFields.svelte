@@ -4,18 +4,17 @@ import { MultilingualReview } from '#lib/forms/multilingualReview.svelte.js'
 import MultilingualReviewPanel from '../translationReview/MultilingualReviewPanel.svelte'
 import TranslationSuggestion from '../translationReview/TranslationSuggestion.svelte'
 // LINKED FIELD CONTROLS
+import LocationTransfer from '../linkedFields/LocationTransfer.svelte'
 import LinkedFieldToggle from '../linkedFields/LinkedFieldToggle.svelte'
 import { getLinkedFields } from '../linkedFields/linkedFields.svelte.js'
 const linkedFields = getLinkedFields()
 
 // SVELTE
 import { onDestroy, tick } from 'svelte'
-import { flip } from 'svelte/animate'
-import { slide } from 'svelte/transition'
-import { MediaQuery } from 'svelte/reactivity'
 // I18N
 import { getLocaleKey, m } from '#lib/i18n.js'
 // ICONS
+import UndoIcon from 'virtual:icons/lucide/undo-2'
 import ResetIcon from 'virtual:icons/lucide/rotate-ccw'
 import NameIcon from 'virtual:icons/lucide/text-cursor-input'
 import LockIcon from 'virtual:icons/lucide/lock-keyhole'
@@ -29,18 +28,19 @@ import {
 } from '#lib/content-locales/model.js'
 import {
   displayedLocales,
+  nameLocales,
   shortLocaleLabel,
 } from '#lib/bits/custom/localeControls/localeControls.js'
 import { completeBuildingPartNames } from '#lib/indoor/buildingPartVocabulary.js'
-import ProviderNameDot from '../localLocationAddress/ProviderNameDot.svelte'
+import ProviderOriginalDot from '../localLocationAddress/ProviderOriginalDot.svelte'
 // TYPES
 import type { ProfileLocaleState } from './profileLocales.js'
 import type { LocationKind } from '#lib/locations/kinds.js'
 
-const prefersReducedMotion = new MediaQuery('(prefers-reduced-motion: reduce)')
 let {
   names,
   providerNames,
+  sharedOriginals = false,
   kind,
   localeState,
   translations,
@@ -51,7 +51,8 @@ let {
   onBlur,
 }: {
   names: Record<string, string>
-  providerNames?: Record<string, string>
+  sharedOriginals?: boolean
+  providerNames?: Record<string, string | null>
   kind: LocationKind
   localeState?: ProfileLocaleState
   translations: boolean
@@ -71,12 +72,14 @@ const locales = $derived(
   ]).filter(tag => !/^und(?:-|$)/i.test(tag)),
 )
 let reviewVisible = $state(false)
+const currentNameLocale = $derived(normalizeContentLocale(getLocaleKey()) ?? 'en')
+const orderedLocales = $derived(nameLocales(locales, currentNameLocale))
 const shown = $derived(
   (reviewVisible
-    ? locales
+    ? orderedLocales
     : displayedLocales(
         {
-          selectedLocales: locales,
+          selectedLocales: orderedLocales,
           visibleLocales: localeState
             ? [
                 ...localeState.visibleLocales,
@@ -153,7 +156,7 @@ onDestroy(() => {
   <MultilingualReviewPanel {review} />
   <fieldset class="min-w-0 space-y-2">
     <legend class="sr-only">{m.field_name()}</legend>
-    <div class="flex min-w-0 flex-wrap items-center gap-x-2">
+    <div class="mb-3 flex min-w-0 flex-wrap items-center gap-x-2">
       <h3 class="text-foreground flex items-center gap-2 text-base font-semibold">
         <NameIcon class="text-primary size-5" aria-hidden="true" />{m.field_name()}
       </h3>
@@ -165,10 +168,12 @@ onDestroy(() => {
       {/if}
       {#if editable &&
         linkedFields?.available() &&
-        linkedFields.profile?.owned('names')}
+        linkedFields.profile?.owned('names') &&
+        !linkedFields.transfer}
         <button
           type="button"
           class="text-primary text-xs"
+          aria-pressed={linkedFields.profile.pending('names')}
           data-name-reset
           onclick={() => linkedFields?.profile?.toggle('names')}
         >
@@ -186,18 +191,19 @@ onDestroy(() => {
         source => source !== locale && canonicalNames[source]?.trim(),
       )}
       <div
-        animate:flip={{ duration: prefersReducedMotion.current ? 0 : 200 }}
-        transition:slide={{ duration: prefersReducedMotion.current ? 0 : 200 }}
         data-name-locale={tag}
-        class="group flex min-w-0 items-start gap-2"
+        class="group group/transfer flex min-w-0 flex-wrap items-start gap-2"
       >
-        {#if translations || reviewVisible}
-          <span
-            class="text-muted-foreground flex h-10 w-[3em] shrink-0 items-center font-mono text-xs"
-            >{shortLocaleLabel(locale)}</span
-          >
-        {/if}
-        <LocationIcon {kind} class="text-muted-foreground mt-1.5 size-7 shrink-0" />
+        <span
+          data-name-prefix
+          class="text-muted-foreground flex h-10 w-7 shrink-0 items-center justify-center font-mono text-xs"
+        >
+          {#if tag === currentNameLocale}
+            <LocationIcon {kind} class="size-7 shrink-0" />
+          {:else}
+            {shortLocaleLabel(locale)}
+          {/if}
+        </span>
         <div
           inert={linkedFields?.available() &&
             linkedFields.profile?.pending('names', tag)}
@@ -210,6 +216,7 @@ onDestroy(() => {
             <div class="min-w-0 flex-1">
               {#if review.current(reviewKey)}
                 <TranslationSuggestion
+                  copied={Boolean(review.proposals[reviewKey]?.copied)}
                   value={review.proposals[reviewKey].value}
                   label={m.field_name()}
                   onChange={text => {
@@ -237,7 +244,7 @@ onDestroy(() => {
               {:else}
                 <button
                   type="button"
-                  disabled={!editable}
+                  disabled={!editable || linkedFields?.profile?.pending('names', tag)}
                   class="enabled:hover:bg-foreground/5 block min-h-[42px] w-full rounded-md border border-transparent px-3 py-2 text-left text-base font-medium break-words whitespace-normal"
                   onclick={async event => {
                     // Keep the full wrapped name height while the single-line editor has focus.
@@ -259,7 +266,8 @@ onDestroy(() => {
                 </button>
               {/if}
             </div>
-            <ProviderNameDot
+            <ProviderOriginalDot
+              shared={sharedOriginals}
               original={providerNames?.[tag]}
               value={canonicalNames[tag]}
             />
@@ -323,20 +331,33 @@ onDestroy(() => {
         {#if editable &&
           linkedFields?.available() &&
           linkedFields.profile?.owned('names', tag)}
-          {@const pending = linkedFields.profile.pending('names', tag)}
-          {@const action = pending
-            ? m.linked_undo_address()
-            : m.linked_reset_shared_value()}
-          <button
-            type="button"
-            aria-label={action + ' · ' + tag}
-            data-tooltip={action}
-            aria-pressed={pending}
-            class="text-primary flex size-10 shrink-0 items-center justify-center rounded-md group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:hover)]:[&:not(:focus-visible):not([aria-pressed=true])]:group-[:not(:hover)]:opacity-0"
-            onclick={() => linkedFields?.profile?.toggle('names', tag)}
-          >
-            <ResetIcon class="size-4" />
-          </button>
+          {#if linkedFields.transfer}
+            <LocationTransfer field="names" locale={tag} />
+          {:else}
+            {@const pending = linkedFields.profile.pending('names', tag)}
+            {@const action = pending
+              ? m.linked_undo_address()
+              : m.linked_reset_shared_value()}
+            {#if pending}
+              <span role="status" class="text-muted-foreground self-center text-xs"
+                >{m.linked_name_inherit_pending()}</span
+              >
+            {/if}
+            <button
+              type="button"
+              aria-label={action + ' · ' + tag}
+              data-tooltip={action}
+              aria-pressed={pending}
+              class="text-primary flex size-10 shrink-0 items-center justify-center rounded-md group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:hover)]:[&:not(:focus-visible):not([aria-pressed=true])]:group-[:not(:hover)]:opacity-0"
+              onclick={() => linkedFields?.profile?.toggle('names', tag)}
+            >
+              {#if pending}
+                <UndoIcon class="size-4" />
+              {:else}
+                <ResetIcon class="size-4" />
+              {/if}
+            </button>
+          {/if}
         {/if}
       </div>
     {/each}
