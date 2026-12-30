@@ -45,6 +45,7 @@ visit(script)
 
 const javascript = ts.transpileModule(
   `
+  const refreshSavedLocation = async () => {};
   const adminCtx = { locationCreation: { clear() {} } };
   let savedLocationNameDraft = {}, draftSelectionSaved = false, draftSelectionBefore = {};
   let isNewFeatureRef = true, draftLocalKind = undefined, pendingNavigationRestore = null;

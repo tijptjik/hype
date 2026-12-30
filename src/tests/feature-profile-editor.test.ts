@@ -29,7 +29,11 @@ beforeEach(() => {
   )
   if (!Element.prototype.getAnimations) Element.prototype.getAnimations = () => []
   // JSDOM has no Web Animations API; exercise motion in the real-browser checks.
-  Element.prototype.animate = () => ({ cancel() {} }) as Animation
+  Element.prototype.animate = () => {
+    const animation = { cancel() {}, onfinish: null as (() => void) | null }
+    queueMicrotask(() => animation.onfinish?.())
+    return animation as unknown as Animation
+  }
   vi.stubGlobal('matchMedia', () => ({
     matches: true,
     addEventListener() {},
@@ -80,10 +84,12 @@ it('opens inline fields, cancels with Escape, commits on blur, and retains rich 
     '<p>Edited <strong>rich</strong></p>',
   )
   expect(state(view.container).values.en.descriptionGen).toBe(false)
-  expect(
-    screen.getByRole('button', { name: 'description en' }).querySelector('strong')
-      ?.textContent,
-  ).toBe('rich')
+  await waitFor(() =>
+    expect(
+      screen.getByRole('button', { name: 'description en' }).querySelector('strong')
+        ?.textContent,
+    ).toBe('rich'),
+  )
 })
 it('locks inherited titles including empty rows and keeps the linked-location actions', async () => {
   const view = render(Fixture)
