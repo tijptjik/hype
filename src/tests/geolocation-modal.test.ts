@@ -48,7 +48,10 @@ beforeEach(() => {
     feature: { geometry: { type: 'Point', coordinates: [114.1, 22.3] } },
   }
   mocks.draft.updateField.mockImplementation((key, value) => {
-    mocks.draft.current = { feature: { ...mocks.draft.current.feature, [key]: value } }
+    mocks.draft.current = {
+      ...mocks.draft.current,
+      feature: { ...mocks.draft.current.feature, [key]: value },
+    }
   })
 })
 afterEach(cleanup)
@@ -78,6 +81,16 @@ it('uses the selected pin and accepts localized street labels without replacing 
     '堅尼地道3號',
     'zhHant',
   )
+  expect(mocks.draft.setMode).toHaveBeenCalledWith('parents')
+})
+
+it('returns to the card when the draft already has a layer', async () => {
+  Object.assign(mocks.draft.current, { layerId: 'selected' })
+  mocks.lookup.mockResolvedValue(result)
+  const view = render(GeoLocationModal, { getMapCenter: () => [114.16, 22.28] })
+  await fireEvent.click(view.getByText('new_feature__select_location'))
+  await waitFor(() => expect(view.getByDisplayValue('3 Kennedy Rd')).toBeTruthy())
+  await fireEvent.click(view.getByText('close_shy_jurgen_cook'))
   expect(mocks.draft.setMode).toHaveBeenCalledWith('card')
 })
 
@@ -288,7 +301,7 @@ it('recovers from an unresolved tile wait without a nearest address fallback', a
       target: { value: 'Manual address' },
     })
     await fireEvent.click(view.getByText('close_shy_jurgen_cook'))
-    expect(mocks.draft.setMode).toHaveBeenCalledWith('card')
+    expect(mocks.draft.setMode).toHaveBeenCalledWith('parents')
   } finally {
     vi.useRealTimers()
   }
