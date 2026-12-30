@@ -71,12 +71,18 @@ export function streetDisplayName(value: string, locale: LocaleKey): string {
 
 /** Normalize English address names when reading provider data.
  * @param value Provider name. @param locale Name language.
+ * @param preserveUppercase Keep all-caps building and complex titles supplied by editors.
  * @returns Title-cased uniform English text; mixed-case names and Chinese retain their casing.
  * @remarks Preserve intentional mixed-case branding and uppercase Roman numerals.
  */
-export function addressName(value: string, locale: LocaleKey): string {
+export function addressName(
+  value: string,
+  locale: LocaleKey,
+  preserveUppercase = false,
+): string {
   if (
     locale !== 'en' ||
+    (preserveUppercase && value === value.toUpperCase()) ||
     (value !== value.toUpperCase() && value !== value.toLowerCase())
   )
     return value

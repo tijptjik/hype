@@ -237,14 +237,15 @@ export function getAddressLocale(
   const data = address.source.rawSource.data as
     | { attributes?: { i18n?: Record<string, unknown> } }
     | undefined
+  const authored =
+    address.association?.content ??
+    address.canonical?.content ??
+    address.source.canonical?.content ??
+    address.source.authored
+  // Stored Location names can be intentionally uppercase, unlike uniform provider labels.
+  const stored = authored?.i18n[ADDRESS_LOCALES[locale]]
   const parsed = addressLocaleRecordSchema.safeParse(
-    (
-      address.association?.content ??
-      address.canonical?.content ??
-      address.source.canonical?.content ??
-      address.source.authored
-    )?.i18n[ADDRESS_LOCALES[locale]] ??
-      data?.attributes?.i18n?.[ADDRESS_LOCALES[locale]],
+    stored ?? data?.attributes?.i18n?.[ADDRESS_LOCALES[locale]],
   )
   const result: Partial<Record<AddressField, string | boolean | null>> = {}
   if (parsed.success)
@@ -254,7 +255,7 @@ export function getAddressLocale(
         result[key] =
           typeof value === 'string' &&
           (key === 'buildingName' || key === 'premisesName')
-            ? addressName(value, locale)
+            ? addressName(value, locale, stored != null)
             : value
     }
   // Selected inventory supplies defaults; local floor/unit corrections remain independent.
@@ -265,11 +266,6 @@ export function getAddressLocale(
     result.floorExpression = unit.floorExpression
     result.unitExpression = unit.unitExpression
   }
-  const authored =
-    address.association?.content ??
-    address.canonical?.content ??
-    address.source.canonical?.content ??
-    address.source.authored
   const localUnit = authored?.unit
   const localExpressions = authored?.unitI18n[ADDRESS_LOCALES[locale]]
   if (localUnit) {

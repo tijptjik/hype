@@ -9,6 +9,7 @@ import {
   invalidateAddressLocation,
   setAddressOverride,
 } from '#lib/addresses/featureAddress.js'
+import { localAddressContent, localAddressDraft } from '#lib/addresses/locationDraft.js'
 import { parseGeocodeResult } from '#lib/api/external/geocoding.js'
 
 function fixture() {
@@ -195,6 +196,20 @@ describe('canonical feature addresses', () => {
     expect(result.addressMeta.address?.source.status).toBe('unresolved')
     expect(result.addressMeta.address?.matchStatus).toBe('ambiguous')
     expect(result.i18n.en.addressProperties).toEqual({})
+  })
+  it('retains uppercase building and complex names through Location edits and reloads', () => {
+    let draft = emptyFeatureAddress()
+    draft = setAddressOverride(draft, 'en', 'buildingName', 'ABC WEST')
+    draft = setAddressOverride(draft, 'en', 'premisesName', 'PMQ')
+    draft = setAddressOverride(draft, 'en', 'streetName', 'ABERDEEN STREET')
+    const saved = localAddressContent(draft)
+    const reopened = localAddressDraft(JSON.parse(JSON.stringify(saved)))
+    expect(getAddressLocale(reopened, 'en')).toMatchObject({
+      buildingName: 'ABC WEST',
+      premisesName: 'PMQ',
+    })
+    expect(getAddressDisplay(reopened, 'en')).toBe('ABC WEST, PMQ, Aberdeen Street')
+    expect(localAddressContent(reopened).i18n.en).toEqual(saved.i18n.en)
   })
   it('normalizes provider building and premises names before fields and composed output consume them', () => {
     const address = emptyFeatureAddress()
