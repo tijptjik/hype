@@ -539,7 +539,15 @@ export async function prepareFeatureLocationFormCorrection(
         ...priorPins.filter(pin => !fields.includes(pin.field)),
         ...fields.map(field => ({ field, revision: shared.id })),
       ],
-      ...(patch.location ? { locationSharedRevision: shared.id } : {}),
+      retainedFacts: Object.fromEntries(
+        Object.entries(association.acceptancePolicy?.retainedFacts ?? {}).filter(
+          ([key]) =>
+            !fields.includes(key) && !(key === 'group' && fields.includes('groupId')),
+        ),
+      ),
+      ...(patch.location
+        ? { locationSharedRevision: shared.id, retainedPosition: {} }
+        : {}),
       lastSharedRevision: shared.id,
     }
   }
@@ -582,6 +590,17 @@ export async function prepareFeatureLocationFormCorrection(
         }
       } else Object.assign(merged, { [field]: overrides[field] })
     }
+    // A reset accepts only the requested fields. Other pending Organisation edits stay unaccepted.
+    // A policy may have retired an override for this link only. Do not restore it from the Organisation on an unrelated save.
+    const sameHead =
+      current &&
+      current.revision === original.factsOrganisationRevision &&
+      current.revision === original.locationOrganisationRevision
+    const accepted = FeatureLocationOverridesSchema.parse(
+      input.reset || sameHead || original.acceptancePolicy?.linkRules
+        ? overrides
+        : merged,
+    )
     overrides = FeatureLocationOverridesSchema.parse(merged)
     queries.push(
       prepareRevisionCheck(
@@ -600,7 +619,8 @@ export async function prepareFeatureLocationFormCorrection(
       provenance: { kind: 'feature-staff-edit', featureId: input.featureId },
     })
     queries.push(...write.queries, prepareRevisionCheck(db, write.guard))
-    association.acceptedOverrides = overrides as typeof association.acceptedOverrides
+    association.acceptedOverrides = accepted as typeof association.acceptedOverrides
+    overrides = accepted
     association.factsOrganisationRevision = write.revision
     association.locationOrganisationRevision = write.revision
     authorized = true

@@ -27,6 +27,7 @@ address.source.fallbackDisplay = {
     isDirty={false}
     onMapCandidates={() => {}}
     onAddressSelected={() => {}}
+    onPolicyEdit={() => {}}
     onSourceUpdate={async () => {}}
   >
     {#snippet children(
