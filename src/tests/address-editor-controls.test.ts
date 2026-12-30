@@ -28,6 +28,10 @@ vi.mock('#lib/i18n.js', async original => ({
   translateText: async (_source: string, target: string, values: string[]) =>
     values.map(value => `${target}: ${value}`),
 }))
+// The restore fixture mounts a brand picker whose debounced search needs a client runtime.
+vi.mock('#lib/api/identityCatalogue.remote.js', () => ({
+  findIdentityCatalogue: async () => [],
+}))
 vi.mock('#lib/api/division.remote.js', () => ({
   getAddressDivisionContext: () =>
     Promise.resolve({ available: true, memberships: [], options: [] }),
