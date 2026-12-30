@@ -15,7 +15,7 @@ import SimpleTooltip from '#lib/bits/core/tooltip/SimpleTooltip.svelte'
 import SearchIcon from 'virtual:icons/proicons/search'
 import ChevronDownIcon from 'virtual:icons/lucide/chevron-down'
 // COMPONENTS
-import { getLinkedFields } from '../linkedFields/linkedFields.svelte.js'
+import { getOriginals } from '../localLocationAddress/originals.js'
 import AddressMap from './AddressMap.svelte'
 import AddressEditorLayout from './AddressEditorLayout.svelte'
 import AddressDisplayField from './AddressDisplayField.svelte'
@@ -303,12 +303,7 @@ const units = $derived(getAddressUnits(divisionAddress, getLocaleKey()))
 // A pin refinement keeps the accepted venue. Leave stale evidence intact for lookup and save.
 const showStaleNotice = $derived(
   address.matchStatus === 'stale' &&
-    !(
-      retainedSharedVenue &&
-      !isLocationReplacementDraft &&
-      address.association?.mode === 'linked' &&
-      address.association.lookup === 'matched'
-    ),
+    !(retainedSharedVenue && !isLocationReplacementDraft),
 )
 
 /** Formats the idle field without rounding its editable or stored value.
@@ -395,7 +390,15 @@ async function enterCoordinates(event: KeyboardEvent): Promise<void> {
 $effect(() => {
   onMapControlsChange?.(locationMapControls)
 })
-const linkedFields = getLinkedFields()
+const originalSource = getOriginals()
+// Compare the displayed pin, including unsaved moves and staged restores, with accepted evidence.
+const markerDiffers = $derived.by(() => {
+  const source = originalSource?.()
+  const pin = source?.position?.geometry.coordinates
+  return Boolean(
+    source?.shared && pin && pin.some((value, index) => value !== coordinates[index]),
+  )
+})
 </script>
 
 {#snippet expandedCoordinatesControl()}
@@ -499,7 +502,9 @@ const linkedFields = getLinkedFields()
         triggerClass="rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-primary"
         triggerProps={{
           role: 'button',
-          'aria-label': m.location_review_coordinates(),
+          'aria-label': markerDiffers
+            ? m.location_review_coordinates() + ' · ' + m.feature_address_overridden()
+            : m.location_review_coordinates(),
           onkeydown: enterCoordinates,
         }}
         contentProps={{
@@ -514,13 +519,14 @@ const linkedFields = getLinkedFields()
         {#snippet trigger()}
           <span
             bind:this={coordinatesTrigger}
-            class="text-muted-foreground hover:bg-primary/10 hover:text-primary flex size-10 items-center justify-center rounded-lg transition"
+            class="text-muted-foreground hover:bg-primary/10 hover:text-primary relative flex size-10 items-center justify-center rounded-lg transition"
             data-compact-coordinates
           >
             <SatelliteIcon class="size-5" aria-hidden="true" />
-            {#if !isEditing && linkedFields?.addressReset?.available('geometry')}
+            {#if markerDiffers}
               <span
-                class="ml-1 size-1.5 rounded-full bg-current"
+                data-marker-dot
+                class="bg-primary absolute top-1.5 right-1.5 size-1.5 rounded-full"
                 role="img"
                 aria-label={m.feature_address_overridden()}
               ></span>
@@ -602,7 +608,7 @@ const linkedFields = getLinkedFields()
         {address}
         locale={displayLocale}
         displayText={primaryDisplay?.(addressLocaleState.selectedLocales[0] ?? 'en')}
-        isEditing={isEditing && !primaryDisplay}
+        isEditing={false}
         alignEnd={false}
         scrollWhenConstrained={true}
         {onChange}
@@ -848,7 +854,7 @@ const linkedFields = getLinkedFields()
       {divisions}
       {address}
       {isEditing}
-      hideDisplayAddress={displayAddressInToolbar}
+      hideDisplayAddress={displayAddressInToolbar && !isEditing}
       bind:translations
       {show3dAddressOptions}
       {hasLocation}

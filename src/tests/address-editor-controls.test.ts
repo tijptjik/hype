@@ -41,7 +41,9 @@ vi.mock('#lib/addresses/nameCatalogue.js', async original => ({
     },
   ],
 }))
+const originalAnimate = Element.prototype.animate
 beforeEach(() => {
+  Element.prototype.animate = () => ({ cancel() {} }) as Animation
   vi.useRealTimers()
   // JSDOM has no animation engine; real-browser checks exercise both directions.
   vi.stubGlobal('matchMedia', () => ({
@@ -60,6 +62,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  Element.prototype.animate = originalAnimate
   vi.unstubAllGlobals()
 })
 it('always exposes the display address, unlocks custom text and regenerates on relock', async () => {
@@ -156,11 +159,11 @@ it('keeps the toolbar display and translations synchronized with address compone
   expect(view.queryByText('Shared across languages')).toBeNull()
   expect(view.queryByText('For example: 25, 25A, 25–27.')).toBeNull()
   await fireEvent.click(view.getByRole('button', { name: 'Multilingual' }))
-  expect(view.queryByRole('textbox', { name: 'Display address · zh-hant' })).toBeNull()
+  const rows = view.container.querySelectorAll<HTMLElement>('[data-display-locale]')
+  expect(rows).toHaveLength(3)
+  expect(within(rows[1]).getByRole('textbox')).toHaveAttribute('readonly')
   await fireEvent.click(
-    within(
-      view.getByText('Display address', { selector: 'legend' }).closest('fieldset')!,
-    ).getAllByRole('button', { name: 'Write a custom display address' })[0],
+    within(rows[1]).getByRole('button', { name: 'Write a custom display address' }),
   )
   const translated = view.getByRole('textbox', {
     name: 'Display address · zh-hant',
@@ -278,7 +281,7 @@ it.each([false, true])(
     const unit = view.container
       .querySelector('#address-en-unitExpression')!
       .closest('fieldset')!
-    await fireEvent.click(within(unit).getByRole('button', { name: 'Use source' }))
+    await fireEvent.click(within(unit).getByRole('button', { name: 'Remove: Unit' }))
     await waitFor(() =>
       expect(tray.parentElement).toHaveAttribute('aria-hidden', 'false'),
     )
@@ -288,7 +291,7 @@ it.each([false, true])(
   },
 )
 
-it('keeps actions beside the label and clears an active block reference before offering reset', async () => {
+it('keeps a single block action beside the label and dismisses an empty reference', async () => {
   const view = render(FormFixture, { displayAddressInToolbar: true })
   await fireEvent.click(view.getByRole('button', { name: 'Block' }))
   const input = view.container.querySelector(
@@ -296,20 +299,20 @@ it('keeps actions beside the label and clears an active block reference before o
   ) as HTMLInputElement
   const field = input.closest('fieldset')!
   expect(
-    within(field).getByRole('button', { name: 'Use source' }).closest('legend'),
+    within(field).getByRole('button', { name: 'Remove: Block' }).closest('legend'),
   ).toBeTruthy()
   await fireEvent.focus(input)
   await fireEvent.input(input, { target: { value: 'A' } })
-  expect(within(field).queryByRole('button', { name: 'Use source' })).toBeNull()
+  expect(within(field).queryByRole('button', { name: 'Remove: Block' })).toBeNull()
   expect(
-    within(field).getByRole('button', { name: 'Clear' }).closest('legend'),
+    within(field).getByRole('button', { name: 'Clear: Block' }).closest('legend'),
   ).toBeTruthy()
   await fireEvent.blur(input)
-  expect(within(field).getByRole('button', { name: 'Use source' })).toBeTruthy()
+  expect(within(field).getByRole('button', { name: 'Clear: Block' })).toBeTruthy()
   await fireEvent.focus(input)
-  await fireEvent.click(within(field).getByRole('button', { name: 'Clear' }))
+  await fireEvent.click(within(field).getByRole('button', { name: 'Clear: Block' }))
   expect(input.value).toBe('')
-  expect(within(field).getByRole('button', { name: 'Use source' })).toBeTruthy()
+  expect(within(field).getByRole('button', { name: 'Remove: Block' })).toBeTruthy()
   expect(view.getByRole('combobox', { name: 'Block type' })).toHaveTextContent('Block')
 })
 
@@ -318,7 +321,9 @@ it('dismisses an explicitly added empty building name', async () => {
   await fireEvent.click(view.getByRole('button', { name: 'Building name' }))
   const input = view.getByRole('combobox', { name: 'Building name' })
   await fireEvent.click(
-    within(input.closest('fieldset')!).getByRole('button', { name: 'Clear' }),
+    within(input.closest('fieldset')!).getByRole('button', {
+      name: 'Remove: Building name',
+    }),
   )
   expect(view.queryByRole('combobox', { name: 'Building name' })).toBeNull()
   expect(view.getByRole('button', { name: 'Building name' })).toBeTruthy()
@@ -350,7 +355,7 @@ it('extracts a typed floor term on blur and explains the selected type', async (
   ).toBeTruthy()
 })
 
-it('clears a populated source street while keeping its reset available', async () => {
+it('clears a populated street while keeping a replacement input available', async () => {
   const view = render(Fixture, {
     initialAddress: structurePlaceAddress(
       emptyFeatureAddress({ en: '25 Lyndhurst Terrace' }),
@@ -367,7 +372,7 @@ it('clears a populated source street while keeping its reset available', async (
   expect(view.getByRole('combobox', { name: 'Street name' })).toBeTruthy()
 })
 
-it('restores the establishment street after clearing its selection', async () => {
+it('dismisses an explicitly cleared street without restoring the original', async () => {
   const view = render(Fixture, {
     initialAddress: structurePlaceAddress(
       emptyFeatureAddress({ en: '25 Lyndhurst Terrace' }),
@@ -384,9 +389,10 @@ it('restores the establishment street after clearing its selection', async () =>
     .getByRole('combobox', { name: 'Street name' })
     .closest('fieldset')!
   await fireEvent.click(
-    within(restoredField).getByRole('button', { name: 'Use source' }),
+    within(restoredField).getByRole('button', { name: 'Remove: Street name' }),
   )
-  expect(view.getByRole('button', { name: 'Replace: Lyndhurst Terrace' })).toBeTruthy()
+  expect(view.queryByRole('button', { name: 'Replace: Lyndhurst Terrace' })).toBeNull()
+  expect(view.getByRole('button', { name: 'Street name' })).toBeTruthy()
   expect(view.queryByRole('combobox', { name: 'Street name' })).toBeNull()
 })
 
@@ -400,10 +406,14 @@ it('keeps the street-number action visible and restores the establishment number
   const input = view.getByRole('textbox', { name: 'Street number' }) as HTMLInputElement
   const field = input.closest('fieldset')!
   expect(
-    within(field).getByRole('button', { name: 'Clear' }).closest('legend'),
+    within(field)
+      .getByRole('button', { name: 'Clear: Street number' })
+      .closest('legend'),
   ).toBeTruthy()
   await fireEvent.input(input, { target: { value: '18' } })
-  await fireEvent.click(within(field).getByRole('button', { name: 'Use source' }))
+  await fireEvent.click(
+    within(field).getByRole('button', { name: 'Reset: Street number' }),
+  )
   expect(input.value).toBe('25')
 })
 
@@ -700,10 +710,22 @@ it('translates empty Part languages from the single control beside its heading',
   ).toBeNull()
   await fireEvent.click(source)
   await waitFor(() => {
-    expect(view.getByDisplayValue('zh-hant: Backdoor')).toBeInTheDocument()
-    expect(view.getByDisplayValue('zh-hans: Backdoor')).toBeInTheDocument()
+    expect(
+      within(
+        view.container.querySelector<HTMLElement>('[data-address-group=unitPortion]')!,
+      ).getByDisplayValue('zh-hant: Backdoor'),
+    ).toBeInTheDocument()
+    expect(
+      within(
+        view.container.querySelector<HTMLElement>('[data-address-group=unitPortion]')!,
+      ).getByDisplayValue('zh-hans: Backdoor'),
+    ).toBeInTheDocument()
   })
-  expect(view.getByDisplayValue('Backdoor')).toBeInTheDocument()
+  expect(
+    within(
+      view.container.querySelector<HTMLElement>('[data-address-group=unitPortion]')!,
+    ).getByDisplayValue('Backdoor'),
+  ).toBeInTheDocument()
 })
 
 it('swaps the block inputs and composed address with the order button', async () => {
@@ -756,15 +778,18 @@ it.each([false, true])(
         view.getByRole('button', { name: 'Access hints: from 繁中' }),
       ).toBeInTheDocument()
     await fireEvent.click(source)
+    const hints = within(
+      view.container.querySelector<HTMLElement>('[data-address-group=accessHint]')!,
+    )
     await waitFor(() => {
       expect(
-        view.getByDisplayValue(
+        hints.getByText(
           chineseFilled ? 'Existing entrance hint' : 'zh-hant: Side entrance',
         ),
       ).toBeInTheDocument()
-      expect(view.getByDisplayValue('zh-hans: Side entrance')).toBeInTheDocument()
+      expect(hints.getByText('zh-hans: Side entrance')).toBeInTheDocument()
     })
-    expect(view.getByDisplayValue('Side entrance')).toBeInTheDocument()
+    expect(hints.getByText('Side entrance')).toBeInTheDocument()
   },
 )
 
@@ -839,7 +864,7 @@ it('reorders localized address rows without changing their values', async () => 
   )
 })
 
-it('uses the first ordered locale in the toolbar and leaves the others in the form', async () => {
+it('uses the first ordered locale in the toolbar and stacks every language in the form', async () => {
   const initialAddress = emptyFeatureAddress()
   initialAddress.overrides = {
     en: { formattedAddress: 'English address' },
@@ -863,9 +888,12 @@ it('uses the first ordered locale in the toolbar and leaves the others in the fo
   expect(toolbar).toHaveTextContent('繁體地址')
   expect(toolbar).not.toHaveTextContent('English address')
   const details = view.container.querySelector('section[aria-label="Location"]')!
-  expect(details).toHaveTextContent('English address')
-  expect(details).toHaveTextContent('简体地址')
-  expect(details).not.toHaveTextContent('繁體地址')
+  expect(
+    Array.from(
+      details.querySelectorAll<HTMLTextAreaElement>('[data-display-locale] textarea'),
+      input => input.value,
+    ),
+  ).toEqual(['English address', '繁體地址', '简体地址'])
 })
 
 it('shows retained display addresses beneath the viewer heading when no structured fields exist', async () => {
@@ -1012,7 +1040,7 @@ it('shows shared address components once and retains only distinct localized val
   expect(values('streetName')).toHaveLength(2)
 })
 
-it('shows only reset in the name heading when a source building name changes', async () => {
+it('offers remove instead of reset after explicitly clearing the source building name', async () => {
   const address = emptyFeatureAddress()
   address.source.rawSource = {
     data: { attributes: { i18n: { en: { buildingName: 'Wah Koon Building' } } } },
@@ -1022,19 +1050,20 @@ it('shows only reset in the name heading when a source building name changes', a
     '[data-address-group="buildingName"]',
   ) as HTMLElement
   expect(group).toBeTruthy()
-  expect(within(group).queryByRole('button', { name: 'Use source' })).toBeNull()
+  expect(
+    within(group).queryByRole('button', { name: 'Reset: Building name' }),
+  ).toBeNull()
   await fireEvent.click(
     within(group).getByRole('button', { name: 'Clear: Building name' }),
   )
-  const reset = view
-    .getByRole('combobox', { name: 'Building name' })
-    .closest('fieldset')!
-    .querySelector('legend button') as HTMLButtonElement
-  expect(reset).toBeTruthy()
-  expect(reset.getAttribute('aria-label')).toBe('Use source')
-  await fireEvent.click(reset)
-  expect(view.getByRole('button', { name: 'Replace: Wah Koon Building' })).toBeTruthy()
-  expect(within(group).queryByRole('button', { name: 'Use source' })).toBeNull()
+  expect(
+    within(group).queryByRole('button', { name: 'Reset: Building name' }),
+  ).toBeNull()
+  await fireEvent.click(
+    within(group).getByRole('button', { name: 'Remove: Building name' }),
+  )
+  expect(view.queryByRole('button', { name: 'Replace: Wah Koon Building' })).toBeNull()
+  expect(view.getByRole('button', { name: 'Building name' })).toBeTruthy()
 })
 
 it('accepts a custom name only in the edited language and restores all baseline names', async () => {
@@ -1064,7 +1093,68 @@ it('accepts a custom name only in the edited language and restores all baseline 
   const group = view.container.querySelector(
     '[data-address-group="buildingName"]',
   ) as HTMLElement
-  await fireEvent.click(within(group).getByRole('button', { name: 'Use source' }))
+  await fireEvent.click(
+    within(group).getByRole('button', { name: 'Reset: Building name' }),
+  )
   expect(view.getByRole('button', { name: 'Replace: Baseline Building' })).toBeTruthy()
-  expect(within(group).queryByRole('button', { name: 'Use source' })).toBeNull()
+  expect(
+    within(group).queryByRole('button', { name: 'Reset: Building name' }),
+  ).toBeNull()
+})
+
+it('shows linked name translations in the read-only Location tab without address translations', async () => {
+  const view = render(Fixture, {
+    initialAddress: emptyFeatureAddress(),
+    establishmentIdentity: true,
+    isEditing: false,
+    activeLocationNames: { en: 'Bookshop', 'zh-Hant': '書店', 'zh-Hans': '书店' },
+  })
+  const toggle = view.getByRole('button', { name: 'Multilingual' })
+  expect(view.queryByText('書店')).toBeNull()
+  await fireEvent.click(toggle)
+  expect(view.getByText('書店').lang).toBe('zh-Hant')
+  expect(view.getByText('书店').lang).toBe('zh-Hans')
+  await fireEvent.click(toggle)
+  expect(view.queryByText('书店')).toBeNull()
+})
+
+it('keeps explicitly named locales with identical spelling inside the address card', async () => {
+  const initialAddress = emptyFeatureAddress()
+  initialAddress.overrides = {
+    en: { buildingName: 'Building' },
+    'zh-hant': { formattedAddress: '街道' },
+  }
+  const name = '10 Chancery Lane Gallery'
+  const view = render(Fixture, {
+    initialAddress,
+    establishmentIdentity: true,
+    isEditing: false,
+    activeLocationNames: { en: name, 'zh-hant': name, 'zh-Hans': name, fr: '  ' },
+  })
+  await fireEvent.click(view.getByRole('button', { name: 'Multilingual' }))
+  const first = view.container.querySelector(
+    '[data-address-parts] > section:first-child',
+  )
+  expect(first?.querySelector('h3')?.textContent?.trim()).toBe('Establishment')
+  expect(first?.querySelector('svg')).toBeTruthy()
+  expect(
+    Array.from(first?.querySelectorAll('bdi') ?? [], node => [
+      node.lang,
+      node.textContent,
+    ]),
+  ).toEqual([
+    ['zh-Hant', name],
+    ['zh-Hans', name],
+  ])
+  expect(first?.nextElementSibling?.getAttribute('data-address-block')).toBe('display')
+})
+it('omits the header fallback and does not synthesize missing name rows', async () => {
+  const view = render(Fixture, {
+    initialAddress: emptyFeatureAddress(),
+    establishmentIdentity: true,
+    isEditing: false,
+    activeLocationNames: { en: '', 'zh-hant': '書店', 'zh-Hans': ' ' },
+  })
+  await fireEvent.click(view.getByRole('button', { name: 'Multilingual' }))
+  expect(view.container.querySelector('[data-location-name-summary]')).toBeNull()
 })

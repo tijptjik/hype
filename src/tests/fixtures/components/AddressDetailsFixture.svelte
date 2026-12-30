@@ -10,11 +10,15 @@ let {
   onSuggestStreetNumber,
   suggestionKey = '',
   establishmentIdentity = false,
+  isEditing = true,
+  activeLocationNames = {},
 }: {
   initialAddress: FeatureAddress
   onSuggestStreetNumber?: () => Promise<string | null>
   suggestionKey?: string
   establishmentIdentity?: boolean
+  isEditing?: boolean
+  activeLocationNames?: Record<string, string>
 } = $props()
 setResponsiveCtx()
 // The fixture owns one draft, just like either address form.
@@ -30,6 +34,7 @@ let address = $state(initialAddress)
   {onSuggestStreetNumber}
   {suggestionKey}
   {address}
-  isEditing={true}
+  {isEditing}
+  {activeLocationNames}
   onChange={next => (address = next)}
 />

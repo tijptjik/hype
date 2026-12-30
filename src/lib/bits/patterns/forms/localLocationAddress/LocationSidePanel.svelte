@@ -35,12 +35,29 @@ const labels = $derived({
 /** Count the rendered actions or data items, including conditional metadata while collapsed. */
 function observeItems(node: HTMLElement, view: View) {
   const update = () => {
+    const previous = counts[view]
     counts[view] = node.querySelectorAll(
-      view === 'fields' ? 'button' : 'dt,h3,[data-record-item]',
+      view === 'fields'
+        ? 'button:not([hidden]):not([disabled])'
+        : 'dt,h3,[data-record-item]',
     ).length
+    // Leave focus on the newly added editor. A temporary busy/disabled state is not exhaustion.
+    if (
+      view === 'fields' &&
+      previous > 0 &&
+      counts.fields === 0 &&
+      !node.querySelector('button[disabled]') &&
+      active === 'fields' &&
+      open
+    )
+      toggle?.()
   }
   const observer = new MutationObserver(update)
-  observer.observe(node, { childList: true, subtree: true })
+  observer.observe(node, {
+    childList: true,
+    subtree: true,
+    attributeFilter: ['disabled', 'hidden'],
+  })
   update()
   return () => observer.disconnect()
 }
@@ -70,6 +87,7 @@ async function switchPanel(view: View) {
         <button
           type="button"
           id={uid + '-open-' + view}
+          disabled={view === 'fields' && !counts.fields}
           aria-expanded="false"
           aria-controls={uid + '-' + view}
           class="text-muted-foreground hover:text-primary flex flex-col items-center gap-2 py-3 text-xs"
@@ -135,6 +153,7 @@ async function switchPanel(view: View) {
       {#each views as view}
         <button
           type="button"
+          disabled={view === 'fields' && !counts.fields}
           aria-pressed={active === view}
           aria-controls={uid + '-' + view}
           class="text-muted-foreground hover:text-primary aria-pressed:bg-primary/10 aria-pressed:text-primary h-8 min-w-0 px-1 text-xs font-medium"

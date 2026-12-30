@@ -28,6 +28,7 @@ let {
   locale,
   showLocale = false,
   prominent = false,
+  streetPrefix,
   detached = false,
   onSelect,
   onCustom,
@@ -40,6 +41,7 @@ let {
   label: string
   locale: LocaleKey
   showLocale?: boolean
+  streetPrefix?: string
   prominent?: boolean
   detached?: boolean
   onClear?: () => void
@@ -257,6 +259,18 @@ function revealMenu(node: HTMLElement): { destroy: () => void } {
 </script>
 
 <div bind:this={pickerRoot} class="flex min-w-0 flex-1 items-center gap-2">
+  {#if streetPrefix !== undefined}
+    <span
+      data-street-prefix
+      class="text-muted-foreground ml-2 flex w-7 shrink-0 items-center justify-center font-mono text-xs"
+    >
+      {#if streetPrefix}
+        {streetPrefix}
+      {:else}
+        <StreetIcon class="size-7" aria-hidden="true" />
+      {/if}
+    </span>
+  {/if}
   {#if showLocale}
     <span
       aria-hidden="true"
@@ -273,9 +287,11 @@ function revealMenu(node: HTMLElement): { destroy: () => void } {
           bind:this={selection}
           type="button"
           aria-label={`${m.replace()}: ${displayValue}`}
-          class="group/tile grid min-w-0 flex-1 {prominent
-            ? 'grid-cols-[1.75rem_minmax(0,1fr)]'
-            : 'grid-cols-[1rem_minmax(0,1fr)]'} items-center gap-x-2 rounded-md px-2 py-1.5 text-left focus-visible:outline-none"
+          class="group/tile grid min-w-0 flex-1 {streetPrefix !== undefined
+            ? 'grid-cols-[0_minmax(0,1fr)] gap-x-0! pl-0!'
+            : prominent
+              ? 'grid-cols-[1.75rem_minmax(0,1fr)]'
+              : 'grid-cols-[1rem_minmax(0,1fr)]'} items-center gap-x-2 rounded-md px-2 py-1.5 text-left focus-visible:outline-none"
           onclick={() => void replace()}
         >
           {#if family === 'buildings'}
@@ -284,7 +300,7 @@ function revealMenu(node: HTMLElement): { destroy: () => void } {
                 ? 'size-7'
                 : 'size-4'}"
             />
-          {:else}
+          {:else if streetPrefix === undefined}
             <StreetIcon
               class="text-muted-foreground col-start-1 row-start-1 {prominent
                 ? 'size-7'

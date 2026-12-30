@@ -1,4 +1,12 @@
 <script lang="ts">
+// LOCATION EVIDENCE
+import ProviderOriginalDot from '#lib/bits/patterns/forms/localLocationAddress/ProviderOriginalDot.svelte'
+import {
+  getOriginals,
+  addressOriginal,
+} from '#lib/bits/patterns/forms/localLocationAddress/originals.js'
+const originalSource = getOriginals()
+
 // SVELTE
 import { slide } from 'svelte/transition'
 import { flip } from 'svelte/animate'
@@ -8,6 +16,10 @@ import { MediaQuery } from 'svelte/reactivity'
 // I18N
 import { m } from '#lib/i18n.js'
 
+// LOCATION IDENTITY
+import LocationIcon from '#lib/bits/custom/locationIcon/LocationIcon.svelte'
+import { LocationKindSchema } from '#lib/locations/kinds.js'
+import { locationKindLabel } from '#lib/locations/kinds.i18n.js'
 // ICONS
 import MarkerIcon from 'virtual:icons/lucide/map-pin'
 import UnitIcon from 'virtual:icons/lucide/door-open'
@@ -31,6 +43,9 @@ import type { EditableAddressField } from '#lib/addresses/addressExpressions.js'
 import type { LocaleKey } from '#lib/types.js'
 
 let {
+  animateLocales = true,
+  divisions = [],
+  locationKind,
   address,
   locales,
   primaryLocale,
@@ -38,14 +53,19 @@ let {
   groups,
   labels,
   buildingStreets = [],
+  nameRows = [],
   displayRows = [],
   displayStale = false,
   addressOverrideFields,
 }: {
+  animateLocales?: boolean
   buildingStreets?: BuildingStreet[]
+  nameRows?: { tag: string; value: string }[]
   displayRows?: { tag: string; value: string }[]
   displayStale?: boolean
   addressOverrideFields?: AddressOverrideFields
+  divisions?: import('#lib/addresses/divisions.js').AddressDivision[]
+  locationKind?: string
   address: FeatureAddress
   locales: { tag: string; key?: LocaleKey }[]
   primaryLocale: string
@@ -54,7 +74,11 @@ let {
   labels: Record<EditableAddressField, string>
 } = $props()
 
+const kind = $derived(LocationKindSchema.catch('unknown').parse(locationKind))
 const reducedMotion = new MediaQuery('(prefers-reduced-motion: reduce)')
+
+// Async address hydration is not a locale reorder. FLIP would include the entire map height change.
+const duration = $derived(animateLocales && !reducedMotion.current ? 200 : 0)
 
 const icons = {
   unitPortion: UnitIcon,
@@ -145,7 +169,8 @@ const sections = $derived(
 </script>
 
 {#snippet overrideDot(field: EditableAddressField, rows: { tag: string }[])}
-  {#if showsAddressOverride(addressOverrideFields, address, field, rows)}
+  {#if !originalSource?.()?.position &&
+    showsAddressOverride(addressOverrideFields, address, field, rows)}
     <span
       class="bg-primary/70 ml-1 inline-block size-1.5 rounded-full align-middle"
       data-address-override
@@ -155,63 +180,97 @@ const sections = $derived(
   {/if}
 {/snippet}
 
-{#if sections.length || displayRows.length}
+{#snippet localizedSection(names: boolean, rows: { tag: string; value: string }[])}
+  {#if rows.length}
+    <section
+      transition:slide={{
+        duration,
+        easing: cubicInOut,
+      }}
+      class="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-3 px-4 py-4"
+      data-address-block={names ? 'names' : 'display'}
+      data-location-name-summary={names || undefined}
+      data-address-display-values={!names || undefined}
+      class:opacity-50={!names && displayStale}
+      class:grayscale={!names && displayStale}
+    >
+      {#if names}
+        <LocationIcon {kind} class="text-muted-foreground mt-0.5 size-4" />
+      {:else}
+        <MarkerIcon class="text-muted-foreground mt-0.5 size-4" aria-hidden="true" />
+      {/if}
+      <div class="min-w-0 space-y-3">
+        <h3
+          class="text-muted-foreground text-xs font-semibold tracking-wide capitalize"
+        >
+          {#if names}
+            {kind === 'unknown' ? m.field_name() : locationKindLabel(kind)}
+          {:else}
+            {m.feature_address_formattedAddress()}{@render overrideDot(
+              'formattedAddress',
+              rows,
+            )}
+          {/if}
+        </h3>
+        <div class="flex min-w-0 flex-col gap-1">
+          {#each rows as { tag, value } (tag)}
+            <p
+              animate:flip={{ duration }}
+              transition:slide={{
+                duration,
+                easing: cubicInOut,
+              }}
+              lang={tag}
+              class="flex min-w-0 items-baseline gap-2 text-sm leading-relaxed font-medium"
+            >
+              {#if names || tag !== primaryLocale}
+                <span class="text-muted-foreground shrink-0 font-mono text-xs"
+                  >{shortLocaleLabel(tag)}</span
+                >
+              {/if}
+              {#if names}
+                <bdi lang={tag} class="min-w-0 break-words whitespace-normal"
+                  >{value}</bdi
+                >
+              {:else}
+                <span class="min-w-0 break-words whitespace-normal"
+                  >{value}<ProviderOriginalDot
+                    field="formattedAddress"
+                    shared={originalSource?.()?.shared}
+                    original={addressOriginal(
+                      originalSource?.(),
+                      address,
+                      locales.find(item => item.tag === tag)?.key,
+                      'formattedAddress',
+                      divisions,
+                      locationKind,
+                    )}
+                    {value}
+                  /></span
+                >
+              {/if}
+            </p>
+          {/each}
+        </div>
+      </div>
+    </section>
+  {/if}
+{/snippet}
+
+{#if sections.length || displayRows.length || nameRows.length}
   <div
-    transition:slide={{ duration: reducedMotion.current ? 0 : 200, easing: cubicInOut }}
+    transition:slide={{ duration, easing: cubicInOut }}
     class="border-border/70 divide-border/60 @container min-w-0 divide-y overflow-hidden rounded-xl border"
     data-address-parts
   >
-    {#if displayRows.length}
-      <section
-        transition:slide={{
-          duration: reducedMotion.current ? 0 : 200,
-          easing: cubicInOut,
-        }}
-        class="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-3 px-4 py-4"
-        data-address-block="display"
-        data-address-display-values
-        class:opacity-50={displayStale}
-        class:grayscale={displayStale}
-      >
-        <MarkerIcon class="text-muted-foreground mt-0.5 size-4" aria-hidden="true" />
-        <div class="min-w-0 space-y-3">
-          <h3
-            class="text-muted-foreground text-xs font-semibold tracking-wide capitalize"
-          >
-            {m.feature_address_formattedAddress()}{@render overrideDot(
-              'formattedAddress',
-              displayRows,
-            )}
-          </h3>
-          <div class="flex min-w-0 flex-col gap-1">
-            {#each displayRows as { tag, value } (tag)}
-              <p
-                animate:flip={{ duration: reducedMotion.current ? 0 : 200 }}
-                transition:slide={{
-                  duration: reducedMotion.current ? 0 : 200,
-                  easing: cubicInOut,
-                }}
-                lang={tag}
-                class="flex min-w-0 items-baseline gap-2 text-sm leading-relaxed font-medium"
-              >
-                {#if tag !== primaryLocale}
-                  <span class="text-muted-foreground shrink-0 font-mono text-xs"
-                    >{shortLocaleLabel(tag)}</span
-                  >
-                {/if}
-                <span class="min-w-0 break-words whitespace-normal">{value}</span>
-              </p>
-            {/each}
-          </div>
-        </div>
-      </section>
-    {/if}
+    {@render localizedSection(true, nameRows)}
+    {@render localizedSection(false, displayRows)}
     {#each sections as section (section.key)}
       <section
         data-address-block={section.key}
-        animate:flip={{ duration: reducedMotion.current ? 0 : 200 }}
+        animate:flip={{ duration }}
         transition:slide={{
-          duration: reducedMotion.current ? 0 : 200,
+          duration,
           easing: cubicInOut,
         }}
         class="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-3 px-4 py-4"
@@ -237,9 +296,9 @@ const sections = $derived(
                   </dt>
                   {#each values as { tag, value } (tag)}
                     <dd
-                      animate:flip={{ duration: reducedMotion.current ? 0 : 200 }}
+                      animate:flip={{ duration }}
                       transition:slide={{
-                        duration: reducedMotion.current ? 0 : 200,
+                        duration,
                         easing: cubicInOut,
                       }}
                       lang={tag}
@@ -250,7 +309,19 @@ const sections = $derived(
                           >{shortLocaleLabel(tag)}</span
                         >
                       {/if}
-                      <span class="min-w-0 break-words whitespace-normal">{value}</span>
+                      <span class="min-w-0 break-words whitespace-normal"
+                        >{value}<ProviderOriginalDot
+                          {field}
+                          shared={originalSource?.()?.shared}
+                          original={addressOriginal(
+                            originalSource?.(),
+                            address,
+                            locales.find(item => item.tag === tag)?.key,
+                            field,
+                          )}
+                          {value}
+                        /></span
+                      >
                     </dd>
                   {/each}
                 </div>

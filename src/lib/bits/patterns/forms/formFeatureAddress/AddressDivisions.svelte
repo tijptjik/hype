@@ -1,4 +1,9 @@
 <script lang="ts">
+// LOCATION EVIDENCE
+import ProviderOriginalDot from '#lib/bits/patterns/forms/localLocationAddress/ProviderOriginalDot.svelte'
+import { getOriginals } from '#lib/bits/patterns/forms/localLocationAddress/originals.js'
+const originalSource = getOriginals()
+
 // SVELTE
 import { slide } from 'svelte/transition'
 import { prefersReducedMotion } from 'svelte/motion'
@@ -76,6 +81,23 @@ const divisions = $derived(context ? effectiveAddressDivisions(context, override
 $effect(() => {
   if (context?.available && !stale)
     onResolved?.({ coordinates: JSON.parse(key), divisions })
+})
+// Compare only user-selectable locality paths with the resolved geography at this marker.
+const originalLocality = $derived.by(() => {
+  const source = originalSource?.()?.position?.address
+  if (!source || !context || stale || !Array.isArray(overrides.localityPath)) return
+  const before = effectiveAddressDivisions(context, {
+    ...authoredDivisionOverrides(source.authored),
+    ...source.divisionOverrides,
+  })
+  const names = (rows: AddressDivision[]) =>
+    rows
+      .filter(row =>
+        Object.values(SUBJECTIVE_DIVISIONS).some(kind => row.class === kind),
+      )
+      .map(row => addressDivisionName(row, getLocaleKey()))
+      .join(' · ')
+  return { before: names(before), after: names(divisions) }
 })
 const groups = $derived(groupAddressDivisions(divisions))
 const groupLabels = $derived({
@@ -316,6 +338,14 @@ let localityEditor: AddressLocalityEditor | undefined = $state()
                 class="text-muted-foreground pt-1.5 text-xs font-medium tracking-wide"
               >
                 {groupLabels[group.key]}
+                {#if group.key === 'locality' && originalLocality}
+                  <ProviderOriginalDot
+                    field="locality"
+                    shared={originalSource?.()?.shared}
+                    original={originalLocality.before}
+                    value={originalLocality.after}
+                  />
+                {/if}
               </h3>
               {#if isEditing && group.key === 'locality'}
                 <button
