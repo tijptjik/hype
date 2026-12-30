@@ -302,18 +302,19 @@ const SectionIcon = $derived(
             ? row.parentLocationId === locationId
               ? 'Contains'
               : 'Part of'
-            : 'Operates in'}</span
+            : row.isOperator
+              ? row.containerLocationId
+                ? 'Operates in'
+                : 'Address'
+              : 'Operator'}</span
         >
       {/if}
       {#each table === 'locationMembership'
         ? [row.parentLocationId === locationId ? 'childLocationId' : 'parentLocationId']
         : table === 'locationOccupancy'
-          ? ['establishmentLocationId', 'containerLocationId']
-          : ['locationId'] as endpoint, endpointIndex}
+          ? [row.isOperator ? 'containerLocationId' : 'establishmentLocationId']
+          : ['locationId'] as endpoint}
         {#if row[endpoint]}
-          {#if endpointIndex > 0}
-            <span aria-hidden="true" class="text-muted-foreground">→</span>
-          {/if}
           <a
             class="min-w-0 font-medium break-words whitespace-normal hover:underline"
             href={`/admin/locations/${row[endpoint]}${organisationId ? `?organisation=${encodeURIComponent(organisationId)}` : ''}`}
@@ -321,6 +322,11 @@ const SectionIcon = $derived(
           >
         {/if}
       {/each}
+      {#if table === 'locationOccupancy' && row.addressRevisionId}
+        <span class="min-w-0 font-medium break-words whitespace-normal"
+          >{String(row.addressLabel || 'Address unavailable')}</span
+        >
+      {/if}
       <span class="text-muted-foreground"
         >{String(
           row.assertionState === 'suppressed'

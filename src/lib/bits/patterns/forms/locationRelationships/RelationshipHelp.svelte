@@ -6,7 +6,11 @@ import { Popover } from 'bits-ui'
 // ICONS
 import HelpIcon from 'virtual:icons/proicons/question-circle'
 
-let { label, children }: { label: string; children: Snippet } = $props()
+let {
+  label,
+  accessibleName,
+  children,
+}: { label: string; accessibleName?: string; children: Snippet } = $props()
 let open = $state(false)
 const id = $props.id()
 </script>
@@ -16,7 +20,7 @@ const id = $props.id()
     type="button"
     openOnHover
     openDelay={200}
-    aria-label={`Help with ${label}`}
+    aria-label={accessibleName ?? `Help with ${label}`}
     aria-describedby={open ? id : undefined}
     onfocus={event => {
       if (event.currentTarget.matches(':focus-visible')) open = true

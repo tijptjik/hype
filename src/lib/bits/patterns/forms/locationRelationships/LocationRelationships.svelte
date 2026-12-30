@@ -234,8 +234,11 @@ async function save(
 <section class="divide-border/60 min-w-0 divide-y" aria-label="Location relationships">
   <div class="flex flex-wrap items-center justify-between gap-x-4 pb-2">
     <div class="flex items-center gap-1">
-      <h3 class="flex items-center gap-2 text-base font-semibold">
-        <RelationshipsIcon aria-hidden="true" class="size-5" />Relationships
+      <h3 class="flex min-h-10 items-center gap-2 text-lg font-semibold">
+        <RelationshipsIcon
+          aria-hidden="true"
+          class="text-primary size-5"
+        />Relationships
       </h3>
       <RelationshipHelp label="Relationships">
         <p>

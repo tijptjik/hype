@@ -3,6 +3,8 @@ import { sql, type SQL } from 'drizzle-orm'
 // DOMAIN
 import { readLocationFacts } from '#lib/locations/factsSnapshot.js'
 // SERVICES
+import { readProjectLocationOwner } from './locationScope'
+import { currentPeriod } from './operatingPeriods'
 import { assertFeatureIntentLocation } from './featureIntentPolicy'
 import { readFeatureLocationBaseline } from './locationBaseline'
 import { prepareFeatureLocationAssociationWrite } from './locationAssociation'
@@ -144,7 +146,17 @@ export async function acceptReconciliationLocation(
   const revision = curation?.id ?? head?.id ?? null
   const facts = curation?.facts ?? shared.facts
   // Adopt the shared source without seeding old names, addresses or other values into Organisation corrections.
+  const period =
+    baseline.baseline.address.association?.mode === 'manual'
+      ? null
+      : await currentPeriod(
+          db,
+          input.locationId,
+          await readProjectLocationOwner(db, input.projectId),
+          facts,
+        )
   const write = prepareFeatureLocationAssociationWrite(db, {
+    ...period?.binding,
     featureId: input.featureId,
     projectId: input.projectId,
     locationId: input.locationId,
@@ -164,13 +176,13 @@ export async function acceptReconciliationLocation(
       lastSharedRevision: revision,
       factsSharedFields: [],
     },
-    additionalGuard: input.scopeGuard,
+    additionalGuard: sql`(${input.scopeGuard}) AND (${period?.guard ?? sql`1`})`,
   })
   const projection = await prepareLinkedLocationProjection(db, {
     featureId: input.featureId,
     projectId: input.projectId,
     revision: write.version,
-    facts,
+    facts: period?.facts ?? facts,
     overrides,
   })
   const capture = await prepareFeatureLocationAssociationCapture(db, {

@@ -34,6 +34,8 @@ import {
 } from '#lib/locations/placement.js'
 import { createFeatureSpatialIndex } from '#lib/map/featureSpatial.js'
 // SERVICES
+import { operatingPeriods, selectedPeriod } from './operatingPeriods'
+import { prepareFeatureLocationAssociationCapture } from './featureLocationAssociationRevision'
 import { getProjectLocationSettings } from './location'
 import { getLayerRelocationSettings } from './layerLocationPolicy'
 import { relationshipScopeSql } from './locationRelationships'
@@ -170,6 +172,12 @@ export async function assessLocationPlacement(db: Database, input: Target) {
     readOrganisationLocation(db, scope, binding.locationId),
   ])
   const custom = linkPolicy(binding.acceptancePolicy?.linkRules)
+  // Following community corrections by default is not consent to move an existing Feature.
+  const explicitMove = Boolean(
+    custom.community?.address ||
+      settings.policy.sameSources ||
+      settings.policy.community,
+  )
   settings.policy = adoptionPolicy(settings.policy, custom)
   if (!layerSettings || layerSettings.projectId !== input.projectId) return null
   let occupancyEvidence: PlacementEvidence['occupancyEvidence'] = []
@@ -383,7 +391,8 @@ export async function assessLocationPlacement(db: Database, input: Target) {
   // Canonical updates may change the unit independently, and a move can exceed the link's distance limit.
   const rules = locationRulesForOrigin(settings.policy, changeOrigin)
   // Occupancy itself counts as an address change, even within the same building.
-  let placementRule = rules.address
+  let placementRule =
+    kind === 'relocation' && !explicitMove ? ('fixed' as const) : rules.address
   if ((placementRule === 'follow' || placementRule === 'replace') && content?.success) {
     const previous = oldAddress.canonical?.content ?? oldAddress.source.authored
     const unitChanged =
@@ -955,6 +964,81 @@ export async function decideLocationPlacement(
     : { status: 'conflict' as const }
 }
 
+/**
+ * Pin a legacy link to the known former period before evaluating a new destination.
+ * @param db Request database. @param input Persisted Feature, subject and organisation.
+ * @returns Nothing. The guarded association capture changes no Feature address, marker or policies.
+ */
+async function retainFormerPeriod(
+  db: Database,
+  input: {
+    featureId: string
+    projectId: string
+    locationId: string
+    scope: string
+    actorId: string
+  },
+): Promise<void> {
+  const row = await db
+    .select({
+      binding: featureLocation,
+      geometry: feature.geometry,
+      modifiedAt: feature.modifiedAt,
+    })
+    .from(featureLocation)
+    .innerJoin(feature, eq(feature.id, featureLocation.featureId))
+    .where(
+      and(
+        eq(featureLocation.featureId, input.featureId),
+        eq(featureLocation.locationId, input.locationId),
+        sql`${featureLocation.occupancyRevisionId} IS NULL`,
+      ),
+    )
+    .get()
+  if (!row || row.geometry?.type !== 'Point') return
+  const { binding, geometry, modifiedAt } = row
+  if (
+    Array.isArray(binding.acceptancePolicy?.areaIds) &&
+    binding.acceptancePolicy.areaIds.length
+  )
+    return
+  const { choices, guard: periodsGuard } = await operatingPeriods(
+    db,
+    input.locationId,
+    input.scope,
+  )
+  const former = await selectedPeriod(db, choices, { ...binding, geometry })
+  if (former?.state !== 'former') return
+  // Changing any source or the owning organisation invalidates the entire write.
+  const guard = sql`(${periodsGuard}) AND EXISTS(SELECT 1 FROM feature f JOIN project p ON p.id=f.projectId
+    JOIN featureLocation b ON b.featureId=f.id WHERE f.id=${input.featureId} AND f.isDraft=0
+    AND f.projectId=${input.projectId} AND p.organisationId=${input.scope}
+    AND f.modifiedAt=${modifiedAt} AND b.version=${binding.version})`
+  const write = prepareFeatureLocationAssociationWrite(db, {
+    ...input,
+    expectedRevision: binding.version,
+    expectedFeatureModifiedAt: modifiedAt,
+    factsRevisionId: binding.factsRevisionId,
+    locationRevisionId: binding.locationRevisionId,
+    overrides: binding.overrides,
+    occupancyRevisionId: former.id,
+    addressRevisionId: former.canonical.revisionId,
+    acceptedGeometry: binding.acceptedGeometry ?? geometry,
+    acceptanceProposalId: binding.acceptanceProposalId ?? undefined,
+    additionalGuard: guard,
+  })
+  const capture = await prepareFeatureLocationAssociationCapture(db, {
+    association: write.input,
+    version: write.version,
+    guard,
+  })
+  await executeRevisionBatch(db, guard, [
+    ...capture.before,
+    write.query,
+    ...capture.after,
+  ])
+}
+
 /** Scan a bounded page of affected associations; retries reuse proposals and durable decisions.
  * @param db Request database. @param input Relationship subject or canonical address target and cursor.
  * @returns Continuation cursor and counts; caller resumes until nextCursor is null.
@@ -982,6 +1066,12 @@ export async function reconcileLocationPlacements(
         sql`SELECT organisationId FROM project WHERE id=${row.projectId}`,
       )
       if (!scope) continue
+      await retainFormerPeriod(db, {
+        ...row,
+        locationId: input.locationId,
+        scope: scope.organisationId,
+        actorId: input.actorId,
+      })
       const heads = await db.all<{ id: string }>(
         sql`SELECT r.id FROM locationOccupancyHead r WHERE ${canonicalLocationSQL(sql`r.establishmentLocationId`)}=${input.locationId} AND r.assertionState='asserted' AND r.occupancyState IN ('current','unconfirmed') AND ${relationshipScopeSql('locationOccupancy', scope.organisationId)} ORDER BY r.recordedAt DESC,r.id LIMIT 2`,
       )
