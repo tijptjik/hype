@@ -733,6 +733,17 @@ export async function prepareFeatureLocationFormCorrection(
         throw new Error('LOCATION_CHANGED')
       if (equalLocationValue(beforeOverrides[field] ?? null, overrides[field] ?? null))
         continue
+      // A Feature can retain a private address even though its pinned Organisation
+      // already inherits. Release only the link in this case, without editing the head.
+      if (
+        field === 'location' &&
+        (resetAddress || resetMarker) &&
+        current &&
+        current.revision === original.locationOrganisationRevision &&
+        (current.overrides.location?.mode ?? 'inherit') === 'inherit' &&
+        overrides.location?.mode === 'inherit'
+      )
+        continue
       if (
         field === 'location' &&
         current &&

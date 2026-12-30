@@ -19,6 +19,9 @@ import { prepareFeatureLocationFormCorrection } from '#lib/db/services/featureLo
 import { readLocationResetSources } from '#lib/db/services/locationReset.js'
 import type { Database } from '#lib/types.js'
 
+vi.mock('#lib/db/services/automaticAddress', () => ({
+  automaticDivisions: async () => [],
+}))
 vi.mock('#lib/db/services/locationShared', () => ({
   sharedLocationFacts: vi.fn(async () => ({
     facts: { names: { en: 'Community', fr: 'Communauté' } },
@@ -713,6 +716,102 @@ describe('Feature form Location correction revisions', () => {
       }),
     )
   })
+  it.each(['same', 'newer', 'different', 'stale-link'] as const)(
+    'validates the retained Feature address reset (%s)',
+    async state => {
+      const { previous, content } = setup()
+      const link = required(previous.placement.location)
+      const geometry = {
+        type: 'Point' as const,
+        coordinates: [114, 22] as [number, number],
+      }
+      const address = emptyFeatureAddress({ en: 'Shared street' }).source
+      const facts = {
+        names: { en: 'Place' },
+        phoneNumber: [],
+        brands: [],
+        location: { geometry, address },
+      }
+      link.occupancyRevisionId = null
+      link.addressRevisionId = null
+      link.memberships = []
+      link.locationOrganisationRevision = 'accepted'
+      link.acceptedOverrides = {
+        location: {
+          mode: 'override',
+          scope: 'address',
+          value: {
+            geometry,
+            address: JSON.parse(
+              JSON.stringify(emptyFeatureAddress({ en: 'Private street' }).source),
+            ),
+          },
+        },
+        phoneNumber: { mode: 'override', value: [] },
+      }
+      content.placement.location = structuredClone(link)
+      content.placement.addressMeta = {
+        address: JSON.parse(
+          JSON.stringify(emptyFeatureAddress({ en: 'Unsaved draft' })),
+        ),
+      }
+      const sources = { facts, locationFacts: facts }
+      vi.mocked(readLocationResetSources).mockResolvedValue(sources as never)
+      vi.mocked(readOrganisationLocation).mockResolvedValue({
+        revision: state === 'newer' ? 'changed' : 'accepted',
+        overrides: {
+          location:
+            state === 'different'
+              ? { mode: 'override', scope: 'address', value: { geometry, address } }
+              : { mode: 'inherit' },
+        },
+      })
+      const run = () =>
+        prepareFeatureLocationFormCorrection(
+          { get: async () => ({ projectId: 'project' }) } as unknown as Database,
+          {
+            featureId: 'feature',
+            organisationId: 'org',
+            actorId: 'actor',
+            guard: sql`1`,
+            previous,
+            content,
+            reset: {
+              expectedRevision:
+                state === 'stale-link' ? 'old' : link.associationVersion,
+              names: [],
+              phoneNumber: false,
+              location: false,
+              address: true,
+            },
+            authorizeOrganisation: async () => {},
+          },
+        )
+      try {
+        if (state !== 'same') {
+          await expect(run()).rejects.toThrow('LOCATION_CHANGED')
+          expect(prepareOrganisationLocationWrite).not.toHaveBeenCalled()
+          return
+        }
+        await run()
+        expect(content.placement.location.acceptedOverrides).toMatchObject({
+          location: { mode: 'inherit' },
+          phoneNumber: { mode: 'override', value: [] },
+        })
+        expect(content.placement.location.associationVersion).not.toBe(
+          link.associationVersion,
+        )
+        expect(content.placement.addressMeta?.address).toMatchObject({
+          source: address,
+        })
+        expect(content.placement.geometry).toEqual(previous.placement.geometry)
+        expect(prepareSharedLocationCorrection).not.toHaveBeenCalled()
+      } finally {
+        vi.mocked(readOrganisationLocation).mockResolvedValue(null)
+        vi.mocked(readLocationResetSources).mockReset()
+      }
+    },
+  )
   it('rejects a reset when the organisation replaced that suppression after acceptance', async () => {
     const { previous, content } = setup()
     for (const data of [previous, content])
