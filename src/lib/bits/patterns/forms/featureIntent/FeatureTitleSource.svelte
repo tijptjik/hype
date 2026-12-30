@@ -5,6 +5,8 @@ import { tick } from 'svelte'
 import { Dialog } from 'bits-ui'
 // I18N
 import { m } from '#lib/i18n.js'
+// BITS
+import Badge from '#lib/bits/custom/badge/Badge.svelte'
 // COMPONENTS
 import FeatureTitleTemplate from './FeatureTitleTemplate.svelte'
 // TYPES
@@ -64,11 +66,12 @@ async function customize(event: MouseEvent): Promise<void> {
     data-title-source
   >
     <span class="text-muted-foreground inline-flex min-h-7 items-center">
-      {#if custom}
-        {m.feature_title_custom()}
-      {:else if template}
-        {m.feature_title_template()}
-        {#if fromLocation}
+      {#if custom || template}
+        <Badge
+          text={custom ? m.feature_title_custom() : m.feature_title_from_template()}
+          class="mr-1 px-2 py-0.5 text-[10px] tracking-wider"
+        />
+        {#if !custom && fromLocation}
           · {m.feature_name_derived_help()}
         {/if}
       {:else if fromLocation}

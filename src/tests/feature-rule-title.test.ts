@@ -4,12 +4,15 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import FeatureTitleSource from '#lib/bits/patterns/forms/featureIntent/FeatureTitleSource.svelte'
 import Fixture from './fixtures/components/FeatureRuleTitleFixture.svelte'
 import { required } from './fixtures/required'
+const originalAnimate = Element.prototype.animate
 afterEach(() => {
+  Element.prototype.animate = originalAnimate
   cleanup()
   vi.unstubAllGlobals()
 })
 beforeEach(() => {
   vi.useRealTimers()
+  Element.prototype.animate = () => ({ cancel() {} }) as Animation
   vi.stubGlobal(
     'ResizeObserver',
     class {
@@ -47,23 +50,27 @@ it('edits the resolved title without changing the submitted base and restores in
   await fireEvent.input(input, { target: { value: 'Independent title' } })
   await fireEvent.keyDown(input, { key: 'Enter' })
   expect(screen.getByText('Independent title')).toBeTruthy()
-  expect(screen.getByText('Custom title')).toBeTruthy()
+  expect(screen.getByText('Custom')).toBeTruthy()
   await fireEvent.click(screen.getByRole('button', { name: 'Use template' }))
   expect(screen.getByText('Garden — donor')).toBeTruthy()
-  expect(screen.getByText('Template · From location')).toBeTruthy()
+  expect(
+    screen
+      .getByText('From template')
+      .parentElement?.textContent?.includes('From location'),
+  ).toBeTruthy()
 })
 
 it('keeps other languages automatic when one title is customized', async () => {
   const { container } = render(Fixture, { multilingual: true })
   await fireEvent.click(screen.getAllByRole('button', { name: 'Customize title' })[0])
   await screen.findByRole('textbox', { name: 'Title · English' })
-  expect(screen.getByText('Custom title')).toBeTruthy()
+  expect(screen.getByText('Custom')).toBeTruthy()
   expect(
     container.querySelector('[data-profile-locale="zh-Hant"]')?.textContent,
-  ).toContain('Template · From location')
+  ).toContain('From template')
   expect(screen.queryByRole('button', { name: 'Title · 繁體中文' })).toBeNull()
   await fireEvent.click(screen.getByRole('button', { name: 'Use template' }))
-  expect(screen.queryByText('Custom title')).toBeNull()
+  expect(screen.queryByText('Custom')).toBeNull()
 })
 
 it('distinguishes direct location inheritance from a feature-based template', () => {
@@ -86,7 +93,7 @@ it('distinguishes direct location inheritance from a feature-based template', ()
   expect(screen.queryByRole('button', { name: 'Customize title' })).toBeNull()
   direct.unmount()
   render(FeatureTitleSource, { ...actions, rule: { base: 'feature', conditions: [] } })
-  expect(screen.getByText('Template')).toBeTruthy()
+  expect(screen.getByText('From template')).toBeTruthy()
   expect(screen.getByRole('button', { name: 'Customize title' })).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Go to location' })).toBeNull()
 })
@@ -106,10 +113,14 @@ it('removes Location provenance after detachment while retaining the registered 
     onRestore: vi.fn(),
     onLocation: vi.fn(),
   })
-  expect(screen.getByText('Template · From location')).toBeTruthy()
+  expect(
+    screen
+      .getByText('From template')
+      .parentElement?.textContent?.includes('From location'),
+  ).toBeTruthy()
   expect(screen.getByRole('button', { name: 'Go to location' })).toBeTruthy()
   await view.rerender({ fromLocation: false })
-  expect(screen.getByText('Template')).toBeTruthy()
+  expect(screen.getByText('From template')).toBeTruthy()
   expect(screen.queryByText(/From location/)).toBeNull()
   expect(screen.queryByRole('button', { name: 'Go to location' })).toBeNull()
   // The legacy condition inspector cannot explain a registered expression.
