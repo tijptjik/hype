@@ -109,6 +109,10 @@ it('deduplicates bilingual and English evidence without hiding different streets
 })
 
 it.each([
+  ['74', '74–74A'],
+  ['74A', '74–74A'],
+  ['74B', '74A–74C'],
+  ['9', '8–10A'],
   ['8', '8–10'],
   ['9', '8 - 10'],
   ['10', '8‑10'],
@@ -126,7 +130,12 @@ it.each([
   ['11', '8-10', 'Chancery Lane'],
   ['10A', '8-10', 'Chancery Lane'],
   ['9', '8/10', 'Chancery Lane'],
-  ['9', '8–10A', 'Chancery Lane'],
+  ['73', '74–74A', 'Chancery Lane'],
+  ['74B', '74–74A', 'Chancery Lane'],
+  ['75', '74–74A', 'Chancery Lane'],
+  ['74', '74A–74C', 'Chancery Lane'],
+  ['74', '74–74A', 'Ladder Street'],
+  ['74', '74 & 74A', 'Chancery Lane'],
   ['10', '8–10', 'Ladder Street'],
   ['10', '8–10', ''],
 ])('retains number disagreement for %s vs %s on %s', (value, range, street) => {

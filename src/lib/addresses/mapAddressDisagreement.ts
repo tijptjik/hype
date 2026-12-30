@@ -6,7 +6,11 @@ import {
 } from './featureAddress'
 import { normalizeNameSearch } from './nameSearch'
 import { addressComparisonName, applyAddressAbbreviations } from './formatting'
-import { formatStreetNumber, parseStreetNumber } from './streetNumber.js'
+import {
+  compareStreetNumbers,
+  formatStreetNumber,
+  parseStreetNumber,
+} from './streetNumber.js'
 
 export type MapAddressDisagreement = {
   field: 'building' | 'block' | 'number' | 'street'
@@ -14,7 +18,7 @@ export type MapAddressDisagreement = {
   mapped: string
 }
 
-/** Check a single civic number against an inclusive numeric footprint range.
+/** Check a single civic number against an inclusive footprint range with optional suffixes.
  * @param selected Specific number already on the Feature. @param mapped Containing footprint number.
  * @returns Whether the footprint includes the number without inferring suffixes or expanding pairs.
  */
@@ -30,9 +34,9 @@ function containsHouseNumber(selected: string, mapped: string): boolean {
     return false
   const value = current.number.from,
     { from, to } = range.number
-  if (!value || !from || !to || ![value, from, to].every(part => /^\d+$/.test(part)))
-    return false
-  return BigInt(from) <= BigInt(value) && BigInt(value) <= BigInt(to)
+  if (!value || !from || !to) return false
+  // Compare single endpoints in civic order (74 < 74A < 74B < 75), never as pairs.
+  return compareStreetNumbers(from, value) <= 0 && compareStreetNumbers(value, to) <= 0
 }
 
 /** Compare explicit containing-building evidence with the selected address.

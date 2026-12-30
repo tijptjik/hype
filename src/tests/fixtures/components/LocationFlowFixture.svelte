@@ -6,6 +6,7 @@ import DraftSearch from '#lib/bits/patterns/forms/featureLocation/DraftFeatureLo
 import Maplet from '#lib/bits/patterns/maps/Maplet.svelte'
 import MapAddressConflict from '#lib/bits/patterns/forms/formFeatureAddress/MapAddressConflict.svelte'
 // ADDRESS
+import { mapAddressDisagreements } from '#lib/addresses/mapAddressDisagreement.js'
 import { emptyFeatureAddress } from '#lib/addresses/featureAddress.js'
 import { localAddressDraft } from '#lib/addresses/locationDraft.js'
 import { createLocalLocationAddress } from '#lib/addresses/localLocationAddress.js'
@@ -76,7 +77,13 @@ onMount(() => {
 function move(): void {
   address = { ...address, coordinates: destination, matchStatus: 'stale' }
   search.syncSelectedAddress(address)
-  moving = true
+  // The 74 Hollywood Road fixture lands inside a broader footprint on the same street.
+  moving =
+    address.source.authored?.i18n.en?.buildingNumberExpression === '74'
+      ? Boolean(
+          mapAddressDisagreements(address, [], '74–74A', ['Hollywood Road']).length,
+        )
+      : true
 }
 /** Ignore the suggestion without changing the selected address or marker.
  * @returns Nothing; the source search rows remain unchanged.
