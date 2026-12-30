@@ -64,3 +64,15 @@ template uses Book title alone. Migration 0317 aligns the four editions, 0318 ad
 Hardcover, 0319 adds [reviewed metadata](edition-evidence.md) and 0320 adds
 [verified Bookazine links](bookazine.md). Refresh stock labels when rechecking the
 retailer. They reflect the dated review.
+
+## Global People references
+
+Migration 0330 records the original project's organisation for each new identity,
+including bulk inserts. Existing IDs, profile history and image grants stay intact.
+
+For confirmed cross-project translators, pass `--person-map PATH` to
+`scripts/eln/translator_people.py`. Supply a local JSON object mapping credited names to
+reviewed person IDs. The importer accepts published global profiles and the project's
+own private profiles. It never equates two projects' people by name alone. Existing
+lineups are left intact on replay. The portrait importer skips other projects' profiles
+because a credit does not grant permission to edit the person.
