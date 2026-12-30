@@ -5,7 +5,7 @@ import { resolveFeatureLocation } from '#lib/locations/resolve.js'
 import type { LocationFacts, FeatureLocationOverrides } from '#lib/locations/model.js'
 // SERVICES
 import { effectiveLocationNamesSQL } from './locationNameProjection'
-import { locationFactsFieldSql } from './locationFactsSql'
+import { locationFactsFieldSql, projectionConstant } from './locationFactsSql'
 import { sharedLocationFacts } from './locationShared'
 import type { Database } from '#lib/types.js'
 
@@ -33,18 +33,19 @@ export async function locationReadFields(
   )
   const overrides = sql`(SELECT overrides FROM organisationLocationHead WHERE locationId=${id} AND organisationId=${organisationId})`
   /** Resolve a fixed field below Organisation overrides. @param field Known field. @returns Hype effective value. */
+  // Both coordinate filters repeat this projection. Reserve D1 bindings for runtime values.
   const shared = (field: ProjectedLocationField): SQL => {
     const source =
       field === 'names' && translations?.n
         ? sql`(SELECT json_group_object(locale,name) FROM locationRevisionI18n WHERE revisionId=${revisionId} AND name IS NOT NULL)`
         : locationFactsFieldSql(facts, field)
     if (!storage?.n) return source
-    const entry = sql`(SELECT json_extract(corrections,${`$.${field}`}) FROM locationSharedHead WHERE locationId=${id})`
-    return sql`CASE WHEN json_extract(${entry},'$.supersededBy') IS NULL THEN CASE json_extract(${entry},'$.choice.mode') WHEN 'override' THEN json_extract(${entry},'$.choice.value') WHEN 'clear' THEN ${field === 'names' ? '{}' : null} ELSE ${source} END ELSE ${source} END`
+    const entry = sql`(SELECT json_extract(corrections,${projectionConstant(`$.${field}`)}) FROM locationSharedHead WHERE locationId=${id})`
+    return sql`CASE WHEN json_extract(${entry},'$.supersededBy') IS NULL THEN CASE json_extract(${entry},'$.choice.mode') WHEN 'override' THEN json_extract(${entry},'$.choice.value') WHEN 'clear' THEN ${projectionConstant(field === 'names' ? '{}' : null)} ELSE ${source} END ELSE ${source} END`
   }
   /** Ignore follow-policy overrides when their underlying evidence changed. @param field Known field. @param value Hype value. @returns Applicable override object. */
-  const applicable = (field: string, value: SQL): SQL =>
-    sql`CASE WHEN json_extract(${overrides},${`$.freshness.${field}.mode`})='follow' AND json_extract(${overrides},${`$.freshness.${field}.original`}) IS NOT ${value} THEN NULL ELSE json_extract(${overrides},${`$.${field}`}) END`
+  const applicable = (field: ProjectedLocationField, value: SQL): SQL =>
+    sql`CASE WHEN json_extract(${overrides},${projectionConstant(`$.freshness.${field}.mode`)})='follow' AND json_extract(${overrides},${projectionConstant(`$.freshness.${field}.original`)}) IS NOT ${value} THEN NULL ELSE json_extract(${overrides},${projectionConstant(`$.${field}`)}) END`
   const names = shared('names'),
     choices = applicable('names', names)
   const result = {} as Record<ProjectedLocationField, SQL>
