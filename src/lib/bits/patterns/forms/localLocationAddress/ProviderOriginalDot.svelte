@@ -9,6 +9,7 @@ import SaanSeoiMarkIcon from '#lib/bits/patterns/cards/resourceCard/components/S
 
 let {
   profile = false,
+  override = false,
   portrait,
   original,
   field = 'name',
@@ -18,6 +19,7 @@ let {
   disabled = false,
 }: {
   profile?: boolean
+  override?: boolean
   portrait?: string
   field?: string
   shared?: boolean
@@ -39,7 +41,8 @@ const supplied = $derived(
 )
 </script>
 
-{#if supplied && (profile || onLocate || (value !== undefined && original !== value))}
+{#if supplied &&
+  (override || profile || onLocate || (value !== undefined && original !== value))}
   <Tooltip.Provider delayDuration={400}>
     <Tooltip.Root bind:open disableCloseOnTriggerClick={profile}>
       <Tooltip.Trigger

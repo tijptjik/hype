@@ -65,7 +65,7 @@ onMount(() => {
           { ...UNKNOWN_ACCESSIBILITY, ...original },
           { ...UNKNOWN_ACCESSIBILITY, ...value },
         )}
-      {cleared}
+      cleared={cleared && !populated}
       onAction={action => {
         cleared = action === 'clear'
         if (action === 'remove') onRemove?.()

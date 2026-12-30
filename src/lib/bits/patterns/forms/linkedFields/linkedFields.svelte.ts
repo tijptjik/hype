@@ -46,6 +46,7 @@ export class LinkedFields {
       pending: (field: 'location' | 'geometry') => boolean
       toggle: (field: 'location' | 'geometry') => void
       any: () => boolean
+      discard?: (field: 'location' | 'geometry') => void
     },
     readonly dirty: (field: LinkedField | 'accessibility') => boolean = () => false,
     readonly profile?: {
@@ -53,6 +54,7 @@ export class LinkedFields {
       pending: (field: LinkedField, locale?: string) => boolean
       toggle: (field: 'names' | ContactField, locale?: string) => void
       locales: () => string[]
+      savedName?: (locale: string) => string
     },
     readonly transfer?: {
       canRelease: () => boolean

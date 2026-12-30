@@ -1914,6 +1914,19 @@ function blockTypeFirst(locale: LocaleKey): boolean {
                 <AddressIcon class="text-primary size-5" aria-hidden="true" />
               {/if}{label}
             </h3>
+            {#if linkedFields.addressReset?.discard &&
+              linkedFields.dirty(field) &&
+              !linkedFields.addressReset.available(field)}
+              <button
+                type="button"
+                data-discard={field}
+                class="border-border hover:bg-muted rounded-md border px-2 py-1 text-xs font-medium"
+                aria-label={m.forms__reset() + ' · ' + label}
+                onclick={() => linkedFields?.addressReset?.discard?.(field)}
+              >
+                {m.forms__reset()}
+              </button>
+            {/if}
             {#if linkedFields.addressReset?.available(field)}
               {#if linkedFields.transfer}
                 <LocationTransfer {field} />

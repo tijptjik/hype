@@ -2852,28 +2852,52 @@ function toggleReset(field: TransferField, locale?: string, outward = false): vo
 const linkedFields = provideLinkedFields(
   new LinkedFields(
     () => isEditing && !isNewFeatureRef && Boolean(acceptedNameSource?.current),
-    () => acceptedNameSource?.current?.state !== 'manual',
+    () => Boolean(acceptedNameSource?.current?.canContribute),
     field =>
-      resetting(field)
-        ? 'community'
-        : (draftDestinations[field] ??
-          locationFieldModes?.[field] ??
-          ((
-            field === 'names'
-              ? Object.keys(currentFeatureData.locationNames ?? {}).some(
-                  tag => ownsLinkedValue(field, tag) && !resetting(field, tag),
-                )
-              : ownsLinkedValue(field)
-          )
-            ? 'internal'
-            : acceptedNameSource?.current?.fieldEditModes?.[field]) ??
-          acceptedNameSource?.current?.defaultSaveDestination ??
-          'community'),
+      !acceptedNameSource?.current?.canContribute
+        ? 'internal'
+        : resetting(field)
+          ? 'community'
+          : (draftDestinations[field] ??
+            locationFieldModes?.[field] ??
+            ((
+              field === 'names'
+                ? Object.keys(currentFeatureData.locationNames ?? {}).some(
+                    tag => ownsLinkedValue(field, tag) && !resetting(field, tag),
+                  )
+                : ownsLinkedValue(field)
+            )
+              ? 'internal'
+              : acceptedNameSource?.current?.fieldEditModes?.[field]) ??
+            acceptedNameSource?.current?.defaultSaveDestination ??
+            'community'),
     (fields, mode) => {
       // Destination choices are draft controls, never a reason to submit an unchanged form.
       for (const field of fields) draftDestinations[field] = mode
     },
     {
+      discard: field => {
+        // Restore only the requested draft. Keep unrelated text and cancel late marker lookups.
+        delete draftDestinations[field]
+        mapMoveBefore = null
+        mapPartsRequest++
+        pendingMapAddressChange = mapPartsSuggestion = null
+        if (field === 'location') {
+          updateAddressDraft(savedAddress)
+          return
+        }
+        const keepAddress = linkedFields.dirty('location')
+        updateFeatureData(
+          data => ({
+            ...data,
+            geometry: featureFormSource.data.geometry,
+            addressMeta: keepAddress
+              ? data.addressMeta
+              : featureFormSource.data.addressMeta,
+          }),
+          { revalidate: true },
+        )
+      },
       any: () =>
         Boolean(
           acceptedNameSource?.current?.overrideFields?.some(
@@ -2953,6 +2977,8 @@ const linkedFields = provideLinkedFields(
       pending: resetting,
       toggle: toggleReset,
       locales: () => ownedNameTags,
+      savedName: locale =>
+        acceptedNameSource?.current?.effective.names[canonicalContentTag(locale)] ?? '',
     },
     {
       owned: ownsLinkedValue,
@@ -5047,6 +5073,21 @@ const submittedLocationData = $derived.by(() => {
   // Keep suspended text for Undo without submitting an edit alongside its reset.
   const data = { ...currentFeatureData }
   const destinations = { ...draftDestinations }
+  // Reverted controls must never change a later save. Restrict private-only editors to overrides.
+  for (const field of [
+    'names',
+    'phoneNumber',
+    'emails',
+    'websites',
+    'socials',
+    'brands',
+    'location',
+    'geometry',
+  ] as const) {
+    if (!linkedFields.dirty(field)) delete destinations[field]
+    else if (linkedFields.available() && !linkedFields.canShare())
+      destinations[field] = 'internal'
+  }
   if (pendingReset?.names.length) {
     const names = Object.fromEntries(
       Object.entries(data.locationNames ?? {}).filter(
@@ -6649,7 +6690,7 @@ async function refreshLocationSource(): Promise<void> {
                         undefined)}
                   accessibilityDraftKey={draftResultHistoryId ?? undefined}
                   onAccessibilityDraftChange={!isNewFeatureRef &&
-                  acceptedNameSource?.current?.state !== 'manual'
+                  acceptedNameSource?.current?.canContribute
                     ? value => {
                         if (value && !Object.keys(value).length) return
                         stageLocationProfile({

@@ -192,7 +192,7 @@ onDestroy(() => {
       )}
       <div
         data-name-locale={tag}
-        class="group group/transfer flex min-w-0 flex-wrap items-start gap-2"
+        class="group group/transfer @container/name flex min-w-0 items-center gap-2"
       >
         <span
           data-name-prefix
@@ -266,10 +266,40 @@ onDestroy(() => {
                 </button>
               {/if}
             </div>
+            {#if editable &&
+              sharedOriginals &&
+              linkedFields?.available() &&
+              linkedFields.profile?.savedName &&
+              !linkedFields.profile.owned('names', tag) &&
+              (canonicalNames[tag] ?? '') !== linkedFields.profile.savedName(tag)}
+              <button
+                type="button"
+                class="text-muted-foreground hover:text-primary inline-grid size-8 shrink-0 place-items-center rounded"
+                data-discard="names"
+                aria-label={m.forms__reset() +
+                  ' · ' +
+                  m.field_name() +
+                  ' · ' +
+                  shortLocaleLabel(tag)}
+                title={m.linked_restore()}
+                onclick={() =>
+                  onChange({
+                    ...canonicalNames,
+                    [tag]: linkedFields?.profile?.savedName?.(tag) ?? '',
+                  })}
+              >
+                <ResetIcon class="size-4" aria-hidden="true" />
+              </button>
+            {/if}
             <ProviderOriginalDot
               shared={sharedOriginals}
-              original={providerNames?.[tag]}
-              value={canonicalNames[tag]}
+              original={providerNames?.[tag] ?? (sharedOriginals ? '' : undefined)}
+              override={Boolean(
+                sharedOriginals &&
+                  linkedFields?.profile?.owned('names', tag) &&
+                  !linkedFields.profile.pending('names', tag),
+              )}
+              value={canonicalNames[tag] ?? ''}
             />
           </div>
           {#if translations &&

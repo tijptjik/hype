@@ -44,7 +44,7 @@ test('linked establishment shows address and mobility before brands and communic
   await marker
     .getByRole('button', { name: 'Reset to shared value', exact: true })
     .click()
-  await expect(marker.locator('[data-save-as]')).toBeVisible()
+  await expect(marker.locator('[data-save-as]')).toHaveCount(0)
   await expect(
     page.getByRole('button', { name: 'Reset to shared values', exact: true }),
   ).toBeVisible()
