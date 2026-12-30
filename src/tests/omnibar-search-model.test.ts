@@ -54,6 +54,7 @@ function setup() {
     getActiveCollection: () => null,
     getActiveFeature: () => null,
     view: {
+      account: { user: { isAnonymous: false } },
       scope,
       getUserPreferences: () => ({}),
       layout: { getEffectiveAppMainWidth: () => 390, getAppMainOffsetX: () => 0 },
@@ -287,5 +288,24 @@ it('independently hides building and complex map search results', async () => {
     expect(results()).toEqual([])
   } finally {
     vi.unstubAllGlobals()
+  }
+})
+
+it('asks guests to sign in before an account-only establishment search', () => {
+  const { app, search } = setup()
+  const upgrade = vi.fn()
+  window.addEventListener('hype:upgrade-account', upgrade)
+  try {
+    expect(search().canStartPlaceSearch?.()).toBe(true)
+    expect(upgrade).not.toHaveBeenCalled()
+    Object.assign(app.view.account, { user: { isAnonymous: true } })
+    expect(search().canStartPlaceSearch?.()).toBe(false)
+    expect(upgrade).toHaveBeenCalledWith(
+      expect.objectContaining({
+        detail: expect.objectContaining({ reason: 'contribution' }),
+      }),
+    )
+  } finally {
+    window.removeEventListener('hype:upgrade-account', upgrade)
   }
 })

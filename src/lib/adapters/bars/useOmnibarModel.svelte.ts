@@ -16,6 +16,8 @@ import { stationLines } from '#lib/routing/mtrLines.js'
 import { matchesResourceIndexSearch } from '#lib/resources/indexQuery.js'
 // UI
 import { toast } from 'svelte-sonner'
+// AUTHORIZATION
+import { hasDurableAccount, requestAccountUpgrade } from '#lib/auth/upgrade.js'
 // SERVICES
 import { initAddNewFeature } from '#lib/client/services/feature.js'
 // CONTEXT
@@ -534,6 +536,12 @@ export function useOmnibarModel(
             if (section) section.onSelection(section.results[0].ref)
           },
           onClearSearchOrCloseTray: () => omniCtx.clearSearchOrCloseTray(),
+          // Match the contribution guard before issuing any account-only Place queries.
+          canStartPlaceSearch: () => {
+            if (hasDurableAccount(appCtx.view.account.user)) return true
+            requestAccountUpgrade('contribution', window.location.href)
+            return false
+          },
           onPreviewPlace: coordinates => {
             const map = appCtx.mapController
             if (!map) return

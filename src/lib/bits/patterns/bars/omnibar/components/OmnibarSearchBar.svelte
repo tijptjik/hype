@@ -375,6 +375,7 @@ function navigateResults(node: HTMLElement): { destroy: () => void } {
             <OmnibarNewFeature
               onCreateFeature={search.onCreateFeature}
               onSearch={() => {
+                if (search.canStartPlaceSearch?.() === false) return
                 placeTerm = search.term
                 inputElement?.focus()
                 inputElement?.select()

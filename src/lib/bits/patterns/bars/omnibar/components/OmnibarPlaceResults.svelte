@@ -27,6 +27,7 @@ let operatingStatus = $state<'open' | 'any'>('open')
 type SearchRow = PlaceSelection & { categories: string[] }
 let places = $state.raw<SearchRow[]>([])
 let pending = $state(false)
+let retrySearch: (() => void) | undefined
 let partial = $state(false)
 let more = $state(false)
 let scrollBox = $state<HTMLDivElement>()
@@ -64,22 +65,30 @@ $effect(() => {
   if (!text) return
 
   const timer = setTimeout(() => void load(), 250)
+  retrySearch = () => {
+    partial = false
+    void load()
+  }
   loadNext = () => {
     if (cursor) void load()
   }
-  async function load(): Promise<void> {
+  async function load(retry = true): Promise<void> {
     if (!current || busy) return
     busy = true
     pending = true
     try {
       const { searchDraftLocations } = await import('#lib/api/draftLocation.remote.js')
       if (!current) return
-      const page = await searchDraftLocations({
+      const request = searchDraftLocations({
         q: text,
         limit: 20,
         filters: { operatingStatus: status },
         cursor,
       })
+      if (!current) return
+      // SvelteKit retains rejected queries by argument. Re-awaiting one never hits the network.
+      if (request.error && !request.loading) await request.refresh()
+      const page = await request
       if (!current) return
       partial ||= page.partial
       const batch = page.rows.map(({ id, resourceReleaseId, facts }) => ({
@@ -105,8 +114,16 @@ $effect(() => {
       if (first && places.length) activate(0)
       more = Boolean(page.nextCursor && page.nextCursor !== cursor)
       cursor = more ? (page.nextCursor ?? undefined) : undefined
-    } catch {
-      if (current) partial = true
+    } catch (cause) {
+      if (!current) return
+      // Retry one interrupted read while the same query is still active.
+      const statusCode = (cause as { status?: number } | null)?.status
+      if (retry && (!statusCode || statusCode >= 500)) {
+        await new Promise(resolve => setTimeout(resolve, 400))
+        if (!current) return
+        busy = false
+        await load(false)
+      } else partial = true
     } finally {
       busy = false
       if (current) pending = false
@@ -114,6 +131,7 @@ $effect(() => {
   }
   return () => {
     current = false
+    retrySearch = undefined
     loadNext = undefined
     clearTimeout(timer)
   }
@@ -185,6 +203,20 @@ $effect(() => {
       <div class="bg-raised h-4 w-1/2 rounded"></div>
       <div class="bg-raised h-3 w-3/4 rounded"></div>
     </div>
+  {:else if partial && !places.length}
+    <div role="status" class="text-muted-foreground px-5 py-4 text-sm">
+      {m.feature_start_places_failed()}
+      <button
+        type="button"
+        class="text-primary min-h-11 px-2"
+        onclick={event => {
+          event.stopPropagation()
+          retrySearch?.()
+        }}
+      >
+        {m.feature_start_retry()}
+      </button>
+    </div>
   {:else if partial}
     <p role="status" class="text-muted-foreground px-5 py-4 text-sm">
       {m.feature_location_search_partial()}
@@ -195,7 +227,14 @@ $effect(() => {
     </p>
   {/if}
   {#if more && !pending}
-    <button type="button" class="min-h-11 w-full text-sm" onclick={() => loadNext?.()}>
+    <button
+      type="button"
+      class="min-h-11 w-full text-sm"
+      onclick={event => {
+        event.stopPropagation()
+        loadNext?.()
+      }}
+    >
       {m.feature_search_load_more()}
     </button>
   {/if}

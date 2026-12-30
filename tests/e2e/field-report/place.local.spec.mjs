@@ -223,3 +223,27 @@ test('candidate address scrolls only on overflow at desktop and mobile widths', 
     }
   }
 })
+
+test('interrupted establishment searches recover without retyping', async ({
+  page,
+}) => {
+  test.setTimeout(120000)
+  let attempts = 0
+  await page.route(/searchDraftLocations/, route => {
+    attempts++
+    return attempts <= 2 ? route.abort('failed') : route.continue()
+  })
+  await page.goto('/', { waitUntil: 'domcontentloaded' })
+  const session = await (await page.request.get('/api/auth/get-session')).json()
+  expect(session.user.id).toBe('hype-local-agent-user')
+  const input = page.locator('#omni-search-bar')
+  await input.click({ timeout: 50000 })
+  await page.getByRole('button', { name: 'By search' }).click()
+  await input.fill('bookaz')
+  await page.getByRole('button', { name: 'Retry search' }).click({ timeout: 15000 })
+  await expect(
+    page.getByRole('button', { name: /Bookazine Festival Walk/i }).first(),
+  ).toBeVisible({ timeout: 20000 })
+  await expect(input).toHaveValue('bookaz')
+  expect(attempts).toBe(3)
+})

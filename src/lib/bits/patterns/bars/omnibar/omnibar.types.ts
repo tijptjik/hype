@@ -34,6 +34,7 @@ export type OmnibarSearchProps = {
   onCloseTray: () => void
   onSelectFirstResult: () => void
   onClearSearchOrCloseTray: () => void
+  canStartPlaceSearch?: () => boolean
   onPreviewPlace?: (coordinates: [number, number]) => (() => void) | undefined
   onCreateFeature: (
     event: Event,
