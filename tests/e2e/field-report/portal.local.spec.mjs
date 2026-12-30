@@ -1,17 +1,24 @@
 // TESTING
 import { expect, test } from '@playwright/test'
 
+// These two cards belong to HK Ghost Signs. Keep the layer visible regardless of prior map selections.
+const scope = '?mapPrisms=1&prismProject=hkghostsigns&prismLayer=7akti7OImSFg'
+
 test('the selected marker stays centered through Read more, resizing and scroll', async ({
   page,
 }) => {
   test.setTimeout(155000)
   await page.setViewportSize({ width: 1040, height: 820 })
   const id = 'LMEjvwaAsa5P'
-  await page.goto('/features/' + id, { waitUntil: 'domcontentloaded' })
+  await page.goto('/features/' + id + scope, { waitUntil: 'domcontentloaded' })
   const session = await (await page.request.get('/api/auth/get-session')).json()
   expect(session.user.id).toBe('hype-local-agent-user')
   const portal = page.locator('#feature-card-portal')
   await expect(portal).toBeVisible({ timeout: 55000 })
+  // A visible card may still be scaling up from the marker while the map query settles.
+  await expect
+    .poll(async () => (await portal.boundingBox())?.width ?? 0, { timeout: 45000 })
+    .toBeGreaterThan(100)
   async function inspect(name) {
     await expect
       .poll(
@@ -54,7 +61,7 @@ test('Se Wong Hing shows generated postal labels on desktop and mobile', async (
 }) => {
   test.setTimeout(150000)
   await page.setViewportSize({ width: 1440, height: 900 })
-  await page.goto('/features/9bbQLMJ5UYGi', { waitUntil: 'domcontentloaded' })
+  await page.goto('/features/9bbQLMJ5UYGi' + scope, { waitUntil: 'domcontentloaded' })
   const session = await (await page.request.get('/api/auth/get-session')).json()
   expect(session.user.id).toBe('hype-local-agent-user')
   const portal = page.locator('#feature-card-portal:visible')
@@ -64,7 +71,7 @@ test('Se Wong Hing shows generated postal labels on desktop and mobile', async (
     for (const text of ['316 Un Chau St', 'Cheung Sha Wan']) {
       const label = portal.getByText(text, { exact: true }).filter({ visible: true })
       await expect(label).toHaveCount(1, { timeout: 12000 })
-      await expect(label).toBeInViewport({ ratio: 0.95 })
+      await expect(label).toBeInViewport({ ratio: 0.95, timeout: 35000 })
     }
     await expect(portal.locator('[data-feature-venue]')).toHaveCount(0)
     await page.screenshot({
