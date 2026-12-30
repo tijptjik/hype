@@ -136,25 +136,23 @@ function identity(id = 'identity', ssId = 'source') {
     expectedLatestRevisionId: 'new',
     expectedHistoryId: null,
   }
-  sqlite
-    .prepare('INSERT INTO locationIdentityReview VALUES(?,?,?,?,?,?,?,?)')
-    .run(
-      id,
-      'l',
-      'org',
-      JSON.stringify(baseline),
-      JSON.stringify({
-        ssId,
-        releaseId: 'release',
-        snapshotId: 'snapshot',
-        facts: { names: { en: 'Bakery' } },
-        issues: [],
-        rawSource: {},
-      }),
-      '[]',
-      null,
-      '2026-01-03',
-    )
+  sqlite.prepare('INSERT INTO locationIdentityReview VALUES(?,?,?,?,?,?,?,?)').run(
+    id,
+    'l',
+    'org',
+    JSON.stringify(baseline),
+    JSON.stringify({
+      ssId,
+      releaseId: 'release',
+      snapshotId: 'snapshot',
+      facts: { names: { en: 'Bakery' } },
+      issues: [],
+      rawSource: {},
+    }),
+    '[]',
+    null,
+    '2026-01-03',
+  )
 }
 
 it('paginates and counts contribution and real Location tasks together, with ordinary type, scope and search filters', async () => {
