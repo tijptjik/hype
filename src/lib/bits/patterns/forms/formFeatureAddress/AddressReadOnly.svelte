@@ -168,6 +168,7 @@ const sections = $derived(
           easing: cubicInOut,
         }}
         class="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-3 px-4 py-4"
+        data-address-block="display"
         data-address-display-values
         class:opacity-50={displayStale}
         class:grayscale={displayStale}
@@ -207,6 +208,7 @@ const sections = $derived(
     {/if}
     {#each sections as section (section.key)}
       <section
+        data-address-block={section.key}
         animate:flip={{ duration: reducedMotion.current ? 0 : 200 }}
         transition:slide={{
           duration: reducedMotion.current ? 0 : 200,
