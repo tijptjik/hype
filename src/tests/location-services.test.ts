@@ -22,7 +22,20 @@ import { processLocationRefresh } from '#lib/db/services/locationRefreshProcess.
 import { readLocationPublicationMetadata } from '#lib/locations/publication.js'
 import { adoptRefreshedLocationForFeature } from '#lib/db/services/locationRefreshAdoption.js'
 import { readFileSync } from 'node:fs'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+vi.mock('#lib/addresses/nameCatalogue.js', async original => ({
+  ...(await original<typeof import('#lib/addresses/nameCatalogue.js')>()),
+  loadAddressNames: async (kind: string) =>
+    kind === 'streets'
+      ? [
+          {
+            id: 'street',
+            names: { en: 'Des Voeux Road Central' },
+            divisionCodes: ['CW'],
+          },
+        ]
+      : [],
+}))
 import {
   getAcceptedFeatureLocation,
   getProjectLocationSettings,
@@ -1588,6 +1601,32 @@ describe('immutable SaanSeoi Place ingestion', () => {
     ).toBe(0)
   })
   describe('scoped canonical candidate ingestion', () => {
+    it('stores source-derived components in the shared revision without client corrections', async () => {
+      const { db, sqlite } = setup()
+      const source = projection()
+      source.facts.location.address.fallbackDisplay = {
+        en: 'G/F, 29 Des Voeux Road Central',
+      }
+      const result = await persistLocationCandidate(db, 'p', source)
+      expect(result?.status).toBe('ready')
+      if (result?.status !== 'ready') throw Error('Expected imported revision')
+      const row = sqlite
+        .prepare('SELECT facts FROM locationRevisionContent WHERE id=?')
+        .get(result.revisionId)!
+      expect(readLocationFacts(row.facts).location.address).toMatchObject({
+        fallbackDisplay: source.facts.location.address.fallbackDisplay,
+        authored: {
+          unit: { floorType: 'G' },
+          i18n: {
+            en: {
+              streetName: 'Des Voeux Road Central',
+              buildingNumberExpression: '29',
+            },
+          },
+        },
+      })
+      expect(source.facts.location.address.authored).toBeUndefined()
+    })
     it('creates an idempotent preview without changing Features', async () => {
       const { db, sqlite } = setup()
       const result = await persistLocationCandidate(db, 'p', projection())

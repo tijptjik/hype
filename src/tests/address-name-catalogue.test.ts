@@ -445,3 +445,38 @@ it.each([
     })
   },
 )
+
+it('fills missing Tai Ping Shan translations and 6B without replacing reviewed components', () => {
+  const road = {
+    id: 'road',
+    names: { en: 'Tai Ping Shan Street', 'zh-Hant': '太平山街' },
+    divisionCodes: [],
+  }
+  let original = setAddressOverride(
+    emptyFeatureAddress(),
+    'en',
+    'streetName',
+    road.names.en,
+  )
+  original = setAddressOverride(original, 'en', 'buildingNumberExpression', '6B')
+  const completed = completeStreetNames(original, [road], true)
+  for (const locale of ['zhHant', 'zhHans'] as const)
+    expect(getAddressLocale(completed, locale)).toMatchObject({
+      streetName: '太平山街',
+      buildingNumberExpression: '6B',
+      buildingNumberFrom: '6B',
+    })
+  const edited = setAddressOverride(original, 'zhHant', 'buildingNumberExpression', '8')
+  expect(
+    getAddressLocale(completeStreetNames(edited, [road], true), 'zhHant')
+      .buildingNumberExpression,
+  ).toBe('8')
+  const cleared = setAddressOverride(original, 'zhHans', 'streetName', null)
+  expect(
+    getAddressLocale(completeStreetNames(cleared, [road], true), 'zhHans')
+      .buildingNumberExpression,
+  ).toBeFalsy()
+  expect(completeStreetNames(original, [road, { ...road, id: 'other' }], true)).toBe(
+    original,
+  )
+})
