@@ -425,3 +425,30 @@ it('retains the accepted catalogue logo through the Location facts codec', () =>
   const snapshot = createLocationFactsSnapshot(input, 'establishment')
   expect(readLocationFacts(snapshot).brands).toEqual(input.brands)
 })
+
+it('round trips public emails and resolves labelled replacements and removals', () => {
+  const emails = [
+    { address: 'info@example.com' },
+    { address: 'book@example.com', label: 'Bookings' },
+  ]
+  const snapshot = createLocationFactsSnapshot({ ...facts, emails }, 'establishment')
+  const saved = readLocationFacts(JSON.stringify(snapshot))
+  expect(saved.emails).toEqual(emails)
+  for (const value of [[], emails.slice(1)])
+    expect(
+      resolveFeatureLocation(saved, saved.location, {
+        emails: { mode: 'override', value },
+      }).emails,
+    ).toEqual(value)
+  for (const invalid of [
+    [{ address: 'bad' }],
+    [...emails, { address: 'INFO@example.com' }],
+    [{ address: 'ok@example.com', label: 'bad\nlabel' }],
+  ])
+    expect(
+      LocationFactsSnapshotSchema.safeParse({
+        ...snapshot,
+        common: { ...snapshot.common, emails: invalid },
+      }).success,
+    ).toBe(false)
+})

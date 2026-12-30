@@ -136,6 +136,7 @@ export const FeatureEntityFormData = z.object({
         z.enum([
           'names',
           'phoneNumber',
+          'emails',
           'websites',
           'socials',
           'brands',
@@ -199,6 +200,7 @@ export const FeatureDraftEntityFormData = z.object({
         z.enum([
           'names',
           'phoneNumber',
+          'emails',
           'websites',
           'socials',
           'brands',

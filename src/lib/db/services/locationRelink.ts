@@ -140,6 +140,7 @@ export async function relinkFeatureLocation(
   }
   for (const key of [
     'phoneNumber',
+    'emails',
     'websites',
     'socials',
     'accessibility',

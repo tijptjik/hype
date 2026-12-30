@@ -24,6 +24,7 @@ export const WebsitesSchema = z.array(ContactUrlSchema).max(30)
 export const SocialsSchema = z.record(z.string().min(1).max(50), ContactUrlSchema)
 export const SHARED_CONTACT_FIELDS = [
   'phoneNumber',
+  'emails',
   'websites',
   'socials',
   'accessibility',
@@ -221,7 +222,10 @@ export function resolveSharedCorrections(
           ? ''
           : key === 'branch' || key === 'format'
             ? {}
-            : key === 'phoneNumber' || key === 'brands' || key === 'websites'
+            : key === 'phoneNumber' ||
+                key === 'brands' ||
+                key === 'emails' ||
+                key === 'websites'
               ? []
               : key === 'names' || key === 'socials'
                 ? {}
@@ -256,6 +260,7 @@ export function omittedSourceContacts(raw: unknown): string[] {
   if (!attrs) return []
   return [
     ['phoneNumber', 'phones'],
+    ['emails', 'emails'],
     ['websites', 'websites'],
     ['socials', 'socials'],
     ['accessibility', 'accessibility'],
@@ -273,6 +278,12 @@ export function providerOriginals(
   corrections: SharedCorrections,
   facts: LocationFacts,
 ): {
+  values?: Partial<
+    Pick<
+      LocationFacts,
+      'emails' | 'websites' | 'phoneNumber' | 'socials' | 'brands' | 'branch' | 'format'
+    >
+  >
   names: Record<string, string>
   coordinates?: [number, number]
 } {
@@ -292,6 +303,31 @@ export function providerOriginals(
         names[locale] = original
     }
   }
+  // Only expose active supplied values, never revision metadata or superseded contacts.
+  const values: Partial<LocationFacts> = {}
+  for (const field of [
+    'emails',
+    'websites',
+    'phoneNumber',
+    'socials',
+    'brands',
+    'branch',
+    'format',
+  ] as const) {
+    const correction = corrections[field]
+    if (
+      correction?.choice.mode === 'override' &&
+      !correction.supersededBy &&
+      correction.original.present &&
+      !equalLocationValue(correction.original.value, facts[field])
+    ) {
+      const valid = SharedCorrectionValuesSchema.shape[field].safeParse(
+        correction.original.value,
+      )
+      if (valid.success && valid.data) Object.assign(values, { [field]: valid.data })
+    }
+  }
+  const originals = Object.keys(values).length ? { names, values } : { names }
   const marker = corrections.location
   if (
     marker?.choice.mode === 'override' &&
@@ -302,7 +338,7 @@ export function providerOriginals(
       ?.coordinates
     const current = facts.location.geometry.coordinates
     if (original && (original[0] !== current[0] || original[1] !== current[1]))
-      return { names, coordinates: [original[0], original[1]] }
+      return { ...originals, coordinates: [original[0], original[1]] }
   }
-  return { names }
+  return originals
 }

@@ -9,6 +9,7 @@ export const LocationCorrectionPatchSchema = FeatureLocationOverridesSchema.pick
   phoneNumber: true,
   brands: true,
   location: true,
+  emails: true,
   websites: true,
   socials: true,
   accessibility: true,

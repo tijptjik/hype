@@ -43,7 +43,7 @@ export const locationCorrectionProposal = sqliteTable('locationCorrectionProposa
         Partial<
           Pick<
             EffectiveLocationFacts,
-            'websites' | 'socials' | 'accessibility' | 'location'
+            'emails' | 'websites' | 'socials' | 'accessibility' | 'location'
           >
         >
     >()
@@ -54,7 +54,7 @@ export const locationCorrectionProposal = sqliteTable('locationCorrectionProposa
         Partial<
           Pick<
             EffectiveLocationFacts,
-            'websites' | 'socials' | 'accessibility' | 'location'
+            'emails' | 'websites' | 'socials' | 'accessibility' | 'location'
           >
         >
     >()

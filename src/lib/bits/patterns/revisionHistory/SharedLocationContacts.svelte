@@ -14,6 +14,7 @@ let { featureId, disabled = false }: { featureId: string; disabled?: boolean } =
 type Workspace = Awaited<ReturnType<typeof getSharedLocationCorrection>>
 let workspace = $state<Workspace | null>(null)
 let phones = $state(''),
+  emails = $state(''),
   websites = $state(''),
   socials = $state('')
 let busy = $state(false),
@@ -30,6 +31,9 @@ async function load(): Promise<void> {
     if (id !== featureId || request !== token) return
     workspace = result
     phones = result.facts.phoneNumber.join('\n')
+    emails = (result.facts.emails ?? [])
+      .map(({ address, label }) => [address, label].filter(Boolean).join(' '))
+      .join('\n')
     websites = (result.facts.websites ?? []).join('\n')
     socials = Object.entries(result.facts.socials ?? {})
       .map(([service, url]) => `${service} ${url}`)
@@ -53,13 +57,20 @@ const lines = (text: string): string[] =>
     .map(value => value.trim())
     .filter(Boolean)
 /** Save changed fields only; unchanged source values must not become new corrections. */
-async function save(reset?: 'phoneNumber' | 'websites' | 'socials'): Promise<void> {
+async function save(
+  reset?: 'phoneNumber' | 'emails' | 'websites' | 'socials',
+): Promise<void> {
   if (!workspace || busy) return
   const patch: SharedCorrectionPatch = {}
   if (reset) patch[reset] = { mode: 'inherit' }
   else {
     const values = {
       phoneNumber: lines(phones),
+      emails: lines(emails).map(line => {
+        const [address, ...rest] = line.split(' ')
+        const label = rest.join(' ').trim()
+        return label ? { address, label } : { address }
+      }),
       websites: lines(websites),
       socials: Object.fromEntries(
         lines(socials).map(line => {
@@ -68,7 +79,7 @@ async function save(reset?: 'phoneNumber' | 'websites' | 'socials'): Promise<voi
         }),
       ),
     }
-    for (const field of ['phoneNumber', 'websites', 'socials'] as const)
+    for (const field of ['phoneNumber', 'emails', 'websites', 'socials'] as const)
       if (
         JSON.stringify(values[field]) !==
         JSON.stringify(workspace.facts[field] ?? (field === 'socials' ? {} : []))
@@ -108,14 +119,16 @@ async function save(reset?: 'phoneNumber' | 'websites' | 'socials'): Promise<voi
     Later community updates follow your adoption policy.
   </p>
   {#if workspace}
-    {#each ['phoneNumber', 'websites', 'socials'] as field}
+    {#each ['phoneNumber', 'emails', 'websites', 'socials'] as field}
       <div class="space-y-1">
         <label for={`shared-${field}`} class="text-sm font-medium"
           >{field === 'phoneNumber'
             ? 'Phone numbers'
-            : field === 'websites'
-              ? 'Websites'
-              : 'Social profiles'}</label
+            : field === 'emails'
+              ? 'Emails (one address per line, followed by an optional label)'
+              : field === 'websites'
+                ? 'Websites'
+                : 'Social profiles'}</label
         >
         <textarea
           id={`shared-${field}`}
@@ -124,14 +137,17 @@ async function save(reset?: 'phoneNumber' | 'websites' | 'socials'): Promise<voi
           rows="2"
           value={field === 'phoneNumber'
             ? phones
-            : field === 'websites'
-              ? websites
-              : socials}
+            : field === 'emails'
+              ? emails
+              : field === 'websites'
+                ? websites
+                : socials}
           placeholder={field === 'socials'
             ? 'instagram https://instagram.com/example'
             : 'One per line'}
           oninput={event => {
             if (field === 'phoneNumber') phones = event.currentTarget.value
+            else if (field === 'emails') emails = event.currentTarget.value
             else if (field === 'websites') websites = event.currentTarget.value
             else socials = event.currentTarget.value
           }}
@@ -139,15 +155,17 @@ async function save(reset?: 'phoneNumber' | 'websites' | 'socials'): Promise<voi
         <p class="text-muted-foreground text-xs">
           Upstream:
           {JSON.stringify(
-            workspace.upstream[field as 'phoneNumber' | 'websites' | 'socials'] ??
-              'Not provided',
+            workspace.upstream[
+              field as 'phoneNumber' | 'emails' | 'websites' | 'socials'
+            ] ?? 'Not provided',
           )}
         </p>
         <button
           type="button"
           class="text-primary text-sm"
           disabled={disabled || busy}
-          onclick={() => save(field as 'phoneNumber' | 'websites' | 'socials')}
+          onclick={() =>
+            save(field as 'phoneNumber' | 'emails' | 'websites' | 'socials')}
         >
           Use upstream value
         </button>

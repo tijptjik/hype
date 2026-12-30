@@ -165,7 +165,9 @@ function mergeFields(id: string): Array<keyof LocationCorrectionPatch> {
 }
 /** Match UI choices to server-enforced destination authority. @param field Proposed field. @returns Whether selectable. */
 function canMergeField(field: string): boolean {
-  return ['phoneNumber', 'websites', 'socials', 'accessibility'].includes(field)
+  return ['phoneNumber', 'emails', 'websites', 'socials', 'accessibility'].includes(
+    field,
+  )
     ? Boolean(workspace?.canEditSharedContacts)
     : Boolean(workspace?.canEditOrganisation)
 }
@@ -184,6 +186,7 @@ function describeValues(
     names,
     `Phones: ${values.phoneNumber.join(', ') || '(none)'}`,
     `Brands: ${brands || '(none)'}`,
+    `Emails: ${(values.emails ?? []).map(({ address, label }) => (label ? label + ' <' + address + '>' : address)).join(', ') || '(none)'}`,
     `Websites: ${(values.websites ?? []).join(', ') || '(none)'}`,
     `Social profiles: ${JSON.stringify(values.socials ?? {})}`,
     `Accessibility: ${JSON.stringify(values.accessibility ?? null)}`,
@@ -209,6 +212,7 @@ $effect(() => {
 async function followPolicy(
   field:
     | 'phoneNumber'
+    | 'emails'
     | 'websites'
     | 'socials'
     | 'accessibility'
@@ -388,9 +392,13 @@ async function followPolicy(
                       ? 'Address and position'
                       : field}
                   ·
-                  {['phoneNumber', 'websites', 'socials', 'accessibility'].includes(
-                    field,
-                  )
+                  {[
+                    'phoneNumber',
+                    'emails',
+                    'websites',
+                    'socials',
+                    'accessibility',
+                  ].includes(field)
                     ? 'Hype shared correction'
                     : 'Organisation override'}</span
                 >
@@ -444,6 +452,7 @@ async function followPolicy(
     </p>
     {#each [
       'phoneNumber',
+      'emails',
       'websites',
       'socials',
       'accessibility',

@@ -403,6 +403,7 @@ export async function listLocationResources(
               brandId: effective.brandId,
               groupId: effective.groupId,
               phoneNumber: effective.phoneNumber ?? [],
+              emails: effective.emails,
               websites: effective.websites,
               socials: effective.socials,
               accessibility: effective.accessibility,

@@ -5,6 +5,7 @@ import { SharedCorrectionValuesSchema } from './sharedCorrection'
 /** Profile edits use the same validated fields as community curation. */
 export const LocationProfileValuesSchema = SharedCorrectionValuesSchema.pick({
   phoneNumber: true,
+  emails: true,
   websites: true,
   socials: true,
   accessibility: true,
