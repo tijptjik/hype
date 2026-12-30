@@ -138,31 +138,60 @@ function time(row: Summary): string {
       : eventDate(row.end))
   )
 }
+// Group adjacent readings only so interleaved programmes retain chronological order.
+const runs = $derived.by(() => {
+  const result: { date: string; first: Summary; rows: Summary[] }[] = []
+  for (const row of sessions) {
+    const date = row.start.slice(0, 10)
+    const last = result.at(-1)
+    if (
+      last &&
+      last.date === date &&
+      last.first.title === row.title &&
+      last.first.status === row.status &&
+      last.first.type === row.type &&
+      last.first.purpose === row.purpose &&
+      last.first.parentId === row.parentId
+    )
+      last.rows.push(row)
+    else result.push({ date, first: row, rows: [row] })
+  }
+  return result
+})
 </script>
 {#snippet timings()}
-  {#each sessions as row, i (row.id)}
-    {#if !i || sessions[i - 1].start.slice(0, 10) !== row.start.slice(0, 10)}
+  {#each runs as run, i (run.first.id)}
+    {#if !i || runs[i - 1].date !== run.date}
       <h3 class="text-base-content/75 px-3 pt-3 pb-1 text-sm font-semibold">
-        {eventDate(row.start.slice(0, 10))}
+        {eventDate(run.date)}
       </h3>
     {/if}
-    <a
-      class="hover:bg-base-100 focus-visible:outline-primary flex flex-wrap items-center justify-between gap-x-3 rounded-lg py-2 pr-3 pl-7 text-sm"
-      href={`/admin/events/${row.id}`}
-    >
-      {#if row.title !== label}
-        <span class="min-w-0 break-words">{row.title}</span>
-      {/if}
-      <span class="tabular-nums"
-        >{row.start.slice(11)} -
-        {row.start.slice(0, 10) === row.end.slice(0, 10)
-          ? row.end.slice(11)
-          : eventDate(row.end)}</span
-      >
-      <span class="text-base-content/65 text-xs"
-        >{row.purpose ? purposeLabels[row.purpose] + ' · ' : ''}{row.status}</span
-      >
-    </a>
+    <div class="grid gap-2 py-2 pr-3 pl-7 text-sm">
+      <div class="flex flex-wrap items-center gap-x-3">
+        {#if run.first.title !== label}
+          <span class="min-w-0 break-words">{run.first.title}</span>
+        {/if}
+        <span class="text-base-content/65 text-xs"
+          >{kind(run.first)} · {run.first.status}</span
+        >
+      </div>
+      <div class="flex flex-wrap gap-2">
+        {#each run.rows as row (row.id)}
+          <a
+            class="border-base-content/30 hover:bg-base-100 focus-visible:outline-primary rounded-md border px-3 py-1.5 text-sm tabular-nums"
+            href={`/admin/events/${row.id}`}
+            aria-label={`${row.title || label} · ${time(row)} · ${row.status}`}
+          >
+            <span
+              >{row.start.slice(11)} -
+              {run.date === row.end.slice(0, 10)
+                ? row.end.slice(11)
+                : eventDate(row.end)}</span
+            >
+          </a>
+        {/each}
+      </div>
+    </div>
   {/each}
 {/snippet}
 {#snippet target()}

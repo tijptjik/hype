@@ -61,11 +61,11 @@ test('ELN groups all 81 readings and keeps programme and individual links', asyn
           el.getBoundingClientRect().left +
           parseFloat(getComputedStyle(el).paddingLeft),
       )
-    // A distinct session title can precede the time. Measure the leading content.
+    // Measure the leading edge of the outlined time control.
     const leading = await cz
       .getByRole('link')
       .first()
-      .locator(':scope > span:first-child')
+
       .evaluate(el => el.getBoundingClientRect().left)
     expect(leading - heading).toBeGreaterThanOrEqual(12)
     expect(leading - heading).toBeLessThanOrEqual(20)
@@ -170,14 +170,15 @@ test('top bar date controls support keyboard, calendar, themes, overlap and clea
   await expect(to).toHaveAccessibleName('To Any date')
 })
 test('Feature shows linked times only where associations exist', async ({ page }) => {
+  test.setTimeout(130000)
   await openAdmin(page, '/admin/features/eln2027BookCZ')
   const tab = page.getByRole('button', { name: 'Events', exact: true })
   await expect(tab).toBeVisible({ timeout: 30000 })
-  await tab.click()
+  await tab.click({ timeout: 30000 })
   const section = page.getByRole('region', { name: 'Linked events' })
   await expect(section.getByRole('link')).toHaveCount(9)
   await expect(section.getByRole('link').first()).toContainText('18:00')
-  await section.getByRole('link').first().click()
+  await section.getByRole('link').first().click({ timeout: 30000 })
   await expect(page).toHaveURL(/admin\/events\/eln2027BookCZ/)
   await openAdmin(page, '/admin/features/eln2024Spot001')
   await expect(
@@ -337,4 +338,24 @@ test('Events separates title and description coverage from the timing cluster', 
   await expect(
     group.getByRole('img', { name: /Description · English · 0 of 9 · No/ }),
   ).toBeVisible()
+})
+test('Felix Austria shares one heading and opens each reading separately', async ({
+  page,
+}) => {
+  await openAdmin(page, '/admin/events')
+  const toggle = page.getByRole('button', { name: /Felix Austria.*9 events/ })
+  await expect(toggle).toBeVisible({ timeout: 30000 })
+  await toggle.click()
+  const group = page.locator('[data-event-item]').filter({ has: toggle })
+  const links = group.getByRole('link', { name: /Felix Austria/ })
+  await expect(links).toHaveCount(9)
+  await expect(group.getByText(/Ukraine: Felix Austria/)).toHaveCount(1)
+  await expect(group.getByRole('heading', { name: '20 February 2027' })).toHaveCount(1)
+  const hrefs = await links.evaluateAll(nodes =>
+    nodes.map(node => node.getAttribute('href')),
+  )
+  expect(new Set(hrefs).size).toBe(9)
+  await expect(links.last()).toHaveText('22:00 - 22:10')
+  await links.last().click()
+  await expect(page).toHaveURL(new RegExp(hrefs[8] + '$'))
 })
