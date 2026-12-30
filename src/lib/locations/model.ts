@@ -40,6 +40,9 @@ export type LocationPosition = {
   address: LocationAddress
 }
 
+/** Public Location contacts are independent of account identities. */
+export type PublicEmail = { address: string; label?: string }
+
 /** Normalized Feature display projection; persisted revisions use LocationFactsSnapshot. */
 export type LocationFacts = {
   /** Curated corporate affiliation resolved from an accepted catalogue version. */
@@ -64,6 +67,7 @@ export type LocationFacts = {
   brandId?: string | null
   names: Record<string, string>
   phoneNumber: string[]
+  emails?: PublicEmail[]
   websites?: string[]
   socials?: Record<string, string>
   accessibility?: import('./accessibility').Accessibility | null
@@ -79,6 +83,7 @@ export type FeatureLocationOverrides = {
   branchId?: LocationOverride<string>
   groupId?: LocationOverride<string>
   brandId?: LocationOverride<string>
+  emails?: LocationOverride<PublicEmail[]>
   websites?: LocationOverride<string[]>
   socials?: LocationOverride<Record<string, string>>
   accessibility?: LocationOverride<import('./accessibility').Accessibility>

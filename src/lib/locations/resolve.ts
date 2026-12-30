@@ -30,6 +30,7 @@ export type EffectiveLocationFacts = {
   branchId?: string | null
   groupId?: string | null
   brandId?: string | null
+  emails?: LocationFacts['emails']
   websites?: LocationFacts['websites']
   socials?: LocationFacts['socials']
   accessibility?: LocationFacts['accessibility']
@@ -132,6 +133,9 @@ export function resolveFeatureLocation(
       : facts.successorLocationId !== undefined
         ? { successorLocationId: facts.successorLocationId }
         : {}),
+    ...(facts.emails !== undefined || overrides.emails
+      ? { emails: resolveLocationField(facts.emails, overrides.emails) ?? [] }
+      : {}),
     ...(facts.websites !== undefined || overrides.websites
       ? { websites: resolveLocationField(facts.websites, overrides.websites) ?? [] }
       : {}),
