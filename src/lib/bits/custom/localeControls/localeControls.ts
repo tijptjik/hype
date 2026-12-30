@@ -89,6 +89,7 @@ export function shortLocaleLabel(tag: string): string {
   const normalized = tag.replace('zhHant', 'zh-Hant').replace('zhHans', 'zh-Hans')
   if (/^zh-hant(?:-|$)/i.test(normalized)) return '繁中'
   if (/^zh-hans(?:-|$)/i.test(normalized)) return '简中'
+  if (normalized.toLowerCase() === 'en') return 'EN'
   if (normalized === 'ja') return '日'
   if (normalized === 'ko') return '韓'
   return normalized.charAt(0).toUpperCase() + normalized.slice(1)

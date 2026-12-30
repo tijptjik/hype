@@ -61,6 +61,7 @@ let {
   contextKey,
   allowDescriptions = true,
   fieldConfigs,
+  appearanceName = false,
   stackNames = false,
   showToolbar = true,
   stickyFieldHeaders = false,
@@ -94,6 +95,7 @@ let {
   retainContent?: boolean
   recordKey?: string
   fieldConfigs?: ReadonlyArray<{ key: Field; label: string; readonly?: boolean }>
+  appearanceName?: boolean
   stackNames?: boolean
   toolbarMessage?: Snippet
   /** Show title provenance and actions for each visible language. */
@@ -162,7 +164,9 @@ const fields = $derived(
 )
 // Divide the full workspace into thirds; each field owns its inset padding.
 const titleDescriptionColumns = $derived(
-  fields.length === 2 && fields[0].key === 'title' && fields[1].key === 'description',
+  fields.length === 2 &&
+    (fields[0].key === 'title' || (appearanceName && fields[0].key === 'name')) &&
+    fields[1].key === 'description',
 )
 // Policy documents need roughly 720px each after editor controls and the divider.
 const policyColumns = $derived(
@@ -255,6 +259,7 @@ const translator = createProfileTranslator<Field>({
   context: () => contextKey,
   locked: field =>
     !isEditing ||
+    (appearanceName && field === 'name') ||
     fields.find(config => config.key === field)?.readonly === true ||
     (field === 'title' && inherited) ||
     (field === 'description' && !allowDescriptions),
@@ -300,6 +305,7 @@ const missing = $derived(
 function translatorLocked(field: Field): boolean {
   return (
     !isEditing ||
+    (appearanceName && field === 'name') ||
     fields.find(config => config.key === field)?.readonly === true ||
     (field === 'title' && inherited) ||
     (field === 'description' && !allowDescriptions)
@@ -651,7 +657,7 @@ function autonym(locale: string): string {
           visible={!showSkeleton &&
             localeState.expanded &&
             isEditing &&
-            !derived &&
+            !translatorLocked(field) &&
             sources.length > 0}
           sources={sources.map(source => ({
             locale: source,

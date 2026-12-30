@@ -50,6 +50,7 @@ export interface LocaleToolbarProps extends LocaleSelection {
   /** Locales with nonempty values, used to flag content outside the displayed fields. */
   contentLocales?: readonly string[]
   alwaysExpanded?: boolean
+  shortLabels?: boolean
   labels?: LocaleControlLabels
   class?: string
 }
