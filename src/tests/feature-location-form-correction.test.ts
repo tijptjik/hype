@@ -438,6 +438,43 @@ describe('Feature form Location correction revisions', () => {
       })
     },
   )
+  it('saves sparse policy and draft edits together without replacing current overrides', async () => {
+    const { previous, content } = setup()
+    const binding = required(previous.placement.location)
+    const custom = { community: { acceptMissing: false, address: 'review' as const } }
+    await prepareFeatureLocationFormCorrection({} as Database, {
+      featureId: 'feature',
+      organisationId: 'org',
+      actorId: 'actor',
+      guard: sql`1`,
+      previous,
+      content,
+      fieldModes: { phoneNumber: 'community' },
+      policyEdit: { expectedRevision: binding.associationVersion, custom },
+      authorizeOrganisation: async () => {},
+    })
+    const next = required(content.placement.location)
+    expect(next.acceptancePolicy).toMatchObject({
+      fieldEditModes: { phoneNumber: 'community' },
+      linkRules: custom,
+    })
+    expect(next.acceptedOverrides).toEqual(binding.acceptedOverrides)
+    expect(next.associationVersion).not.toBe(binding.associationVersion)
+    expect(next.memberships[0].bindingVersion).toBe(next.associationVersion)
+    expect(prepareOrganisationLocationWrite).not.toHaveBeenCalled()
+  })
+  it('rejects a stale policy draft before preparing other edits', async () => {
+    await expect(
+      prepareFeatureLocationFormCorrection({} as Database, {
+        featureId: 'feature',
+        organisationId: 'org',
+        actorId: 'actor',
+        guard: sql`1`,
+        ...setup(),
+        policyEdit: { expectedRevision: 'previous-link', custom: {} },
+      }),
+    ).rejects.toThrow('LOCATION_CHANGED')
+  })
   it('persists field choices without publishing an unchanged field', async () => {
     const { previous, content } = setup()
     await prepareFeatureLocationFormCorrection({} as Database, {

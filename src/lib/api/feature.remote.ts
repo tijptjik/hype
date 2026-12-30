@@ -630,7 +630,8 @@ export const featureForm = guardedForm('unchecked', async (input, ctx) => {
 
   if (
     mode === 'create' &&
-    (data.locationProfileEdit ||
+    (data.locationPolicyEdit ||
+      data.locationProfileEdit ||
       data.locationBrandEdit ||
       data.locationReset ||
       data.locationFieldModes ||
@@ -887,6 +888,14 @@ export const featureForm = guardedForm('unchecked', async (input, ctx) => {
     submittedDataBeforeHydration.geometry = data.geometry
   if (data.locationReset?.location || data.locationReset?.address)
     submittedDataBeforeHydration.addressMeta = data.addressMeta
+  // Match standalone policy permissions even when no other fields changed.
+  if (data.locationPolicyEdit)
+    Object.assign(submittedDataBeforeHydration, {
+      i18n: true,
+      properties: true,
+      geometry: true,
+      addressMeta: true,
+    })
   const preliminaryUpdateDecision = authorizeFeatureUpdateForSubmission({
     user,
     userRoles,
@@ -1072,6 +1081,14 @@ export const featureForm = guardedForm('unchecked', async (input, ctx) => {
   }
 
   if (data.peopleDraft) submittedDataForUpdate.properties = submittedProperties
+  // Match standalone policy permissions even when no other fields changed.
+  if (data.locationPolicyEdit)
+    Object.assign(submittedDataForUpdate, {
+      i18n: true,
+      properties: true,
+      geometry: true,
+      addressMeta: true,
+    })
   const updateDecision = authorizeFeatureUpdateForSubmission({
     user,
     userRoles,
@@ -1133,6 +1150,8 @@ export const featureForm = guardedForm('unchecked', async (input, ctx) => {
   )
     invalid(issue('HISTORICAL_LAYER_MEMBERSHIP_AUTOMATIC'))
 
+  if (data.locationPolicyEdit && (currentWithRelations.isDraft || destinationScope))
+    invalid(issue('LOCATION_LINK_CHANGED'))
   const saveInput = {
     featureId: current.id,
     projectId: current.projectId,
@@ -1219,6 +1238,7 @@ export const featureForm = guardedForm('unchecked', async (input, ctx) => {
     )
   }
   if (
+    data.locationPolicyEdit ||
     data.locationReset?.websites ||
     data.locationReset?.socials ||
     data.locationReset?.address ||

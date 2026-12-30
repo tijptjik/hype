@@ -3,6 +3,7 @@ import { automaticDivisions } from './automaticAddress'
 // DRIZZLE
 import { sql, type SQL } from 'drizzle-orm'
 // DOMAIN
+import { linkPolicy, type LinkPolicyEdit } from '#lib/locations/linkPolicy.js'
 import { addressSourceCoordinates } from '#lib/addresses/sourceCoordinates.js'
 import { canonicalContentTag } from '#lib/i18n/contentRecords.js'
 import { equalLocationValue } from '#lib/locations/baseline.js'
@@ -59,6 +60,7 @@ export async function prepareFeatureLocationFormCorrection(
     guard: SQL
     previous: FeatureRevisionContent
     content: FeatureRevisionContent
+    policyEdit?: LinkPolicyEdit
     reset?: LocationReset
     names?: Record<string, string>
     fieldModes?: Partial<
@@ -92,12 +94,15 @@ export async function prepareFeatureLocationFormCorrection(
   const queries: BatchItem<'sqlite'>[] = []
   const preparedSharedCorrections: PreparedSharedCorrection[] = []
   if (!association) {
-    if (input.profileEdit) throw new Error('LOCATION_REQUIRED')
+    if (input.profileEdit || input.policyEdit) throw new Error('LOCATION_REQUIRED')
     return { queries, comparison, authorized: false }
   }
   const original = input.previous.placement.location
   if (!original) throw new Error('LOCATION_CHANGED')
   if (
+    (input.policyEdit &&
+      (input.policyEdit.expectedRevision !== original.associationVersion ||
+        association.locationId !== original.locationId)) ||
     (input.reset && input.reset.expectedRevision !== original.associationVersion) ||
     (input.brandEdit &&
       input.brandEdit.expectedRevision !== original.associationVersion)
@@ -713,6 +718,15 @@ export async function prepareFeatureLocationFormCorrection(
       }
       comparison.placement = structuredClone(input.content.placement)
     }
+  }
+  // Apply future consent after resolving current edits, sharing the same version rotation.
+  if (input.policyEdit) {
+    const custom = linkPolicy(input.policyEdit.custom)
+    const policy = { ...association.acceptancePolicy }
+    if (Object.keys(custom).length)
+      policy.linkRules = JSON.parse(JSON.stringify(custom))
+    else delete policy.linkRules
+    association.acceptancePolicy = policy
   }
   // Changed association evidence requires a fresh token and matching membership versions.
   if (!equalRevisionValue(original, association)) {

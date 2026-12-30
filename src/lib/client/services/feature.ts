@@ -403,6 +403,11 @@ export function getProgrammaticFeatureInputEntries(
   if (featureData?.locationNames)
     appendEntry('data.locationNames', JSON.stringify(featureData.locationNames))
 
+  if (featureData?.locationPolicyEdit)
+    appendEntry(
+      'data.locationPolicyEdit',
+      JSON.stringify(featureData.locationPolicyEdit),
+    )
   if (featureData?.locationReset)
     appendEntry('data.locationReset', JSON.stringify(featureData.locationReset))
 

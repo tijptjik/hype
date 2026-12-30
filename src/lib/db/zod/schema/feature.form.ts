@@ -22,6 +22,7 @@ import {
   PropertyValueAdminProfileAPI,
 } from './property.profile'
 import { AddressMetaSchema } from '#lib/addresses/featureAddress.js'
+import { LinkPolicyEditSchema } from '#lib/locations/linkPolicy.js'
 import { LocationResetSchema } from '#lib/locations/reset.js'
 import { LocationProfileEditSchema } from '#lib/locations/profileEdit.js'
 import { LocationBrandEditSchema } from '#lib/locations/brandEdit.js'
@@ -146,6 +147,9 @@ export const FeatureEntityFormData = z.object({
     )
     .optional(),
   locationNameMode: z.enum(['inherit', 'independent']).optional(),
+  locationPolicyEdit: z
+    .preprocess(decodeLocationFormValue, LinkPolicyEditSchema)
+    .optional(),
   locationReset: z.preprocess(decodeLocationFormValue, LocationResetSchema).optional(),
   locationBrandEdit: z
     .preprocess(decodeLocationFormValue, LocationBrandEditSchema)

@@ -376,6 +376,12 @@ export async function saveFeatureFormRevision(
   )
   if (!row) throw new Error('Feature revision changed; refresh the editor')
   const previous = FeatureRevisionContentSchema.parse(JSON.parse(row.content))
+  // A staged policy belongs only to the inspected, retained link.
+  if (
+    input.data.locationPolicyEdit &&
+    (input.destinationScope || !previous.placement.location)
+  )
+    throw new Error('LOCATION_CHANGED')
   const destination = input.destinationScope
   const transfer = destination
     ? await reconcileFeatureTransferProperties(
@@ -419,6 +425,7 @@ export async function saveFeatureFormRevision(
           guard: input.guard,
           previous,
           content,
+          policyEdit: data.locationPolicyEdit,
           reset: data.locationReset,
           fieldModes: data.locationFieldModes,
           defaultFieldMode:

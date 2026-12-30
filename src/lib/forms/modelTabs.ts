@@ -40,6 +40,7 @@ export const MODEL_FORM_TABS = {
       'locationNameMode',
       'locationFieldModes',
       'locationNames',
+      'locationPolicyEdit',
       'locationReset',
       'locationBrandEdit',
       'locationProfileEdit',
