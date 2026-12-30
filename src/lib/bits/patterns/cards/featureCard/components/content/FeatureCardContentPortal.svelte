@@ -25,8 +25,9 @@ let {
 
 const appCtx = getSurfaceCtx()
 const userPreferences = $derived(appCtx.getUserPreferences())
+// Structured postal labels use displayAddressGen even when machine translation is off.
 const displayAddress = $derived(
-  getI18n(feature as Feature, 'displayAddress', userPreferences, '').trim(),
+  getI18n(feature as Feature, 'displayAddress', userPreferences, '', true).trim(),
 )
 // Venue identity stays separate from the Feature title and the postal address.
 const venueName = $derived(
