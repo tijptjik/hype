@@ -562,6 +562,8 @@ export function useAdminHeaderModel(
 
   // DERIVED :: NAVIGATION
   const headerHref = $derived.by(() => {
+    // People use a standalone management scope outside the resource enum.
+    if (page.url.pathname.startsWith('/admin/people/')) return '/admin/people'
     if (!headerResourceType) return undefined
     if (!(headerResourceType in ResourcePath)) return undefined
 

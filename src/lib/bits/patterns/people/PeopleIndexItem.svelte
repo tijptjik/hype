@@ -15,16 +15,10 @@ let {
   entity,
   index,
   card,
-  selected,
-  busy,
-  open,
 }: {
   entity: Entry
   index: number
   card: boolean
-  selected: boolean
-  busy: boolean
-  open: (entry: Entry) => void
 } = $props()
 const title = $derived(
   entity.profile.name.en || Object.values(entity.profile.name).find(Boolean) || '',
@@ -40,11 +34,7 @@ const image = $derived(
 const roles = $derived(entity.roles.join(' · '))
 </script>
 <div
-  class={[
-    'relative',
-    card ? 'rounded-2xl' : 'rounded-lg',
-    selected && 'ring-primary ring-2 ring-inset',
-  ]}
+  class={['relative', card ? 'rounded-2xl' : 'rounded-lg']}
   data-person-item={entity.id}
 >
   {#if card}
@@ -72,7 +62,7 @@ const roles = $derived(entity.roles.join(' · '))
       {index}
       entityId={entity.id}
       interactive={false}
-      isSelected={selected}
+      isSelected={false}
       class="grid-cols-[minmax(0,1fr)_auto]"
       {title}
       {description}
@@ -85,13 +75,11 @@ const roles = $derived(entity.roles.join(' · '))
       <span class="text-base-content/65 px-3 text-xs">{roles}</span>
     </Row>
   {/if}
-  <button
-    type="button"
+  <a
+    href={'/admin/people/' + encodeURIComponent(entity.id)}
     data-index-action
-    aria-pressed={selected}
-    disabled={busy}
     aria-label={[title, description].filter(Boolean).join(' · ')}
-    onclick={() => open(entity)}
     class="focus-visible:ring-primary absolute inset-0 z-10 cursor-pointer rounded-[inherit] focus-visible:ring-2 focus-visible:ring-inset"
-  ></button>
+    ><span class="sr-only">{title}</span></a
+  >
 </div>

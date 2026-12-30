@@ -89,15 +89,6 @@ const stored = $derived([
       {/snippet}
     </FieldLocales>
   {/if}
-  {#if 'email' in value}
-    <label
-      >Private email · administrators only<input
-        type="email"
-        class={input}
-        bind:value={value.email}
-      ></label
-    >
-  {/if}
   <div class="flex flex-wrap items-center gap-2">
     Portrait
     {#if override}
@@ -174,10 +165,4 @@ const stored = $derived([
       </div>
     {/each}
   </details>
-  <label
-    ><input type="checkbox" bind:checked={value.published}>
-    {override
-      ? 'Show on this public listing'
-      : 'Allow publication on approved appearances'}</label
-  >
 </div>

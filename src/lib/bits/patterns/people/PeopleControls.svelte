@@ -5,10 +5,12 @@ import { ResourceSortControl } from '#lib/bits/patterns/resource/resourceSortCon
 let {
   count,
   role,
+  roles,
   descending,
   change,
 }: {
   count: number | null
+  roles: string[]
   role: string
   descending: boolean
   change: (role: string, descending: boolean) => void
@@ -21,7 +23,7 @@ let {
   <Control.FilterSelect
     label="Role"
     placeholder="All roles"
-    items={['author', 'reader', 'performer'].map(value => ({ value, label: value }))}
+    items={roles.map(value => ({ value, label: value }))}
     value={role}
     onValueChange={value => change(value || '', descending)}
   />
