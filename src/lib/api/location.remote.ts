@@ -13,7 +13,12 @@ import {
 } from '#lib/api/services/authz/index.js'
 // DB
 import { locationBuildingPartParent } from '#lib/db/services/locationBuildingPart.js'
-import { getFeatureSyncPolicy } from '#lib/db/services/featureSyncPolicy.js'
+import { LinkPolicySchema } from '#lib/locations/linkPolicy.js'
+import {
+  getFeatureSyncPolicy,
+  getLinkControls,
+  saveLinkPolicy,
+} from '#lib/db/services/featureSyncPolicy.js'
 import { readFeaturePresentationPolicy } from '#lib/db/services/featurePresentationPolicy.js'
 import { rejectedFeatureLocationSourceIds } from '#lib/db/services/locationIdentityRejection.js'
 import { probeProjectQuery } from '#lib/db/services/project.js'
@@ -198,7 +203,27 @@ export const getFeatureLocationSyncPolicy = guardedQuery(
       probe,
     })
     if (!decision.allowed) error(403, decision.code ?? 'INSUFFICIENT_ROLE')
-    return getFeatureSyncPolicy(ctx.db, input.featureId, probe.projectId)
+    const settings = await getFeatureSyncPolicy(
+      ctx.db,
+      input.featureId,
+      probe.projectId,
+    )
+    if (!settings) return null
+    const link = await getLinkControls(ctx.db, input.featureId, probe.projectId)
+    const canEdit =
+      Boolean(link) &&
+      authorizeFeatureUpdateForSubmission({
+        user: ctx.user,
+        userRoles: ctx.userRoles,
+        resource: probe,
+        submittedData: {
+          i18n: true,
+          properties: true,
+          geometry: true,
+          addressMeta: true,
+        },
+      }).allowed
+    return { ...settings, link, canEdit }
   },
 )
 
@@ -445,6 +470,28 @@ export const linkFeatureLocation = guardedCommand(
     if (result.status === 'place-unavailable') error(404, 'LOCATION_NOT_FOUND')
     if (result.status !== 'linked') error(422, 'LOCATION_LINK_REVIEW_REQUIRED')
     return result
+  },
+)
+
+/** Update future acceptance for one saved Feature, separately from its outgoing edit destinations.
+ * @param input Feature, inspected link version and sparse overrides.
+ * @returns Saved revision ID. The permission check uses persisted ancestry.
+ */
+export const setFeatureLocationSyncPolicy = guardedCommand(
+  z.strictObject({
+    featureId: z.string().min(1),
+    version: z.string().min(1),
+    custom: LinkPolicySchema,
+  }),
+  async (input, ctx) => {
+    const probe = await requireLocationDiscoveryEditor(ctx, input.featureId)
+    const revision = await saveLinkPolicy(ctx.db, {
+      ...input,
+      projectId: probe.projectId,
+      actorId: ctx.user.id,
+    })
+    if (!revision) error(409, 'LOCATION_LINK_CHANGED')
+    return revision
   },
 )
 

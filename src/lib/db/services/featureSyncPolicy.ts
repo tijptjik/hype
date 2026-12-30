@@ -1,5 +1,15 @@
 // DRIZZLE
-import { and, eq } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
+// SERVICES
+import { readCurrentFeatureRevision, saveFeatureEdit } from './featureLifecycle'
+import { readLocationResetSources } from './locationReset'
+import { featureLocation } from '../schema/location'
+import {
+  linkPolicy,
+  customizedSections,
+  type LinkPolicy,
+  type LinkChoices,
+} from '#lib/locations/linkPolicy.js'
 // SCHEMA
 import { feature } from '../schema/feature'
 import { project, projectI18n } from '../schema/project'
@@ -122,4 +132,93 @@ export async function getFeatureSyncPolicy(
     sourceId: row.projectPolicy ? projectId : inherited ? row.organisationId : null,
     layerRelocation: row.layerRelocation,
   }
+}
+
+/** Read only the accepted association's policy and customization categories.
+ * @param db Request database. @param featureId Authorized feature.
+ * @param projectId Persisted project scope. @returns Current binding controls or null.
+ */
+export async function getLinkControls(
+  db: Database,
+  featureId: string,
+  projectId: string,
+): Promise<{
+  version: string
+  custom: LinkPolicy
+  customized: (keyof LinkChoices)[]
+} | null> {
+  const row = await db
+    .select({ binding: featureLocation })
+    .from(featureLocation)
+    .innerJoin(feature, eq(featureLocation.featureId, feature.id))
+    .where(
+      and(
+        eq(feature.id, featureId),
+        eq(feature.projectId, projectId),
+        eq(feature.isDraft, false),
+      ),
+    )
+    .get()
+  if (!row) return null
+  const link = row.binding
+  const sources =
+    link.overrides.location?.mode === 'override'
+      ? await readLocationResetSources(db, { ...link, projectId })
+      : undefined
+  return {
+    version: link.version,
+    custom: linkPolicy(link.acceptancePolicy?.linkRules),
+    customized: customizedSections(link.overrides, sources?.locationFacts.location),
+  }
+}
+
+/** Save only sparse future-update consent on the inspected link, with normal Feature history.
+ * @param db Request database. @param input Authorized scope, version and source choices.
+ * @returns Revision ID or null on conflict. Never changes inherited rules, current values or pending decisions.
+ */
+export async function saveLinkPolicy(
+  db: Database,
+  input: {
+    featureId: string
+    projectId: string
+    actorId: string
+    version: string
+    custom: LinkPolicy
+  },
+): Promise<string | null> {
+  const custom = linkPolicy(input.custom)
+  const guard = sql`EXISTS(SELECT 1 FROM feature f JOIN featureLocation b ON b.featureId=f.id WHERE f.id=${input.featureId} AND f.projectId=${input.projectId} AND f.isDraft=0 AND b.version=${input.version})`
+  const current = await readCurrentFeatureRevision(db, {
+    featureId: input.featureId,
+    guard,
+  })
+  if (
+    !current ||
+    current.content.placement.location?.associationVersion !== input.version
+  )
+    return null
+  // Rotate the link version with its membership pins so old proposals cannot apply on stale consent.
+  return saveFeatureEdit(db, {
+    featureId: input.featureId,
+    actorId: input.actorId,
+    guard,
+    expectedRevisionId: current.revisionId,
+    expectedVersion: current.version,
+    origin: 'user',
+    reason: 'Updated Feature Location future update policy',
+    identity: { actorId: input.actorId },
+    validate: () => [],
+    derive: content => {
+      const binding = content.placement.location!
+      binding.associationVersion = crypto.randomUUID()
+      for (const member of binding.memberships)
+        member.bindingVersion = binding.associationVersion
+      const policy = { ...binding.acceptancePolicy }
+      if (Object.keys(custom).length)
+        policy.linkRules = JSON.parse(JSON.stringify(custom))
+      else delete policy.linkRules
+      binding.acceptancePolicy = policy
+      return content
+    },
+  })
 }

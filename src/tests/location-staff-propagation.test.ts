@@ -51,7 +51,10 @@ const facts = LocationFactsSchema.parse({
  * @param legacyOverride Seed a customization predating Organisation storage.
  * @returns Isolated lifecycle database and prepared propagation input.
  */
-async function setup(mode: 'manual' | 'unlinked' = 'unlinked', legacyOverride = false) {
+async function setup(
+  mode: 'manual' | 'unlinked' = 'unlinked',
+  legacyOverride: boolean | 'address' = false,
+) {
   const f = lifecycleFixture(true)
   stores.push(f)
   f.sqlite.exec(`ALTER TABLE organisation ADD COLUMN settings TEXT NOT NULL DEFAULT '{}';
@@ -98,7 +101,23 @@ async function setup(mode: 'manual' | 'unlinked' = 'unlinked', legacyOverride = 
     }),
     'f',
   )
-  if (legacyOverride)
+  if (legacyOverride === 'address') {
+    f.sqlite.prepare('UPDATE featureLocation SET acceptedOverrides=?').run(
+      JSON.stringify({
+        location: {
+          mode: 'override',
+          scope: 'address',
+          value: {
+            geometry: oldGeometry,
+            address: {
+              ...emptyFeatureAddress().source,
+              fallbackDisplay: { en: 'Shop G07, Barrack Block' },
+            },
+          },
+        },
+      }),
+    )
+  } else if (legacyOverride)
     f.sqlite.exec(
       `UPDATE featureLocation SET acceptedOverrides='{"names":{"en":{"mode":"override","value":"Private"}}}'`,
     )
@@ -275,6 +294,41 @@ it.each(['source-policy-reconcile', 'location-editor'])(
     expect(
       f.sqlite.prepare('SELECT status FROM locationRefreshItem').get()?.status,
     ).toBe('pending')
+  },
+)
+
+it.each(['fixed', 'review'] as const)(
+  'applies an eligible marker while identity is %s',
+  async establishment => {
+    const f = await setup()
+    f.sqlite.prepare('UPDATE project SET locationPolicy=?').run(
+      JSON.stringify({
+        version: 1,
+        coordinates: { mode: 'follow' },
+        address: 'follow',
+        unit: 'follow',
+        establishment,
+        sameSources: true,
+      }),
+    )
+    const prepared = await prepareStaffLocationPropagation(f.db, {
+      ...f.input,
+      fields: ['location', 'names'],
+      facts: { ...facts, names: { en: 'Incoming' } },
+    })
+    expect(
+      await executeRevisionBatch(f.db, prepared.guard, prepared.statements),
+    ).not.toBeNull()
+    const link = (await readCurrentFeatureRevision(f.db, {
+      featureId: 'f',
+      guard: sql`1`,
+    }))!.content.placement.location!
+    expect(link.acceptedGeometry).toEqual(geometry)
+    expect(link.acceptancePolicy?.factsSharedFields).toEqual([])
+    expect(link.acceptedOverrides.names).toBeUndefined()
+    expect(
+      f.sqlite.prepare('SELECT status FROM locationRefreshItem').get()?.status,
+    ).toBe(establishment === 'fixed' ? 'processed' : 'pending')
   },
 )
 
@@ -903,3 +957,97 @@ it('replicates mobility through the same accepted field pins and Feature history
     after?.content.placement.location?.acceptancePolicy?.factsSharedFields,
   ).toContainEqual({ field: 'accessibility', revision: 'staff' })
 })
+
+it('saves sparse link policy with a version fence and releases only a changed automatic value', async () => {
+  const f = await setup('unlinked', true)
+  const { saveLinkPolicy } = await import('#lib/db/services/featureSyncPolicy.js')
+  const read = () => readCurrentFeatureRevision(f.db, { featureId: 'f', guard: sql`1` })
+  const original = (await read())!.content.placement.location!
+  const command = {
+    featureId: 'f',
+    projectId: 'project',
+    actorId: 'staff',
+    version: original.associationVersion,
+    custom: { community: { establishment: 'replace' as const }, saanseoi: {} },
+  }
+  expect(await saveLinkPolicy(f.db, command)).toBeTruthy()
+  const saved = (await read())!.content.placement.location!
+  expect(saved.acceptancePolicy).toMatchObject({
+    nameMode: 'independent',
+    linkRules: { community: { establishment: 'replace' } },
+  })
+  expect(saved.acceptancePolicy?.linkRules).toEqual({
+    community: { establishment: 'replace' },
+  })
+  expect(saved.acceptedOverrides).toEqual(original.acceptedOverrides)
+  expect(await saveLinkPolicy(f.db, command)).toBeNull()
+  const prepared = await prepareStaffLocationPropagation(f.db, {
+    ...f.input,
+    fields: ['names'],
+    facts: { ...facts, names: { en: 'Community' } },
+  })
+  expect(
+    await executeRevisionBatch(f.db, prepared.guard, prepared.statements),
+  ).not.toBeNull()
+  const accepted = (await read())!.content.placement.location!
+  expect(accepted.acceptedOverrides.names).toBeUndefined()
+  expect(
+    await saveLinkPolicy(f.db, {
+      ...command,
+      version: accepted.associationVersion,
+      custom: {},
+    }),
+  ).toBeTruthy()
+  expect(
+    (await read())!.content.placement.location!.acceptancePolicy?.linkRules,
+  ).toBeUndefined()
+})
+
+it.each(['fixed', 'follow', 'replace'] as const)(
+  'applies a future Community address choice of %s independently of the Bookazine marker',
+  async address => {
+    const f = await setup('unlinked', 'address')
+    const { saveLinkPolicy } = await import('#lib/db/services/featureSyncPolicy.js')
+    const read = async () =>
+      (await readCurrentFeatureRevision(f.db, { featureId: 'f', guard: sql`1` }))!
+        .content.placement.location!
+    const original = await read()
+    expect(
+      await saveLinkPolicy(f.db, {
+        featureId: 'f',
+        projectId: 'project',
+        actorId: 'staff',
+        version: original.associationVersion,
+        custom: {
+          community: { address, coordinates: { mode: 'follow' } },
+          saanseoi: { address: 'review' },
+        },
+      }),
+    ).toBeTruthy()
+    expect((await read()).acceptedOverrides).toEqual(original.acceptedOverrides)
+    const prepared = await prepareStaffLocationPropagation(f.db, {
+      ...f.input,
+      facts: {
+        ...facts,
+        location: {
+          geometry: LocationFactsSchema.shape.location.shape.geometry.parse(geometry),
+          address: {
+            ...emptyFeatureAddress().source,
+            fallbackDisplay: { en: '10 Hollywood Road' },
+          },
+        },
+      },
+    })
+    expect(
+      await executeRevisionBatch(f.db, prepared.guard, prepared.statements),
+    ).not.toBeNull()
+    const accepted = await read()
+    expect(accepted.acceptedGeometry).toEqual(geometry)
+    if (address !== 'replace')
+      expect(accepted.acceptedOverrides.location).toMatchObject({
+        scope: 'address',
+        value: { address: { fallbackDisplay: { en: 'Shop G07, Barrack Block' } } },
+      })
+    else expect(accepted.acceptedOverrides.location).toBeUndefined()
+  },
+)
