@@ -723,7 +723,12 @@ export const featureForm = guardedForm('unchecked', async (input, ctx) => {
         createData.targetContext ?? (contexts.length === 1 ? contexts[0] : null)
       if (createData.targetContext && !contexts.includes(createData.targetContext))
         throw new Error('Choose a location context available for this layer.')
-      if (selected.nameRule || createData.associationRelation === 'represents') {
+      if (
+        selected.nameRule ||
+        createData.associationRelation === 'represents' ||
+        (createData.locationNameMode === 'inherit' &&
+          Object.keys(createData.nameOverrides ?? {}).length > 0)
+      ) {
         nameTemplate = {
           rule: selected.nameRule ?? { base: 'location', conditions: [] },
         }

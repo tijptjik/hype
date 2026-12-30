@@ -407,7 +407,7 @@ function keydown(event: KeyboardEvent, tag: string, index: number): void {
                     onclick={() => {
                       if (mode === 'visibility') toggle(tag)
                     }}
-                    class={`inline-flex min-h-8 min-w-0 flex-1 cursor-grab items-center gap-1 rounded-md pr-2 pl-1 text-left text-xs break-words whitespace-normal outline-none! active:cursor-grabbing ${mode === 'membership' || visibleLocales.includes(tag) ? 'text-foreground font-semibold' : 'text-muted-foreground'}`}
+                    class={`inline-flex min-h-8 min-w-0 flex-1 cursor-grab items-center gap-1 rounded-md pr-2 ${mode === 'membership' ? 'pl-1' : ''} text-left text-xs break-words whitespace-normal outline-none! active:cursor-grabbing ${mode === 'membership' || visibleLocales.includes(tag) ? 'text-foreground font-semibold' : 'text-muted-foreground'}`}
                   >
                     <span lang={tag} dir="auto" style:font-family={languageFont(tag)}
                       >{shortLabels || mode === 'visibility'

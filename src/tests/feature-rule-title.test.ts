@@ -70,13 +70,13 @@ it('keeps other languages automatic when one title is customized', async () => {
   await fireEvent.input(input, { target: { value: '' } })
   await fireEvent.keyDown(input, { key: 'Enter' })
   expect(sources()).toBeTruthy()
-  expect(screen.getByText('Custom')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Use template' })).toBeTruthy()
   expect(
     container.querySelector('[data-profile-locale="zh-Hant"]')?.textContent,
   ).toContain('From template')
   expect(screen.queryByRole('button', { name: 'Title · 繁體中文' })).toBeNull()
   await fireEvent.click(screen.getByRole('button', { name: 'Use template' }))
-  expect(screen.queryByText('Custom')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Use template' })).toBeNull()
   expect(sources()).toBeNull()
 })
 
@@ -135,6 +135,28 @@ it('removes Location provenance after detachment while retaining the registered 
   expect(screen.getByRole('button', { name: 'Use custom' })).toBeTruthy()
 })
 
+it('offers bulk conversion only for the explicitly customized template row', async () => {
+  const onApplyAll = vi.fn()
+  const view = render(FeatureTitleSource, {
+    scopeId: 'layer',
+    locale: 'en',
+    rule: { base: 'feature', conditions: [] },
+    editable: true,
+    custom: true,
+    onCustomize: vi.fn(),
+    onRestore: vi.fn(),
+    onLocation: vi.fn(),
+  })
+  const labels = () => screen.getAllByRole('button').map(b => b.textContent?.trim())
+  expect(labels()).toEqual(['Use template'])
+  await view.rerender({ onApplyAll })
+  expect(labels()).toEqual(['Use template', 'Apply to all'])
+  await fireEvent.click(screen.getByRole('button', { name: 'Apply to all' }))
+  expect(onApplyAll).toHaveBeenCalledOnce()
+  await view.rerender({ onApplyAll: undefined })
+  expect(labels()).toEqual(['Use template'])
+})
+
 it('orders linked title actions and keeps location navigation available', async () => {
   const onLocation = vi.fn()
   const onRestore = vi.fn()
@@ -148,13 +170,23 @@ it('orders linked title actions and keeps location navigation available', async 
     onLocation,
   })
   const labels = () => screen.getAllByRole('button').map(b => b.textContent?.trim())
-  expect(labels()).toEqual(['See location', 'Use custom'])
+  expect(labels()).toEqual(['See location', 'Custom'])
   await view.rerender({ custom: true })
-  expect(labels()).toEqual(['Use location', 'See location'])
+  expect(labels()).toEqual(['See location', 'Use location'])
   await fireEvent.click(screen.getByRole('button', { name: 'See location' }))
   expect(onLocation).toHaveBeenCalledOnce()
   await fireEvent.click(screen.getByRole('button', { name: 'Use location' }))
   expect(onRestore).toHaveBeenCalledOnce()
+  const onApplyAll = vi.fn()
+  await view.rerender({ custom: false, onApplyAll })
+  expect(labels()).toEqual(['See location', 'Custom', 'Apply to all'])
+  await fireEvent.click(screen.getByRole('button', { name: 'Apply to all' }))
+  expect(onApplyAll).toHaveBeenCalledOnce()
+  await view.rerender({ custom: true })
+  expect(labels()).toEqual(['See location', 'Use location', 'Apply to all'])
+  await view.rerender({ custom: false, onApplyAll: undefined })
+  expect(labels()).toEqual(['See location', 'Custom'])
+  await view.rerender({ custom: true })
   await view.rerender({ fromLocation: false })
   expect(screen.queryByRole('button')).toBeNull()
 })

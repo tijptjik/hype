@@ -436,6 +436,7 @@ export async function saveFeatureFormRevision(
           names: data.locationNames,
           authorizeCommunity: input.authorizeCommunityCorrection,
           nameMode: data.locationNameMode,
+          nameOverrides: data.nameOverrides,
           brandEdit: data.locationBrandEdit,
           profileEdit: data.locationProfileEdit,
           authorizeOrganisation: input.authorizeLocationCorrection,

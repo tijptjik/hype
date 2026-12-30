@@ -16,6 +16,7 @@ import HtmlPreview from '#lib/bits/custom/htmlPreview/HtmlPreview.svelte'
 import { hasMeaningfulText } from '../text'
 
 let {
+  inlineEditor,
   preview,
   reviewActions,
   toolbarActions,
@@ -40,6 +41,7 @@ let {
 }: {
   reviewActions?: Snippet
   toolbarActions?: Snippet
+  inlineEditor?: Snippet
   preview?: Snippet
   showPreview?: boolean
   value: string
@@ -208,6 +210,8 @@ const editorAttrs = $derived({
     <!-- biome-ignore lint/a11y/useAriaPropsSupportedByRole: Both dynamic roles (button and group) support an accessible label. -->
     <div
       bind:this={display}
+      style:visibility={inlineEditor ? 'hidden' : undefined}
+      inert={Boolean(inlineEditor)}
       hidden={active}
       role={editable ? 'button' : 'group'}
       tabindex={editable ? 0 : undefined}
@@ -261,6 +265,8 @@ const editorAttrs = $derived({
         {/key}
       </div>
     </div>
+    <!-- Retain the display as a sizing reference for long titles and keep locale tracks mounted. -->
+    {@render inlineEditor?.()}
     {#if reviewActions && !active}
       <div class="absolute top-1 right-1 flex items-center gap-1">
         {@render reviewActions()}

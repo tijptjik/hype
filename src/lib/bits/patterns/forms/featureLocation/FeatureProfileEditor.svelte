@@ -763,6 +763,7 @@ function autonym(locale: string): string {
                 >
               {/if}
               <FormI18nTranslationStatus
+                floating={field === 'title' && Boolean(titleSource)}
                 message={results[field]?.length
                   ? [
                       hubReview

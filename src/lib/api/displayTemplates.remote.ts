@@ -9,6 +9,7 @@ import { guardedCommand, guardedQuery } from './server/guarded'
 // AUTHORIZATION
 import { requireLocationOrganisationManager } from './services/locationOwnership'
 // DOMAIN
+import { canonicalContentTag } from '#lib/i18n/contentRecords.js'
 import {
   FeatureTypesSchema,
   FeatureNamingUpdateOptionsSchema,
@@ -181,6 +182,89 @@ export const getFeatureDisplayTemplate = guardedQuery(
         })
       ).filter(template => template.target === 'feature'),
     }
+  },
+)
+
+/** Render a draft base against the Feature's pinned template and accepted facts.
+ * @param input Existing Feature, content language and proposed authored name.
+ * @returns The localized display title without persisting any changes.
+ */
+export const previewFeatureBaseName = guardedCommand(
+  z.strictObject({
+    featureId: z.string().min(1),
+    locale: z.string().min(1),
+    baseName: z.string(),
+  }),
+  async (input, ctx) => {
+    const row = await ctx.db.get<{ organisationId: string }>(
+      sql`SELECT organisationId FROM feature WHERE id=${input.featureId}`,
+    )
+    if (!row) error(404, 'FEATURE_NOT_FOUND')
+    await authorizeTemplateScope(ctx, row.organisationId)
+    const { readCurrentFeatureRevision } = await import(
+      '#lib/db/services/featureLifecycle.js'
+    )
+    const current = await readCurrentFeatureRevision(ctx.db, {
+      featureId: input.featureId,
+      guard: sql`organisationId=${row.organisationId}`,
+    })
+    const template = current?.content.profile.nameTemplate
+    const reference = template?.rule.registry
+    if (!current || !template || !reference) error(409, 'FEATURE_HISTORY_UNAVAILABLE')
+    // Resolve the exact assigned version, including when the catalogue has advanced.
+    const revision = await ctx.db.get<{ definition: string }>(
+      sql`SELECT r.definition FROM displayTemplateRevision r
+          JOIN displayTemplate t ON t.id=r.templateId
+          WHERE r.templateId=${reference.id} AND r.version=${reference.version}
+          AND (t.organisationId IS NULL OR t.organisationId=${row.organisationId})`,
+    )
+    if (!revision) error(409, 'TEMPLATE_UNAVAILABLE_FOR_FEATURE')
+    const definition = DisplayTemplateDefinitionSchema.parse(
+      JSON.parse(revision.definition),
+    )
+    const { isDisplayTemplateAvailable } = await import(
+      '#lib/db/services/displayTemplateScope.js'
+    )
+    const projectId = current.state.projectId
+    if (
+      definition.target !== 'feature' ||
+      !(await isDisplayTemplateAvailable(ctx.db, definition, {
+        projectId,
+        organisationId: row.organisationId,
+      }))
+    )
+      error(409, 'TEMPLATE_PROPERTIES_UNAVAILABLE')
+    const { renderAcceptedTitles } = await import(
+      '#lib/db/services/featureDisplayTemplate.js'
+    )
+    // A transient snapshot also bypasses historical base and override maps for this preview.
+    const content = current.content
+    const locale =
+      Object.keys(content.translations).find(
+        key => canonicalContentTag(key) === canonicalContentTag(input.locale),
+      ) ?? input.locale
+    const titles = await renderAcceptedTitles(
+      ctx.db,
+      {
+        projectId,
+        content: {
+          ...content,
+          profile: { ...content.profile, nameTemplate: { rule: template.rule } },
+          translations: {
+            [locale]: {
+              ...(content.translations[locale] ?? {
+                description: { generated: false, value: null },
+                address: { generated: false, value: null, properties: null },
+              }),
+              title: { generated: false, value: input.baseName },
+              nameOverride: null,
+            },
+          },
+        },
+      },
+      definition,
+    )
+    return titles[locale]
   },
 )
 

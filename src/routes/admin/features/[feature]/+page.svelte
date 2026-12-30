@@ -35,6 +35,7 @@ import {
   TargetContextSchema,
   targetLocationKinds,
   targetSuggestionKinds,
+  type FeatureNameRule,
   type TargetContext,
 } from '#lib/features/locationPolicy.js'
 
@@ -174,7 +175,10 @@ import {
   getFeatures,
   publishFeature,
 } from '#lib/api/feature.remote.js'
-import { getFeatureDisplayTemplate } from '#lib/api/displayTemplates.remote.js'
+import {
+  getFeatureDisplayTemplate,
+  previewFeatureBaseName,
+} from '#lib/api/displayTemplates.remote.js'
 import { getLayer, getLayers } from '#lib/api/layer.remote.js'
 import {
   getOrganisation,
@@ -2566,14 +2570,15 @@ $effect(() => {
   }
 })
 
-const title = $derived(
+const title = $derived.by(() =>
   setupPending
     ? m.setup_new_feature()
-    : currentFeatureData.i18n?.[localeKey]?.title ||
-        feature?.data?.i18n?.[localeKey]?.title ||
-        (isNewFeatureRef
-          ? NEW_TITLE
-          : headerCtrl.resolveEntityTitle(undefined, m.resource_loading())),
+    : // The edit form retains the base name. Show the resolved title, including live overrides.
+      profileValues[contentFormKey(localeKey)]?.title ||
+      feature?.data?.i18n?.[localeKey]?.title ||
+      (isNewFeatureRef
+        ? NEW_TITLE
+        : headerCtrl.resolveEntityTitle(undefined, m.resource_loading())),
 )
 
 // Parent records own policy. The Feature's tiny read projection covers the first editable frame.
@@ -2979,13 +2984,19 @@ const profileNameMode = $derived(
         'independent'),
 )
 // Resolve the displayed Title without feeding computed modifiers back into the authored base.
-const profileNameRule = $derived(
+const pendingLocationRule = $derived(
+  currentFeatureData.locationNameMode === 'inherit' &&
+    Object.keys(currentFeatureData.nameOverrides ?? {}).length
+    ? { base: 'location' as const, conditions: [] }
+    : null,
+)
+const profileNameRule = $derived<FeatureNameRule | null>(
   isNewFeatureRef
     ? (selectedFeatureType?.nameRule ??
         (selectedFeatureType?.relation === 'represents'
           ? { base: 'location' as const, conditions: [] }
-          : null))
-    : (feature?.data?.nameTemplate?.rule ?? null),
+          : pendingLocationRule))
+    : (feature?.data?.nameTemplate?.rule ?? pendingLocationRule),
 )
 // Only offer the catalogue editor for a template this account can manage.
 let templateHref = $state<string>()
@@ -3020,6 +3031,44 @@ $effect(() => {
     active = false
   }
 })
+let baseEdit = $state<{ locale: string }>()
+let basePreviews = $state<Record<string, { base: string; title: string }>>({})
+$effect(() => {
+  // A form session owns its accepted drafts and any pending preview request.
+  void currentFeatureId
+  void isEditing
+  baseEdit = undefined
+  basePreviews = {}
+})
+
+/** Apply a verified authored name to just one language in the unsaved Feature draft.
+ * @param locale Active language. @param base Proposed underlying name.
+ * @returns Completion after the matching display title is available.
+ */
+async function acceptBaseName(locale: string, base: string): Promise<void> {
+  const edit = baseEdit
+  if (!edit || edit.locale !== locale) return
+  const key = contentFormKey(locale)
+  const featureId = currentFeatureId
+  try {
+    if (profileNameRule?.registry && featureId) {
+      const title = await previewFeatureBaseName({ featureId, locale, baseName: base })
+      if (edit !== baseEdit || featureId !== currentFeatureId) return
+      basePreviews[key] = { base, title }
+    }
+    updateFeatureData(data => ({
+      ...data,
+      i18n: {
+        ...data.i18n,
+        [key]: { ...data.i18n[key], title: base, titleGen: false },
+      },
+    }))
+    baseEdit = undefined
+  } catch {
+    if (edit === baseEdit) toast.error(m.feature_title_preview_error())
+  }
+}
+
 const profileNameOverrides = $derived(
   (currentFeatureData.nameOverrides ?? {}) as Record<string, string>,
 )
@@ -3027,7 +3076,7 @@ const profileValues = $derived.by(
   (): Record<string, { title?: string; description?: string }> => {
     const rule = profileNameRule
     if (!rule) return currentFeatureData.i18n
-    // Central expressions are resolved from accepted server evidence; keep unsaved edits out of that preview.
+    // Central expressions are resolved from accepted server evidence; only verified base previews may supersede saved output.
     if (rule.registry)
       return Object.fromEntries(
         Object.entries(currentFeatureData.i18n).map(([locale, row]) => [
@@ -3036,6 +3085,9 @@ const profileValues = $derived.by(
             ...row,
             title:
               profileNameOverrides[canonicalContentTag(locale)] ??
+              (basePreviews[locale]?.base === row.title
+                ? basePreviews[locale]?.title
+                : undefined) ??
               feature?.data?.i18n?.[locale]?.title ??
               row.title,
           },
@@ -3157,6 +3209,121 @@ function inheritLocationNames(names: Record<string, string>): void {
     ),
   }))
 }
+// A mixed saved record never implies an invitation to overwrite sibling titles.
+const titleOfferScope = $derived(
+  `${profileScope}:${profileEpoch}:${activeFacet}:${acceptedNameSource?.current?.locationId ?? draftPlaceSource?.ssId ?? draftAddressIdentity?.locationId ?? ''}`,
+)
+let titleOffer = $state<{
+  scope: string
+  locale: string
+  target: 'location' | 'template-custom' | 'location-custom'
+}>()
+const usesTitleTemplate = $derived(
+  Boolean(
+    profileNameRule?.registry ||
+      profileNameRule?.conditions.length ||
+      profileNameRule?.base === 'feature',
+  ),
+)
+// Only freeze outputs from the source the user just left, never an unsupported language.
+const remainingAutomaticTitles = $derived(
+  profileLocaleState.selectedLocales.filter(locale => {
+    if (
+      isCustomTitle(locale) ||
+      profileValues[contentFormKey(locale)]?.title === undefined
+    )
+      return false
+    return (
+      usesTitleTemplate ||
+      Object.entries(profileLocationNames).some(
+        ([key, name]) =>
+          canonicalContentTag(key) === canonicalContentTag(locale) && name.trim(),
+      )
+    )
+  }),
+)
+$effect(() => {
+  if (!titleOffer) return
+  const custom = titleOffer.target !== 'location'
+  if (
+    !isEditing ||
+    titleOffer.scope !== titleOfferScope ||
+    (titleOffer.target === 'template-custom') !== usesTitleTemplate ||
+    custom !== isCustomTitle(titleOffer.locale) ||
+    !(custom ? remainingAutomaticTitles : restorableTitles).length
+  )
+    titleOffer = undefined
+})
+
+/** Freeze each remaining automatic title independently, preserving live custom drafts.
+ * @returns Nothing. Only the explicit second action changes sibling languages.
+ */
+function applyCustomTitles(): void {
+  const locales = remainingAutomaticTitles
+  titleOffer = undefined
+  baseEdit = undefined
+  updateFeatureData(data => {
+    const nameOverrides = { ...profileNameOverrides }
+    const i18n = { ...data.i18n }
+    for (const locale of locales) {
+      const key = contentFormKey(locale)
+      nameOverrides[canonicalContentTag(locale)] = profileValues[key]?.title ?? ''
+      i18n[key] = { ...i18n[key], titleGen: false }
+    }
+    return { ...data, nameOverrides, i18n }
+  })
+}
+
+// Bulk restore can only remove custom titles with a nonempty source in that language.
+const restorableTitles = $derived(
+  Object.keys(profileNameOverrides).filter(tag =>
+    Object.entries(profileLocationNames).some(
+      ([locale, name]) => canonicalContentTag(locale) === tag && name.trim(),
+    ),
+  ),
+)
+
+/** Restore eligible languages without changing unsupported titles or unrelated fields.
+ * @returns Nothing. Only the explicit follow-up action calls this function.
+ */
+function applyLocationTitles(): void {
+  const tags = restorableTitles
+  titleOffer = undefined
+  updateFeatureData(data => {
+    const nameOverrides = { ...profileNameOverrides }
+    const i18n = { ...data.i18n }
+    for (const tag of tags) {
+      delete nameOverrides[tag]
+      const key = contentFormKey(tag)
+      i18n[key] = { ...i18n[key], titleGen: false }
+    }
+    return { ...data, nameOverrides, i18n }
+  })
+}
+
+/** Switch a directly linked title without discarding other languages' authored values.
+ * @param locale Language whose source is changing.
+ * @param custom Whether to keep the displayed title as an editable override.
+ * @returns Nothing. Mixed sources use the same per-language overrides as naming rules.
+ */
+function changeLocationTitle(locale: string, custom: boolean): void {
+  const tag = canonicalContentTag(locale)
+  // Capture live form values before switching the shared base to the linked Location.
+  const overrides = custom
+    ? { [tag]: profileValues[contentFormKey(locale)]?.title ?? '' }
+    : Object.fromEntries(
+        Object.entries(currentFeatureData.i18n)
+          .filter(([key]) => canonicalContentTag(key) !== tag)
+          .map(([key, row]) => [canonicalContentTag(key), row.title ?? '']),
+      )
+  if (!custom) useLocationName()
+  updateFeatureData(data => ({
+    ...data,
+    locationNameMode: 'inherit',
+    nameOverrides: overrides,
+  }))
+}
+
 /** Choose Location naming for this Feature without changing its Location identity.
  * @returns Nothing; the association save stores the selected mode.
  */
@@ -5717,18 +5884,46 @@ async function refreshLocationSource(): Promise<void> {
                       editable={isEditing}
                       required={featurePresentationPolicy.locationBasedNames &&
                         !profileNameRule}
+                      onApplyAll={titleOffer?.locale === locale &&
+                      titleOffer.scope === titleOfferScope
+                        ? titleOffer.target !== 'location'
+                          ? remainingAutomaticTitles.length
+                            ? applyCustomTitles
+                            : undefined
+                          : restorableTitles.length
+                            ? applyLocationTitles
+                            : undefined
+                        : undefined}
+                      editingBase={baseEdit?.locale === locale}
+                      onBaseName={templateHref ||
+                      (profileNameRule?.base === 'feature' && !profileNameRule.registry)
+                        ? () => {
+                            baseEdit = { locale }
+                          }
+                        : undefined}
                       onCustomize={() => {
+                        baseEdit = undefined
+                        titleOffer = {
+                          scope: titleOfferScope,
+                          locale,
+                          target: usesTitleTemplate
+                            ? 'template-custom'
+                            : 'location-custom',
+                        }
                         if (profileNameRule)
                           changeRuleTitle(
                             locale,
                             profileValues[contentFormKey(locale)]?.title ?? '',
                             false,
                           )
-                        else useIndependentFeatureName()
+                        else changeLocationTitle(locale, true)
                       }}
                       onRestore={() => {
+                        titleOffer = !usesTitleTemplate
+                          ? { scope: titleOfferScope, locale, target: 'location' }
+                          : undefined
                         if (profileNameRule) changeRuleTitle(locale, undefined, false)
-                        else useLocationName()
+                        else changeLocationTitle(locale, false)
                       }}
                       onLocation={() => goToFacet('location')}
                     />
@@ -5787,6 +5982,14 @@ async function refreshLocationSource(): Promise<void> {
                         override={profileNameOverrides[canonicalContentTag(locale)]}
                         generated={currentFeatureData.i18n[key]?.titleGen === true ||
                           currentFeatureData.i18n[key]?.titleGen === 'true'}
+                        baseEditor={isEditing && baseEdit?.locale === locale
+                          ? {
+                              accept: base => acceptBaseName(locale, base),
+                              cancel: () => {
+                                baseEdit = undefined
+                              },
+                            }
+                          : undefined}
                         baseName={currentFeatureData.i18n[key]?.title ?? ''}
                         fields={formCtx.form.fields.data.i18n[key]}
                         label={`${config.label} · ${language.name}`}

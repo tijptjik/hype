@@ -80,6 +80,7 @@ export async function prepareFeatureLocationFormCorrection(
     /** Server-resolved default; internal identities never contribute to community curations. */
     defaultFieldMode?: 'community' | 'internal'
     nameMode?: 'inherit' | 'independent'
+    nameOverrides?: Record<string, string>
     profileEdit?: LocationProfileEdit
     brandEdit?: LocationBrandEdit
     authorizeOrganisation?: () => Promise<void>
@@ -227,6 +228,27 @@ export async function prepareFeatureLocationFormCorrection(
           comparison.translations[locale].title = structuredClone(row.title)
       }
     }
+    authorized = true
+  }
+  // Direct links predate naming rules. Only an explicit, authorized mixed-source edit
+  // may install the fixed Location rule. Never accept a replacement rule from the form.
+  if (
+    input.nameMode === 'inherit' &&
+    !input.previous.profile.nameTemplate &&
+    input.nameOverrides &&
+    Object.keys(input.nameOverrides).length
+  ) {
+    if (!nameModeChanged) {
+      if (!input.authorizeOrganisation)
+        throw new Error('ORGANISATION_LOCATION_EDIT_FORBIDDEN')
+      await input.authorizeOrganisation()
+    }
+    input.content.profile.nameTemplate = { rule: { base: 'location', conditions: [] } }
+    comparison.profile.nameTemplate = structuredClone(
+      input.content.profile.nameTemplate,
+    )
+    for (const [locale, row] of Object.entries(input.content.translations))
+      row.nameOverride = input.nameOverrides[canonicalContentTag(locale)] ?? null
     authorized = true
   }
   if (!nameModeChanged && original.acceptancePolicy?.nameMode !== 'independent') {

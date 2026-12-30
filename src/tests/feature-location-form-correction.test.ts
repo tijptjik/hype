@@ -198,12 +198,16 @@ describe('Feature form Location correction revisions', () => {
       }),
     ).rejects.toThrow('ORGANISATION_LOCATION_EDIT_FORBIDDEN')
   })
-  it('inherits the pinned Location name rather than trusting submitted title text', async () => {
+  it('retains custom languages when adopting the pinned Location name', async () => {
     const { previous, content } = setup()
     required(previous.placement.location).acceptancePolicy = { nameMode: 'independent' }
     required(content.placement.location).acceptancePolicy = { nameMode: 'independent' }
+    for (const revision of [previous, content]) {
+      revision.translations['zh-hant'] = structuredClone(revision.translations.en)
+      revision.translations['zh-hans'] = structuredClone(revision.translations.en)
+    }
     const facts = {
-      names: { en: 'Breadline @ The One' },
+      names: { en: 'Breadline @ The One', 'zh-Hant': '商場' },
       phoneNumber: [],
       brands: [],
       location: {
@@ -228,11 +232,20 @@ describe('Feature form Location correction revisions', () => {
         previous,
         content,
         nameMode: 'inherit',
+        nameOverrides: { 'zh-Hant': 'Unsaved edit', 'zh-Hans': '' },
         authorizeOrganisation,
       },
     )
     expect(authorizeOrganisation).toHaveBeenCalledOnce()
     expect(content.translations.en.title.value).toBe('Breadline @ The One')
+    expect(content.translations.en.nameOverride).toBeNull()
+    expect(content.translations['zh-hant'].title.value).toBe('商場')
+    expect(content.translations['zh-hant'].nameOverride).toBe('Unsaved edit')
+    expect(content.translations['zh-hans'].nameOverride).toBe('')
+    expect(content.profile.nameTemplate?.rule).toEqual({
+      base: 'location',
+      conditions: [],
+    })
     expect(content.placement.location?.acceptancePolicy?.nameMode).toBe('inherit')
     expect(content.placement.location?.acceptedOverrides).toEqual(
       previous.placement.location?.acceptedOverrides,
