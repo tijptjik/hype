@@ -128,6 +128,92 @@ export const getSharedLocationIdBySource = guardedQuery(
   },
 )
 
+/** Resolve the same persisted ownership and editor rights for record and history reads.
+ * @param ctx Authenticated caller. @param input Requested Location and optional Organisation context.
+ * @returns Current scoped resource and editing rights, or null if missing.
+ */
+async function locationEditorAccess(
+  ctx: GuardedBaseContext,
+  input: { id: string; organisationId?: string },
+) {
+  await requireDirectoryAccess(ctx)
+  const scope = await probeLocationIdentityScope(ctx.db, input.id)
+  if (!scope) return null
+  const identity = scope
+  const areaParent =
+    isCanonicalLocationDraft(identity) || identity.state === 'manual'
+      ? await ctx.db.get<{ venueId: string }>(
+          sql`SELECT venueId FROM venueArea WHERE areaId=${input.id} AND (organisationId IS NULL OR organisationId=${identity.ownerOrganisationId})`,
+        )
+      : null
+  if (!areaParent && isCanonicalLocationDraft(identity) && !ctx.user.superAdmin)
+    error(403, 'SUPER_ADMIN_REQUIRED')
+  await requireDirectoryAccess(
+    ctx,
+    identity.state === 'manual'
+      ? (scope.ownerOrganisationId ?? undefined)
+      : input.organisationId,
+  )
+  let editingOrganisationId = input.organisationId ?? null
+  let managesOwner = false
+  if (identity.ssId === null && scope.ownerOrganisationId) {
+    try {
+      await requireLocationOrganisationManager(ctx, scope.ownerOrganisationId)
+      managesOwner = true
+      editingOrganisationId ??= scope.ownerOrganisationId
+    } catch {
+      /* Shared reads do not grant the curator's authority. */
+    }
+  }
+  if (editingOrganisationId)
+    await requireLocationOrganisationManager(ctx, editingOrganisationId)
+  const result = await listLocationResources(ctx.db, {
+    id: input.id,
+    organisationId: editingOrganisationId ?? undefined,
+  })
+  const resource = result.data[0]
+  const canEditShared = Boolean(
+    (isCanonicalLocationDraft(identity)
+      ? ctx.user.superAdmin
+      : ctx.user.superAdmin || editingOrganisationId !== null) &&
+      !ctx.user.isAnonymous &&
+      ['linked', 'unresolved'].includes(identity.state),
+  )
+  return {
+    resource,
+    identity,
+    areaParent,
+    managesOwner,
+    editingOrganisationId,
+    canEditShared,
+  }
+}
+
+/** Read a page of Location changes without granting access through a linked Feature.
+ * @param input Stable Location ID, editing scope and optional history cursor.
+ * @returns Authorized, attributed Location changes with no Feature or provider payloads.
+ */
+export const getLocationHistory = guardedQuery(
+  z.strictObject({
+    id: z.string().min(1).max(200),
+    organisationId: z.string().min(1).max(200).optional(),
+    scope: z.string().max(4000).optional(),
+    before: z.number().int().positive().optional(),
+  }),
+  async (input, ctx) => {
+    const access = await locationEditorAccess(ctx, input)
+    if (
+      !access?.resource ||
+      access.areaParent ||
+      access.identity.state === 'redirect' ||
+      (!access.canEditShared && !access.editingOrganisationId)
+    )
+      error(403, 'INSUFFICIENT_ROLE')
+    const { readLocationHistory } = await import('#lib/db/services/locationHistory.js')
+    return readLocationHistory(ctx.db, access.identity, input.before)
+  },
+)
+
 /**
  * Read a Location by its permanent HYPE ID, independently of a Feature.
  * @param input Stable Location identity.
@@ -141,49 +227,16 @@ export const getLocation = guardedQuery(
     scope: z.string().max(4000).optional(),
   }),
   async (input, ctx) => {
-    await requireDirectoryAccess(ctx)
-    const scope = await probeLocationIdentityScope(ctx.db, input.id)
-    if (!scope) return null
-    const identity = scope
-    const areaParent =
-      isCanonicalLocationDraft(identity) || identity.state === 'manual'
-        ? await ctx.db.get<{ venueId: string }>(
-            sql`SELECT venueId FROM venueArea WHERE areaId=${input.id} AND (organisationId IS NULL OR organisationId=${identity.ownerOrganisationId})`,
-          )
-        : null
-    if (!areaParent && isCanonicalLocationDraft(identity) && !ctx.user.superAdmin)
-      error(403, 'SUPER_ADMIN_REQUIRED')
-    await requireDirectoryAccess(
-      ctx,
-      identity.state === 'manual'
-        ? (scope.ownerOrganisationId ?? undefined)
-        : input.organisationId,
-    )
-    let editingOrganisationId = input.organisationId ?? null
-    let managesOwner = false
-    if (identity.ssId === null && scope.ownerOrganisationId) {
-      try {
-        await requireLocationOrganisationManager(ctx, scope.ownerOrganisationId)
-        managesOwner = true
-        editingOrganisationId ??= scope.ownerOrganisationId
-      } catch {
-        /* Shared reads do not grant the curator's authority. */
-      }
-    }
-    if (editingOrganisationId)
-      await requireLocationOrganisationManager(ctx, editingOrganisationId)
-    const result = await listLocationResources(ctx.db, {
-      id: input.id,
-      organisationId: editingOrganisationId ?? undefined,
-    })
-    const resource = result.data[0]
-    const canEditShared = Boolean(
-      (isCanonicalLocationDraft(identity)
-        ? ctx.user.superAdmin
-        : ctx.user.superAdmin || editingOrganisationId !== null) &&
-        !ctx.user.isAnonymous &&
-        ['linked', 'unresolved'].includes(identity.state),
-    )
+    const access = await locationEditorAccess(ctx, input)
+    if (!access) return null
+    const {
+      resource,
+      identity,
+      areaParent,
+      managesOwner,
+      editingOrganisationId,
+      canEditShared,
+    } = access
     const source =
       resource?.revisionId && canEditShared
         ? await ctx.db.get<{ facts: string }>(

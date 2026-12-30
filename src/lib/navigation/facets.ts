@@ -148,6 +148,7 @@ export const ADMIN_FACET_LABEL_OVERRIDES_BY_RESOURCE: Partial<
   project: { updates: () => 'History' },
   layer: { updates: () => 'History' },
   hub: { updates: () => 'History' },
+  location: { updates: () => 'History' },
   feature: {
     updates: () => 'History',
     location: () => m.feature_location_title(),
@@ -162,6 +163,7 @@ export const ADMIN_FACET_ACTION_LABEL_OVERRIDES_BY_RESOURCE: Partial<
   project: { updates: () => 'History' },
   layer: { updates: () => 'History' },
   hub: { updates: () => 'History' },
+  location: { updates: () => 'History' },
   feature: {
     updates: () => 'History',
     core: () => m.resources__profile(),
@@ -231,6 +233,7 @@ export const ADMIN_SUPPORTED_FACETS_BY_RESOURCE: Partial<
     ADMIN_FACETS.interior,
     ADMIN_FACETS.exterior,
     ADMIN_FACETS.features,
+    ADMIN_FACETS.updates,
   ],
   task: [ADMIN_FACETS.core],
 }

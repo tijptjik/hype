@@ -47,6 +47,7 @@ let {
   resourceLabel:
     | ChangelogEntry['resourceType']
     | Capitalize<ChangelogEntry['resourceType']>
+    | 'Location'
   loadPage: (
     before?: number,
     kind?: 'profile' | 'fields' | 'staff',
