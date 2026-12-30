@@ -11,17 +11,6 @@ test('ordinary user can select a map and location and reach the draft card', asy
   await page.locator('#omni-search-bar').click({ timeout: 50000 })
   await page.getByRole('button', { name: 'By location' }).click({ timeout: 10000 })
   const select = page.getByRole('button', { name: 'Select Location' })
-  const next = page.getByRole('button', { name: 'Continue', exact: true })
-  await expect(next.or(select)).toBeVisible({ timeout: 60000 })
-  if (await next.isVisible()) {
-    await page
-      .getByRole('heading', { name: /active layers/i })
-      .locator('..')
-      .getByRole('button')
-      .first()
-      .click({ timeout: 8000 })
-    await next.click()
-  }
   await select.click({ timeout: 15000 })
   const address = page.getByPlaceholder('Enter address...')
   await expect(address).toBeVisible({ timeout: 30000 })
@@ -31,6 +20,17 @@ test('ordinary user can select a map and location and reach the draft card', asy
     await address.locator('..').getByRole('button').click()
   await address.fill('Disposable test location')
   await page.getByRole('button', { name: 'Use Location' }).click()
+  await expect(page.locator('[data-draft-marker]')).toHaveCount(1)
+  await page
+    .getByRole('heading', { name: /active layers/i })
+    .locator('..')
+    .getByRole('button')
+    .first()
+    .click()
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await expect(page.getByText('Disposable test location').first()).toBeVisible({
+    timeout: 15000,
+  })
   await expect(page.locator('[data-feature-card-gallery]')).toBeVisible({
     timeout: 15000,
   })

@@ -237,7 +237,9 @@ function handleAccept(): void {
     appCtx.draft.updateI18n('displayAddressGen', addressGenerated[locale], locale)
   }
   reset()
-  appCtx.draft.setMode(NewFeatureMode.card)
+  appCtx.draft.setMode(
+    appCtx.draft.current?.layerId ? NewFeatureMode.card : NewFeatureMode.parents,
+  )
 }
 
 function handleStartEditing(): void {
