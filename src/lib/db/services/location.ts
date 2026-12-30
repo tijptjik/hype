@@ -310,6 +310,8 @@ export async function getAcceptedFeatureLocation(
       ? acceptancePolicy.factsSharedRevision
       : null,
     acceptancePolicy?.factsSharedFields,
+    undefined,
+    acceptancePolicy?.retainedFacts,
   )
   const sharedPosition = await sharedLocationFacts(
     db,
@@ -318,6 +320,9 @@ export async function getAcceptedFeatureLocation(
     typeof acceptancePolicy?.locationSharedRevision === 'string'
       ? acceptancePolicy.locationSharedRevision
       : null,
+    undefined,
+    undefined,
+    acceptancePolicy?.retainedPosition,
   )
   const acceptedOverrides = FeatureLocationOverridesSchema.parse(overrides)
   const effective = resolveFeatureLocation(

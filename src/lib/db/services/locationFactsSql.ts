@@ -21,7 +21,7 @@ const paths = {
  * @remarks Relational query aliasing clones SQL nodes and drops inlineParams flags.
  * Store code-owned constants as literal chunks so they survive that transformation.
  */
-function projectionConstant(value: string | null): SQL {
+export function projectionConstant(value: string | null): SQL {
   return sql.raw(value === null ? 'NULL' : `'${value.replaceAll("'", "''")}'`)
 }
 
@@ -56,7 +56,8 @@ export function acceptedLocationFactsFieldSql(field: keyof typeof paths): SQL {
   const source = locationFactsFieldSql(sql.raw('pr.facts'), field)
   const pin = sql`CASE WHEN EXISTS(SELECT 1 FROM json_each(json_extract(fp.acceptancePolicy,'$.factsSharedFields')) j WHERE json_extract(j.value,'$.field')=${projectionConstant(field)}) THEN (SELECT json_extract(j.value,'$.revision') FROM json_each(json_extract(fp.acceptancePolicy,'$.factsSharedFields')) j WHERE json_extract(j.value,'$.field')=${projectionConstant(field)}) ELSE json_extract(fp.acceptancePolicy,'$.factsSharedRevision') END`
   const entry = sql`(SELECT json_extract(s.corrections,${projectionConstant(`$.${field}`)}) FROM locationSharedRevision s WHERE s.id=${pin} AND s.locationId=fp.locationId)`
-  return sql`CASE WHEN json_extract(${entry},'$.supersededBy') IS NULL THEN CASE json_extract(${entry},'$.choice.mode') WHEN 'override' THEN json_extract(${entry},'$.choice.value') WHEN 'clear' THEN ${projectionConstant(field === 'names' ? '{}' : field === 'brands' || field === 'phoneNumber' ? '[]' : null)} ELSE ${source} END ELSE ${source} END`
+  const retained = projectionConstant(`$.retainedFacts.${field}`)
+  return sql`CASE WHEN json_type(fp.acceptancePolicy,${retained})='object' THEN json_extract(fp.acceptancePolicy,${projectionConstant(`$.retainedFacts.${field}.value`)}) WHEN json_extract(${entry},'$.supersededBy') IS NULL THEN CASE json_extract(${entry},'$.choice.mode') WHEN 'override' THEN json_extract(${entry},'$.choice.value') WHEN 'clear' THEN ${projectionConstant(field === 'names' ? '{}' : field === 'brands' || field === 'phoneNumber' ? '[]' : null)} ELSE ${source} END ELSE ${source} END`
 }
 
 /** Resolve a pinned Organisation choice against its explicitly captured follow policy.

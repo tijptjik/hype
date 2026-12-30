@@ -78,6 +78,16 @@ export function prepareFeatureLocationAssociationWrite(
       .returning({ version: featureLocation.version })
     return { version, query, input }
   }
+  // Replace complete retention maps. JSON merge patch alone would keep obsolete fields and drop explicit nulls.
+  let policy = sql`CASE WHEN locationId=${input.locationId} THEN COALESCE(acceptancePolicy,'{}') ELSE '{}' END`
+  if (input.acceptancePolicy) {
+    const { retainedFacts, retainedPosition, ...patch } = input.acceptancePolicy
+    policy = sql`json_patch(${policy},${JSON.stringify(patch)})`
+    if (retainedFacts)
+      policy = sql`json_set(${policy},'$.retainedFacts',json(${JSON.stringify(retainedFacts)}))`
+    if (retainedPosition)
+      policy = sql`json_set(${policy},'$.retainedPosition',json(${JSON.stringify(retainedPosition)}))`
+  }
   const query = db
     .update(featureLocation)
     .set({
@@ -98,7 +108,7 @@ export function prepareFeatureLocationAssociationWrite(
         sql`CASE WHEN locationId=${input.locationId} THEN acceptedGeometry ELSE NULL END`,
       // Keep Feature name ownership across adoption, placement and ordinary saves.
       acceptancePolicy: input.acceptancePolicy
-        ? sql`json_patch(CASE WHEN locationId=${input.locationId} THEN COALESCE(acceptancePolicy,'{}') ELSE '{}' END,${JSON.stringify(input.acceptancePolicy)})`
+        ? policy
         : sql`CASE WHEN locationId=${input.locationId} THEN acceptancePolicy ELSE NULL END`,
       acceptanceProposalId: input.acceptanceProposalId ?? null,
       occupancyRevisionId:

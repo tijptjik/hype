@@ -81,6 +81,7 @@ export async function readLocationResetSources(
     typeof policy?.factsSharedRevision === 'string' ? policy.factsSharedRevision : null,
     policy?.factsSharedFields,
     input.preparedSharedCorrections,
+    policy?.retainedFacts,
   )
   const position = await sharedLocationFacts(
     db,
@@ -91,6 +92,7 @@ export async function readLocationResetSources(
       : null,
     undefined,
     input.preparedSharedCorrections,
+    policy?.retainedPosition,
   )
   return { facts: facts.facts, locationFacts: position.facts }
 }

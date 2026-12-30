@@ -12,6 +12,13 @@ import { locationRefreshItem } from '../schema/locationRefresh'
 // SERVICES
 import { getProjectLocationSettings } from './location'
 import { readOrganisationLocation } from './organisationLocation'
+import {
+  projectIncoming,
+  adoptionPolicy,
+  linkPolicy,
+  incomingOverrides,
+  customizedSections,
+} from '#lib/locations/linkPolicy.js'
 import { locationRulesForOrigin } from '#lib/locations/model.js'
 import { evaluateLocationAdoption } from '#lib/locations/policy.js'
 import { addressContent, unitContent } from '#lib/locations/adoption.js'
@@ -85,10 +92,23 @@ export async function prepareStaffLocationPropagation(
   const guard = sql`(SELECT json_group_array(json_array(id,projectId,organisationId,version,projectPolicy,organisationSettings)) FROM (${subjects}))=${signature}`
   const statements: BatchItem<'sqlite'>[] = []
   let needsReview = false
+  const projections = new Map<
+    string,
+    {
+      rules: ReturnType<typeof locationRulesForOrigin>
+      projected: ReturnType<typeof projectIncoming>
+      previous: LocationFacts
+      binding: NonNullable<
+        NonNullable<
+          Awaited<ReturnType<typeof readCurrentFeatureRevision>>
+        >['content']['placement']['location']
+      >
+    }
+  >()
   const consumerFields = new Map<string, string[]>()
   for (const row of rows) {
     const settings = await getProjectLocationSettings(db, row.projectId)
-    const rules = locationRulesForOrigin(settings.policy, 'community')
+
     const accepted = await readCurrentFeatureRevision(db, {
       featureId: row.id,
       guard: sql`1`,
@@ -107,6 +127,8 @@ export async function prepareStaffLocationPropagation(
         ? binding.acceptancePolicy.factsSharedRevision
         : null,
       binding.acceptancePolicy?.factsSharedFields,
+      undefined,
+      binding.acceptancePolicy?.retainedFacts,
     )
     const positionSource = await db.get<{ facts: string }>(
       sql`SELECT facts FROM locationRevisionContent AS locationRevision WHERE id=${binding.locationRevisionId} AND locationId=${input.locationId}`,
@@ -119,8 +141,27 @@ export async function prepareStaffLocationPropagation(
       typeof binding.acceptancePolicy?.locationSharedRevision === 'string'
         ? binding.acceptancePolicy.locationSharedRevision
         : null,
+      undefined,
+      undefined,
+      binding.acceptancePolicy?.retainedPosition,
     )
     const overrides = FeatureLocationOverridesSchema.parse(binding.acceptedOverrides)
+    const custom = linkPolicy(binding.acceptancePolicy?.linkRules)
+    const policy = adoptionPolicy(settings.policy, custom)
+    const rules = locationRulesForOrigin(policy, 'community')
+    const held = customizedSections(overrides, position.facts.location)
+    const projected = projectIncoming(
+      { ...previous.facts, location: position.facts.location },
+      input.facts,
+      rules,
+    )
+    const proposed = incomingOverrides(
+      overrides,
+      { ...previous.facts, location: position.facts.location },
+      projected.facts,
+      rules,
+      input.fields,
+    )
     const before = resolveFeatureLocation(
       previous.facts,
       position.facts.location,
@@ -131,6 +172,13 @@ export async function prepareStaffLocationPropagation(
         LocationFactsSchema.shape.location.shape.geometry.parse(
           binding.acceptedGeometry,
         )
+    projections.set(row.id, {
+      rules,
+      projected,
+      previous: { ...previous.facts, location: position.facts.location },
+      binding,
+    })
+    let ignored = 0
     const fields =
       input.authorOrganisation?.id === row.organisationId &&
       input.authorOrganisation.featureId === row.id
@@ -142,17 +190,59 @@ export async function prepareStaffLocationPropagation(
               field === 'groupId'
                 ? input.facts.group
                 : input.facts[field as keyof LocationFacts]
-            if (equalLocationValue(previous, next)) return true
+            if (
+              field === 'location' &&
+              (proposed.incompatible || projected.incompatible)
+            )
+              return false
+            const skipped =
+              field === 'location'
+                ? equalLocationValue(
+                    projected.facts.location,
+                    position.facts.location,
+                  ) &&
+                  !equalLocationValue(input.facts.location, position.facts.location)
+                : [
+                      'phoneNumber',
+                      'emails',
+                      'websites',
+                      'socials',
+                      'accessibility',
+                    ].includes(field)
+                  ? rules.communications === 'fixed'
+                  : rules.establishment === 'fixed'
+            if (skipped) {
+              ignored++
+              return false
+            }
+            if (
+              equalLocationValue(previous, next) &&
+              equalLocationValue(
+                overrides[field as keyof typeof overrides],
+                proposed.overrides[field as keyof typeof overrides],
+              )
+            )
+              return true
             // Missing-value consent never defeats a deliberate suppression or a relocation.
             const missing = fillsMissingLocationValue(previous, next)
             if (
               rules.acceptMissing &&
               missing &&
               field !== 'location' &&
-              !overrides[field as keyof typeof overrides]
+              (!overrides[field as keyof typeof overrides] ||
+                (overrides[field as keyof typeof overrides] as { mode?: string })
+                  ?.mode === 'inherit')
             )
               return true
-            if (['phoneNumber', 'websites', 'socials', 'accessibility'].includes(field))
+            if (
+              [
+                'phoneNumber',
+                'emails',
+                'websites',
+                'socials',
+                'accessibility',
+              ].includes(field)
+            )
               return rules.communications !== 'review'
             if (
               [
@@ -167,54 +257,55 @@ export async function prepareStaffLocationPropagation(
                 'entity',
               ].includes(field)
             )
-              return rules.establishment === 'follow'
+              return rules.establishment !== 'review'
             if (field === 'location' && before.location) {
+              const after = resolveFeatureLocation(
+                projected.facts,
+                projected.facts.location,
+                proposed.overrides,
+              ).location
+              if (!after) return false
               return (
                 evaluateLocationAdoption(
                   {
                     origin: 'community',
                     before: before.location,
-                    after: input.facts.location,
+                    after,
                     addressChanged: !equalLocationValue(
                       addressContent(before.location.address),
-                      addressContent(input.facts.location.address),
+                      addressContent(after.address),
                     ),
                     unitChanged: !equalLocationValue(
                       unitContent(before.location.address),
-                      unitContent(input.facts.location.address),
+                      unitContent(after.address),
                     ),
                     establishmentChanged: false,
+                    locked: held,
                     missing: {
                       address:
-                        (!overrides.location ||
-                          overrides.location.mode === 'inherit' ||
-                          (overrides.location.mode === 'override' &&
-                            overrides.location.scope === 'geometry')) &&
+                        !held.includes('address') &&
                         fillsMissingLocationValue(
                           addressContent(before.location.address),
-                          addressContent(input.facts.location.address),
+                          addressContent(after.address),
                         ),
                       unit:
-                        (!overrides.location ||
-                          overrides.location.mode === 'inherit' ||
-                          (overrides.location.mode === 'override' &&
-                            overrides.location.scope === 'geometry')) &&
+                        !held.includes('unit') &&
                         fillsMissingLocationValue(
                           unitContent(before.location.address),
-                          unitContent(input.facts.location.address),
+                          unitContent(after.address),
                         ),
                     },
                   },
-                  settings.policy,
+                  policy,
                 ).location === 'adopt'
               )
             }
             return false
           })
     consumerFields.set(row.id, fields)
-    needsReview ||= fields.length !== input.fields.length
+    needsReview ||= fields.length + ignored !== input.fields.length
   }
-  // Each Feature follows its own policy. Automatic acceptance must not retire a customization.
+  // Each Feature follows its own policy. Only explicit consent may retire a customization.
   for (const organisationId of new Set(rows.map(row => row.organisationId))) {
     const consumers = rows.filter(
       row =>
@@ -257,14 +348,31 @@ export async function prepareStaffLocationPropagation(
     }
     for (const row of consumers) {
       const fields = consumerFields.get(row.id)!
+      // Project changes on this link only. Never resurrect an opted-out override from the same Organisation revision.
+      const { binding, previous, rules, projected: incoming } = projections.get(row.id)!
+      const accepted = FeatureLocationOverridesSchema.parse(binding.acceptedOverrides)
+      const isAuthor = author?.featureId === row.id
+      const base =
+        organisation.revision &&
+        !binding.acceptancePolicy?.linkRules &&
+        (isAuthor ||
+          organisation.revision !== binding.factsOrganisationRevision ||
+          organisation.revision !== binding.locationOrganisationRevision)
+          ? organisation.overrides
+          : accepted
+      const projected = isAuthor
+        ? organisation.overrides
+        : incomingOverrides(base, previous, incoming.facts, rules, fields).overrides
       const prepared = await prepareSharedFeatureAdoption(db, {
         ...input,
+        facts: isAuthor ? input.facts : incoming.facts,
+        retainedPosition: isAuthor ? {} : incoming.retainedPosition,
         action: 'staff-update',
         featureId: row.id,
         projectId: row.projectId,
         fields,
         // Older links can own overrides directly without an Organisation head.
-        organisation: author || organisation.revision ? organisation : undefined,
+        organisation: { revision: organisation.revision, overrides: projected },
         includeLocation: fields.includes('location'),
         guard: sql`EXISTS(SELECT 1 FROM feature f JOIN featureLocation b ON b.featureId=f.id
         WHERE f.id=${row.id} AND f.projectId=${row.projectId} AND f.isDraft=0

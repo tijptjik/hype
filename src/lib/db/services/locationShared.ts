@@ -7,6 +7,7 @@ import {
 import { sql, type SQL } from 'drizzle-orm'
 import { locationSharedRevision } from '../schema/locationShared'
 // DOMAIN
+import { LocationFactsSchema } from '#lib/locations/validation.js'
 import {
   amendSharedCorrections,
   authorizeSharedCorrection,
@@ -73,6 +74,7 @@ export async function readSharedLocationCorrection(
 /** Resolve a pinned correction below Organisation overrides without modifying source snapshots.
  * @param db Database. @param locationId Scoped identity. @param facts Pinned source facts.
  * @param revision Exact accepted shared pin; undefined explicitly requests the latest shared record.
+ * @param retained Accepted values skipped by the source policy when the revision advanced.
  * @param fieldPins Optional field-specific accepted corrections from direct staff saves.
  * @param prepared Trusted corrections queued in the same atomic batch; exact identity matches only.
  * @returns Effective Hype facts and correction identity.
@@ -84,6 +86,7 @@ export async function sharedLocationFacts(
   revision?: string | null,
   fieldPins?: unknown,
   prepared: readonly PreparedSharedCorrection[] = [],
+  retained?: unknown,
 ): Promise<{ facts: LocationFacts; revision: string | null }> {
   const pending = revision
     ? prepared.find(row => row.id === revision && row.locationId === locationId)
@@ -120,6 +123,14 @@ export async function sharedLocationFacts(
       Object.assign(resolved, { [field]: pinned.facts[field] })
       if (field === 'groupId') resolved.group = pinned.facts.group
     }
+  }
+  // Ignored source fields retain their accepted value independently of authored overrides.
+  if (retained && typeof retained === 'object') {
+    for (const [key, pin] of Object.entries(retained)) {
+      if (Object.hasOwn(LocationFactsSchema.shape, key))
+        Object.assign(resolved, { [key]: pin.value })
+    }
+    return { facts: LocationFactsSchema.parse(resolved), revision: row?.id ?? null }
   }
   return { facts: resolved, revision: row?.id ?? null }
 }

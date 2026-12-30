@@ -4,6 +4,8 @@ import { SharedFieldPinsSchema } from '#lib/locations/sharedCorrection.js'
 import { readLocationFacts } from '#lib/locations/factsSnapshot.js'
 import { FeatureLocationOverridesSchema } from '#lib/locations/validation.js'
 import { sharedLocationFacts } from './locationShared'
+// VALIDATION
+import { z } from 'zod'
 // DRIZZLE
 import { and, eq, sql, type SQL } from 'drizzle-orm'
 import { property, propertyI18n } from '../schema/property'
@@ -49,6 +51,8 @@ export async function prepareSharedFeatureAdoption(
     guard: SQL
     includeLocation?: boolean
     /** True only when accepting the complete facts group from this source revision. */
+    retainedFacts?: Record<string, unknown>
+    retainedPosition?: Record<string, unknown>
     acceptSourceFacts?: boolean
     origin?: 'user' | 'system'
     fields?: string[]
@@ -89,11 +93,14 @@ export async function prepareSharedFeatureAdoption(
         ? accepted.acceptancePolicy.factsSharedRevision
         : null,
       accepted.acceptancePolicy?.factsSharedFields,
+      undefined,
+      accepted.acceptancePolicy?.retainedFacts,
     )
   ).facts
   const facts = structuredClone(previousFacts)
   for (const field of input.fields ?? [
     'phoneNumber',
+    'emails',
     'websites',
     'socials',
     'accessibility',
@@ -125,6 +132,15 @@ export async function prepareSharedFeatureAdoption(
         .from(propertyI18n)
         .where(eq(propertyI18n.propertyId, phoneDefinition.id))
     : []
+  // Normalize absent optional fields the same way as the persisted JSON receipt.
+  const retained = z.record(z.string(), z.json()).parse(
+    JSON.parse(
+      JSON.stringify({
+        facts: input.retainedFacts ?? {},
+        position: input.retainedPosition ?? {},
+      }),
+    ),
+  )
   return prepareFeatureEdit(db, {
     featureId: input.featureId,
     actorId: input.actorId,
@@ -154,7 +170,13 @@ export async function prepareSharedFeatureAdoption(
         bindingVersion: association.associationVersion,
       }))
       const changedFields = (
-        input.fields ?? ['phoneNumber', 'websites', 'socials', 'accessibility']
+        input.fields ?? [
+          'phoneNumber',
+          'emails',
+          'websites',
+          'socials',
+          'accessibility',
+        ]
       ).filter(field => field !== 'location')
       const priorPins = SharedFieldPinsSchema.parse(
         association.acceptancePolicy?.factsSharedFields ?? [],
@@ -166,7 +188,21 @@ export async function prepareSharedFeatureAdoption(
           ...priorPins.filter(pin => !changedFields.includes(pin.field)),
           ...changedFields.map(field => ({ field, revision: input.sharedRevisionId })),
         ],
-        ...(includeLocation ? { locationSharedRevision: input.sharedRevisionId } : {}),
+        retainedFacts: input.acceptSourceFacts
+          ? retained.facts
+          : Object.fromEntries(
+              Object.entries(association.acceptancePolicy?.retainedFacts ?? {}).filter(
+                ([key]) =>
+                  !changedFields.includes(key) &&
+                  !(key === 'group' && changedFields.includes('groupId')),
+              ),
+            ),
+        ...(includeLocation
+          ? {
+              locationSharedRevision: input.sharedRevisionId,
+              retainedPosition: retained.position,
+            }
+          : {}),
       }
       if (input.acceptSourceFacts) {
         association.factsRevisionId = input.sourceRevisionId
@@ -177,8 +213,11 @@ export async function prepareSharedFeatureAdoption(
       if (input.organisation) {
         association.acceptedOverrides = input.organisation
           .overrides as typeof association.acceptedOverrides
-        association.factsOrganisationRevision = input.organisation.revision
-        association.locationOrganisationRevision = input.organisation.revision
+        // A pending sibling group must retain its own Organisation snapshot.
+        if (input.acceptSourceFacts || changedFields.length)
+          association.factsOrganisationRevision = input.organisation.revision
+        if (includeLocation)
+          association.locationOrganisationRevision = input.organisation.revision
       }
       const effective = resolveFeatureLocation(
         facts,

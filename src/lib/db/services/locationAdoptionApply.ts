@@ -113,7 +113,10 @@ export async function applyLocationAdoptionGroup(
   if (!current) return { status: 'conflict' }
   if (
     input.fieldGroup === 'location' &&
-    (current.occupancyRevisionId || current.addressRevisionId)
+    (current.occupancyRevisionId ||
+      current.addressRevisionId ||
+      (Array.isArray(current.acceptancePolicy?.areaIds) &&
+        current.acceptancePolicy.areaIds.length))
   )
     return {
       status: 'review',
@@ -144,9 +147,14 @@ export async function applyLocationAdoptionGroup(
     }
   if (
     input.mode === 'automatic' &&
-    (preview.settings.revision !== proposal.policyRevision ||
-      JSON.stringify(preview.settings.policy) !==
-        JSON.stringify(proposal.evidence.policy) ||
+    ((proposal.associationRevision !== input.expectedRevision &&
+      !review.decisions.some(
+        decision =>
+          decision.action === 'applied' &&
+          decision.associationRevision === input.expectedRevision,
+      )) ||
+      preview.settings.revision !== proposal.policyRevision ||
+      !equalLocationValue(preview.settings.policy, proposal.evidence.policy) ||
       proposal.evidence.plan.decision[input.fieldGroup] !== 'adopt' ||
       preview.plan.decision[input.fieldGroup] !== 'adopt')
   )
@@ -186,24 +194,48 @@ export async function applyLocationAdoptionGroup(
     candidate.facts,
     proposal.evidence.sharedRevision ?? null,
   )
-  candidate.facts = shared.facts
+  candidate.facts = preview.plan.source.candidate
+  const pins =
+    input.fieldGroup === 'facts'
+      ? {
+          ...(shared.revision && {
+            factsSharedRevision: shared.revision,
+            lastSharedRevision: shared.revision,
+          }),
+          ...(Boolean(
+            shared.revision || current.acceptancePolicy?.factsSharedFields,
+          ) && {
+            factsSharedFields: [],
+          }),
+          ...((current.acceptancePolicy?.retainedFacts ||
+            Object.keys(preview.retainedFacts).length) && {
+            retainedFacts: preview.retainedFacts,
+          }),
+        }
+      : {
+          ...(shared.revision && { locationSharedRevision: shared.revision }),
+          ...((current.acceptancePolicy?.retainedPosition ||
+            Object.keys(preview.retainedPosition).length) && {
+            retainedPosition: preview.retainedPosition,
+          }),
+        }
+  const hasPins = Object.keys(pins).length > 0
   const translations = await db
     .select()
     .from(featureI18n)
     .where(eq(featureI18n.featureId, input.featureId))
   const proposedOverrides =
-    input.mode === 'automatic' &&
-    !proposal.organisationRevision &&
-    preview.plan.comparison.origin === 'community'
-      ? current.overrides
+    input.mode === 'automatic'
+      ? preview.candidateOverrides
       : (proposal.evidence.candidateOverrides ?? current.overrides)
-  const nextOverrides = { ...current.overrides }
+  const nextOverrides = structuredClone(current.overrides)
   if (input.fieldGroup === 'facts') {
     for (const key of [
       'footprint',
       'names',
       'confirmedUnnamed',
       'phoneNumber',
+      'emails',
       'websites',
       'socials',
       'accessibility',
@@ -217,6 +249,8 @@ export async function applyLocationAdoptionGroup(
       'buildingStatus',
       'successorLocationId',
     ] as const) {
+      if (nextOverrides.freshness && !proposedOverrides.freshness?.[key])
+        delete nextOverrides.freshness[key]
       delete nextOverrides[key]
       if (proposedOverrides[key] !== undefined)
         Object.assign(nextOverrides, { [key]: proposedOverrides[key] })
@@ -229,7 +263,10 @@ export async function applyLocationAdoptionGroup(
   let materialized: ReturnType<typeof materializeLocationAdoption>
   try {
     materialized = (
-      proposal.organisationRevision
+      proposal.organisationRevision ||
+        (input.fieldGroup === 'location' &&
+          current.acceptancePolicy?.linkRules &&
+          !equalLocationValue(current.overrides.location, nextOverrides.location))
         ? materializeEffectiveLocation
         : materializeLocationAdoption
     )({
@@ -286,18 +323,7 @@ export async function applyLocationAdoptionGroup(
     expectedFeatureModifiedAt: input.expectedFeatureModifiedAt,
     locationId: current.locationId,
     overrides: nextOverrides,
-    ...(shared.revision
-      ? {
-          acceptancePolicy:
-            input.fieldGroup === 'facts'
-              ? {
-                  factsSharedRevision: shared.revision,
-                  lastSharedRevision: shared.revision,
-                  factsSharedFields: [],
-                }
-              : { locationSharedRevision: shared.revision },
-        }
-      : {}),
+    acceptancePolicy: hasPins ? pins : undefined,
     factsOrganisationRevision:
       input.fieldGroup === 'facts' && proposal.organisationRevision
         ? proposal.organisationRevision
@@ -370,17 +396,8 @@ export async function applyLocationAdoptionGroup(
       if (!link || link.version !== input.expectedRevision)
         throw new Error('Feature association changed')
       Object.assign(link, {
-        acceptancePolicy: shared.revision
-          ? {
-              ...current.acceptancePolicy,
-              ...(input.fieldGroup === 'facts'
-                ? {
-                    factsSharedRevision: shared.revision,
-                    lastSharedRevision: shared.revision,
-                    factsSharedFields: [],
-                  }
-                : { locationSharedRevision: shared.revision }),
-            }
+        acceptancePolicy: hasPins
+          ? { ...current.acceptancePolicy, ...pins }
           : current.acceptancePolicy,
         version: association.version,
         actorId: input.actorId,

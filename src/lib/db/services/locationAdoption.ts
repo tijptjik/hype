@@ -9,7 +9,15 @@ import {
   location as locationTable,
 } from '../schema/location'
 // DOMAIN
+import { locationRulesForOrigin } from '#lib/locations/model.js'
 import { equalLocationValue } from '#lib/locations/baseline.js'
+import {
+  projectIncoming,
+  adoptionPolicy,
+  linkPolicy,
+  incomingOverrides,
+  customizedSections,
+} from '#lib/locations/linkPolicy.js'
 import { planLocationAdoption } from '#lib/locations/adoption.js'
 // SERVICES
 import { getAcceptedFeatureLocation, getProjectLocationSettings } from './location'
@@ -36,6 +44,8 @@ export async function previewFeatureLocationAdoption(
     organisationRevision?: string
   },
 ): Promise<{
+  retainedFacts: Record<string, unknown>
+  retainedPosition: Record<string, unknown>
   plan: LocationAdoptionPlan
   candidateOverrides: import('#lib/locations/model.js').FeatureLocationOverrides
   sharedRevision: string | null
@@ -52,6 +62,9 @@ export async function previewFeatureLocationAdoption(
   const association = await db
     .select({
       overrides: featureLocation.overrides,
+      factsPin: featureLocation.factsOrganisationRevision,
+      positionPin: featureLocation.locationOrganisationRevision,
+      acceptancePolicy: featureLocation.acceptancePolicy,
       modifiedAt: feature.modifiedAt,
     })
     .from(featureLocation)
@@ -102,17 +115,18 @@ export async function previewFeatureLocationAdoption(
   if (input.organisationRevision && !correction) return null
   const shared = await sharedLocationFacts(db, accepted.locationId, candidate.facts)
   candidate.facts = shared.facts
-  const pins = await db.get<{ acceptancePolicy: string | null }>(
-    sql`SELECT acceptancePolicy FROM featureLocation WHERE featureId=${input.featureId}`,
-  )
-  const policy = JSON.parse(pins?.acceptancePolicy ?? '{}')
+  const policy = association.acceptancePolicy ?? {}
   facts.facts = (
     await sharedLocationFacts(
       db,
       accepted.locationId,
       facts.facts,
-      policy.factsSharedRevision ?? null,
+      typeof policy.factsSharedRevision === 'string'
+        ? policy.factsSharedRevision
+        : null,
       policy.factsSharedFields,
+      undefined,
+      policy.retainedFacts,
     )
   ).facts
   location.facts = (
@@ -120,43 +134,101 @@ export async function previewFeatureLocationAdoption(
       db,
       accepted.locationId,
       location.facts,
-      policy.locationSharedRevision ?? null,
+      typeof policy.locationSharedRevision === 'string'
+        ? policy.locationSharedRevision
+        : null,
+      undefined,
+      undefined,
+      policy.retainedPosition,
     )
   ).facts
-  const candidateOverrides = structuredClone(
-    correction?.overrides ?? association.overrides,
+  const origin =
+    (candidate.id === facts.id && candidate.id === location.id) ||
+    candidate.origin === 'local'
+      ? 'community'
+      : 'saanseoi'
+  const custom = linkPolicy(policy.linkRules)
+  settings.policy = adoptionPolicy(settings.policy, custom)
+  // Keep the accepted customization unless the source and section have explicit consent.
+  const rules = locationRulesForOrigin(settings.policy, origin)
+  const projected = projectIncoming(
+    { ...facts.facts, location: location.facts.location },
+    candidate.facts,
+    rules,
   )
-  // Evaluate changed evidence without letting the existing customization hide the incoming change.
-  for (const field of Object.keys(candidateOverrides)) {
-    if (field === 'freshness') continue
-    const before =
-      field === 'location'
-        ? location.facts.location
-        : facts.facts[field as keyof typeof facts.facts]
-    const after = candidate.facts[field as keyof typeof candidate.facts]
-    if (!equalLocationValue(before, after)) {
-      delete (candidateOverrides as Record<string, unknown>)[field]
-      if (candidateOverrides.freshness) delete candidateOverrides.freshness[field]
+  const projection = incomingOverrides(
+    association.overrides,
+    { ...facts.facts, location: location.facts.location },
+    projected.facts,
+    rules,
+  )
+  const candidateOverrides = projection.overrides
+  // Apply only newly authored Organisation fields. Unchanged head values may have been retired on this link.
+  const protectedGroups = new Set<'facts' | 'location'>()
+  if (correction && organisation) {
+    for (const position of [false, true]) {
+      const pin = position ? association.positionPin : association.factsPin
+      if (pin === correction.revision) continue
+      const prior = pin
+        ? await readOrganisationLocation(
+            db,
+            organisation.organisationId,
+            accepted.locationId,
+            pin,
+          )
+        : null
+      if (pin && !prior) return null
+      const old = prior?.overrides ?? {}
+      for (const key of new Set([
+        ...Object.keys(old),
+        ...Object.keys(correction.overrides),
+      ])) {
+        if (
+          key === 'freshness' ||
+          position !== (key === 'location' || key === 'address')
+        )
+          continue
+        const field = key as keyof typeof candidateOverrides
+        if (equalLocationValue(old[field], correction.overrides[field])) continue
+        // A per-link rule requires review before an Organisation edit can displace a protected value.
+        if (
+          association.overrides[field] &&
+          !equalLocationValue(
+            association.overrides[field],
+            correction.overrides[field],
+          ) &&
+          policy.linkRules &&
+          projection.overrides[field]
+        ) {
+          protectedGroups.add(position ? 'location' : 'facts')
+        }
+        delete candidateOverrides[field]
+        if (correction.overrides[field])
+          Object.assign(candidateOverrides, { [field]: correction.overrides[field] })
+      }
     }
   }
+  if (projection.incompatible) protectedGroups.add('location')
+  const plan = planLocationAdoption({
+    heldGroups: protectedGroups,
+    origin,
+    locked: customizedSections(association.overrides, location.facts.location),
+    facts,
+    location,
+    candidate,
+    overrides: association.overrides,
+    candidateOverrides,
+    policy: settings.policy,
+  })
+  if (projection.incompatible && !plan.decision.reasons.includes('unit')) {
+    plan.decision.reasons.push('unit')
+  }
   return {
+    retainedFacts: projected.retainedFacts,
+    retainedPosition: projected.retainedPosition,
     sharedRevision: shared.revision,
     candidateOverrides,
-    plan: planLocationAdoption({
-      origin:
-        candidate.id === facts.id &&
-        shared.revision !== (policy.factsSharedRevision ?? null)
-          ? 'community'
-          : candidate.origin === 'local'
-            ? 'community'
-            : 'saanseoi',
-      facts,
-      location,
-      candidate,
-      overrides: association.overrides,
-      candidateOverrides,
-      policy: settings.policy,
-    }),
+    plan,
     expectedRevision: accepted.version,
     expectedFeatureModifiedAt: association.modifiedAt,
     settings,

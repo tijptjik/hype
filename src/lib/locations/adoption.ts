@@ -2,6 +2,8 @@
 import { z } from 'zod'
 import { FeatureLocationOverridesSchema, LocationFactsSchema } from './validation'
 // DOMAIN
+import { locationRulesForOrigin, ProjectLocationPolicySchema } from './model'
+import { incomingOverrides, projectIncoming } from './linkPolicy'
 import { SHARED_CONTACT_FIELDS } from './sharedCorrection'
 import { CURATION_IDENTITY_FIELDS } from './curationIdentity'
 import { fillsMissingLocationValue } from './missingValue'
@@ -115,6 +117,8 @@ export function addressContent(address: LocationFacts['location']['address']): u
     address2dId: address.address2dId,
     address3dId: address.address3dId,
     fallbackDisplay: address.fallbackDisplay,
+    displayOverrides: address.displayOverrides,
+    divisionOverrides: address.divisionOverrides,
     rawSource: {
       ...rest,
       data: resource(data),
@@ -168,6 +172,8 @@ export function planLocationAdoption(input: {
   candidate: AdoptionSourceRevision
   overrides: FeatureLocationOverrides
   policy: unknown
+  heldGroups?: ReadonlySet<'facts' | 'location'>
+  locked?: readonly string[]
   candidateOverrides?: FeatureLocationOverrides
 }): LocationAdoptionPlan {
   const { facts, location, candidate } = input
@@ -184,10 +190,21 @@ export function planLocationAdoption(input: {
     throw new Error('Location adoption cannot move accepted revisions backwards')
   const oldFacts = LocationFactsSchema.parse(facts.facts)
   const oldLocation = LocationFactsSchema.parse(location.facts).location
-  const next = LocationFactsSchema.parse(candidate.facts)
+  const rules = locationRulesForOrigin(
+    ProjectLocationPolicySchema.parse(input.policy),
+    input.origin ?? (candidate.origin === 'local' ? 'community' : 'saanseoi'),
+  )
+  const prior = { ...oldFacts, location: oldLocation }
+  const projected = projectIncoming(
+    prior,
+    LocationFactsSchema.parse(candidate.facts),
+    rules,
+  )
+  const next = projected.facts
   const overrides = FeatureLocationOverridesSchema.parse(input.overrides)
+  const proposed = incomingOverrides(overrides, prior, next, rules)
   const candidateOverrides = FeatureLocationOverridesSchema.parse(
-    input.candidateOverrides ?? overrides,
+    input.candidateOverrides ?? proposed.overrides,
   )
   const effectiveBefore = resolveFeatureLocation(oldFacts, oldLocation, overrides)
   const effectiveCandidate = resolveFeatureLocation(
@@ -231,6 +248,7 @@ export function planLocationAdoption(input: {
   )
     blockers.push('source-phone-omissions')
   const comparison: LocationChangeEvidence = {
+    locked: input.locked,
     origin: input.origin ?? (candidate.origin === 'local' ? 'community' : 'saanseoi'),
     missing: {
       establishment:
@@ -257,19 +275,23 @@ export function planLocationAdoption(input: {
         )
       }),
       unit:
-        (!overrides.location ||
-          overrides.location.mode === 'inherit' ||
-          (overrides.location.mode === 'override' &&
-            overrides.location.scope === 'geometry')) &&
+        (input.locked
+          ? !input.locked.includes('unit')
+          : !overrides.location ||
+            overrides.location.mode === 'inherit' ||
+            (overrides.location.mode === 'override' &&
+              overrides.location.scope === 'geometry')) &&
         fillsMissingLocationValue(
           unitContent(comparedBefore.address),
           unitContent(comparedAfter.address),
         ),
       address:
-        (!overrides.location ||
-          overrides.location.mode === 'inherit' ||
-          (overrides.location.mode === 'override' &&
-            overrides.location.scope === 'geometry')) &&
+        (input.locked
+          ? !input.locked.includes('address')
+          : !overrides.location ||
+            overrides.location.mode === 'inherit' ||
+            (overrides.location.mode === 'override' &&
+              overrides.location.scope === 'geometry')) &&
         fillsMissingLocationValue(
           addressContent(comparedBefore.address),
           addressContent(comparedAfter.address),
@@ -315,6 +337,12 @@ export function planLocationAdoption(input: {
           !equalLocationValue(beforeEstablishment.data, afterEstablishment.data))),
   }
   const decision = evaluateLocationAdoption(comparison, input.policy)
+  // Preserve independent placement and fact pins when accepted private evidence conflicts.
+  if (projected.incompatible || proposed.incompatible) {
+    decision.location = 'review'
+    decision.reasons.push('unit')
+  }
+  for (const group of input.heldGroups ?? []) decision[group] = 'review'
   // Status and successor changes require review even under an automatic adoption policy.
   if (
     ['operatingStatus', 'buildingStatus', 'successorLocationId'].some(key => {
@@ -343,6 +371,7 @@ export function planLocationAdoption(input: {
       'names',
       'confirmedUnnamed',
       'phoneNumber',
+      'emails',
       'websites',
       'socials',
       'accessibility',
@@ -352,6 +381,8 @@ export function planLocationAdoption(input: {
       'buildingStatus',
       'successorLocationId',
     ] as const) {
+      if (acceptedOverrides.freshness && !candidateOverrides.freshness?.[key])
+        delete acceptedOverrides.freshness[key]
       delete acceptedOverrides[key]
       if (candidateOverrides[key] !== undefined)
         Object.assign(acceptedOverrides, { [key]: candidateOverrides[key] })

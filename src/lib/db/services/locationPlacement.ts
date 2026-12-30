@@ -1,4 +1,6 @@
 import { automaticDivisions } from './automaticAddress'
+import { linkPolicy, adoptionPolicy } from '#lib/locations/linkPolicy.js'
+import { evaluateLocationAdoption } from '#lib/locations/policy.js'
 import { locationRulesForOrigin } from '#lib/locations/model.js'
 import { canonicalLocationSQL } from './locationRedirect'
 import { RelationshipEvidenceSchema } from '#lib/locations/relationships.js'
@@ -161,6 +163,8 @@ export async function assessLocationPlacement(db: Database, input: Target) {
     getLayerRelocationSettings(db, parent.layerId),
     readOrganisationLocation(db, scope, binding.locationId),
   ])
+  const custom = linkPolicy(binding.acceptancePolicy?.linkRules)
+  settings.policy = adoptionPolicy(settings.policy, custom)
   if (!layerSettings || layerSettings.projectId !== input.projectId) return null
   let occupancyEvidence: PlacementEvidence['occupancyEvidence'] = []
   let occupancyVerifiedAt: string | null = null
@@ -370,6 +374,69 @@ export async function assessLocationPlacement(db: Database, input: Target) {
   const snapshot = await db.get<{ signature: string }>(
     sql`SELECT ${relationshipSignature(locationIds, scope)} signature`,
   )
+  // Canonical updates may change the unit independently, and a move can exceed the link's distance limit.
+  const rules = locationRulesForOrigin(settings.policy, changeOrigin)
+  let placementRule = kind === 'relocation' ? rules.relocation : rules.address
+  if ((placementRule === 'follow' || placementRule === 'replace') && content?.success) {
+    const previous = oldAddress.canonical?.content ?? oldAddress.source.authored
+    const unitChanged =
+      !equalLocationValue(previous?.unit ?? null, content.data.unit ?? null) ||
+      !equalLocationValue(previous?.unitI18n ?? {}, content.data.unitI18n ?? {})
+    if (unitChanged && rules.unit === 'fixed') placementRule = 'fixed'
+    else if (
+      unitChanged &&
+      rules.unit === 'review' &&
+      !(
+        rules.acceptMissing &&
+        !previous?.unit &&
+        !oldAddress.unitDetails &&
+        !Object.keys(beforeOverrides).length
+      )
+    )
+      placementRule = 'review'
+    if (
+      placementRule !== 'fixed' &&
+      kind === 'address' &&
+      binding.overrides.location?.mode === 'override' &&
+      binding.overrides.location.scope !== 'geometry'
+    )
+      placementRule = 'review'
+    if (
+      kind === 'relocation' &&
+      geometry &&
+      parent.geometry?.type === 'Point' &&
+      placementRule !== 'fixed'
+    ) {
+      const before = {
+        geometry: {
+          type: 'Point' as const,
+          coordinates: parent.geometry.coordinates as [number, number],
+        },
+        address: oldAddress.source,
+      }
+      const after = {
+        ...before,
+        geometry: {
+          type: 'Point' as const,
+          coordinates: geometry.coordinates as [number, number],
+        },
+      }
+      if (
+        evaluateLocationAdoption(
+          {
+            origin: changeOrigin,
+            before,
+            after,
+            addressChanged: false,
+            unitChanged: false,
+            establishmentChanged: false,
+          },
+          settings.policy,
+        ).location === 'review'
+      )
+        placementRule = 'review'
+    }
+  }
   const placement: PlacementEvidence = {
     beforeAddressDisplay: getAddressDisplay(oldAddress, 'en'),
     occupancyEvidence,
@@ -384,10 +451,7 @@ export async function assessLocationPlacement(db: Database, input: Target) {
     beforeUnitDetails: oldAddress.unitDetails ?? null,
     organisationRevision: correction?.revision ?? null,
     geometry: geometry as PlacementEvidence['geometry'],
-    policy:
-      kind === 'relocation'
-        ? locationRulesForOrigin(settings.policy, changeOrigin).relocation
-        : locationRulesForOrigin(settings.policy, changeOrigin).address,
+    policy: placementRule,
     blockers,
     beforeAddressRevisionId: binding.addressRevisionId,
     beforeAccessHints,
@@ -418,11 +482,7 @@ export async function proposeLocationPlacement(db: Database, input: Target) {
   )
     return null
   const assessed = await assessLocationPlacement(db, input)
-  if (
-    !assessed ||
-    (assessed.placement.kind === 'relocation' && assessed.placement.policy === 'fixed')
-  )
-    return null
+  if (!assessed || assessed.placement.policy === 'fixed') return null
   const { parent, binding, placement, settings, layerSettings } = assessed
   const existing = await db
     .select()
@@ -475,7 +535,7 @@ export async function proposeLocationPlacement(db: Database, input: Target) {
     }),
   }
   const requiresReview =
-    placement.policy !== 'follow' ||
+    (placement.policy !== 'follow' && placement.policy !== 'replace') ||
     placement.blockers.length > 0 ||
     Object.keys(
       reconcileAddressFields(
@@ -619,10 +679,10 @@ export async function decideLocationPlacement(
   )
   if (
     hard.length ||
-    (placement.kind === 'relocation' && placement.policy === 'fixed') ||
+    placement.policy === 'fixed' ||
     (input.automatic &&
       (proposal.evidence.plan.decision.location !== 'adopt' ||
-        placement.policy !== 'follow' ||
+        (placement.policy !== 'follow' && placement.policy !== 'replace') ||
         placement.blockers.length ||
         Object.keys(
           reconcileAddressFields(
