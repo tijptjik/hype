@@ -6,6 +6,8 @@ import { m } from '#lib/i18n.js'
 // BITS COMPONENTS
 import { SectionHeader, TextInput } from '#lib/bits/custom/index.js'
 import { Select } from '#lib/bits/core/index.js'
+// COMPONENTS
+import PolicyAction from './PolicyAction.svelte'
 // ICONS
 import BuildingIcon from 'virtual:icons/proicons/building-multiple'
 import BrandIcon from 'virtual:icons/proicons/tag'
@@ -93,6 +95,12 @@ const coordinateItems = $derived([
   { value: 'withinDistance', label: m.location_policy_distance() },
 ])
 </script>
+{#snippet actionLabel(mode: string)}
+  <PolicyAction
+    {mode}
+    label={coordinateItems.find(item => item.value === mode)?.label ?? ''}
+  />
+{/snippet}
 
 {#if projectDefaults}
   <fieldset
@@ -279,6 +287,7 @@ const coordinateItems = $derived([
                       | 'establishment'
                       | 'communications'
                   ] ?? 'follow')}
+              itemLabel={actionLabel}
               items={setting.key === 'coordinates' ? coordinateItems : reviewItems}
               {isEditing}
               disabled={saving}
@@ -314,6 +323,7 @@ const coordinateItems = $derived([
                       | 'establishment'
                       | 'communications'
                   ] ?? 'follow')}
+              itemLabel={actionLabel}
               items={setting.key === 'coordinates' ? coordinateItems : reviewItems}
               {isEditing}
               disabled={saving}

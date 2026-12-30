@@ -1,6 +1,5 @@
 <script lang="ts">
 // SVELTE
-import type { Component } from 'svelte'
 import { tick } from 'svelte'
 import { Popover } from 'bits-ui'
 // I18N
@@ -11,6 +10,7 @@ import {
   setFeatureLocationSyncPolicy,
 } from '#lib/api/location.remote.js'
 // COMPONENTS
+import PolicyAction from '../locationUpdatePolicy/PolicyAction.svelte'
 import SimpleTooltip from '#lib/bits/core/tooltip/SimpleTooltip.svelte'
 import { Button, Select } from '#lib/bits/core/index.js'
 import ResetIcon from 'virtual:icons/lucide/rotate-ccw'
@@ -28,11 +28,6 @@ import Skeleton from '#lib/bits/custom/skeleton/Skeleton.svelte'
 import OrganisationIcon from 'virtual:icons/proicons/person-multiple'
 import ProjectIcon from 'virtual:icons/proicons/grid'
 import LinkIcon from 'virtual:icons/lucide/link'
-import AcceptIcon from 'virtual:icons/lucide/check'
-import ReviewIcon from 'virtual:icons/lucide/clipboard-check'
-import KeepIcon from 'virtual:icons/lucide/ban'
-import ReplaceIcon from 'virtual:icons/lucide/replace'
-import DistanceIcon from 'virtual:icons/lucide/ruler'
 // DOMAIN
 import { locationRulesForOrigin } from '#lib/locations/model.js'
 import { resolveContentField } from '#lib/i18n/automatic.js'
@@ -185,22 +180,6 @@ function describeRule(
         ? m.link_policy_ignore()
         : m.link_policy_update()
 }
-/** Pair policy choices with distinct icons while retaining their text labels.
- * @param rule Effective policy choice. @returns Decorative icon component.
- */
-function ruleIcon(
-  rule: string | undefined,
-): Component<{ class?: string; 'aria-hidden'?: 'true' }> {
-  return rule === 'review'
-    ? ReviewIcon
-    : rule === 'replace'
-      ? ReplaceIcon
-      : rule === 'fixed'
-        ? KeepIcon
-        : rule === 'withinDistance'
-          ? DistanceIcon
-          : AcceptIcon
-}
 const actions = $derived([
   { rule: 'replace', help: m.link_policy_replace_help({ effect: '|' }) },
   { rule: 'follow', help: m.link_policy_update_help() },
@@ -259,7 +238,7 @@ function describeChoice(
         tabindex="-1"
         bind:this={panel}
         style:max-height={`min(80dvh,${Math.max(100, available)}px)`}
-        class="@container min-w-0 space-y-3 overflow-y-auto overscroll-contain px-4 py-3 text-left [overflow-wrap:anywhere] whitespace-normal outline-none"
+        class="@container min-w-0 [scrollbar-gutter:stable] space-y-3 overflow-y-auto overscroll-contain px-4 py-3 text-left [overflow-wrap:anywhere] whitespace-normal outline-none"
         data-sync-policy-content
       >
         {#await settings}
@@ -315,20 +294,6 @@ function describeChoice(
                   >
                 {/if}
               </div>
-              {#if !editing && value.canEdit && value.link}
-                <Button
-                  text={m.forms__edit()}
-                  style="soft"
-                  size="sm"
-                  disabled={disabled || Boolean(stale)}
-                  onClick={() => {
-                    draft = structuredClone($state.snapshot(initial))
-                    inspected = value.link?.version ?? ''
-                    editing = true
-                    failure = ''
-                  }}
-                />
-              {/if}
             </header>
             {#if failure}
               <p role="alert" class="text-destructive text-sm">{failure}</p>
@@ -348,13 +313,11 @@ function describeChoice(
                   class="grid min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 @min-[28rem]:gap-x-5"
                 >
                   {#each actions as action (action.rule)}
-                    {@const Icon = ruleIcon(action.rule)}
-                    <dt class="text-foreground flex items-start gap-1.5 font-semibold">
-                      <Icon
-                        class="text-primary mt-0.5 size-4 shrink-0"
-                        aria-hidden="true"
+                    <dt class="flex items-start font-semibold">
+                      <PolicyAction
+                        mode={action.rule}
+                        label={describeRule(action.rule)}
                       />
-                      {describeRule(action.rule)}
                     </dt>
                     <dd class="min-w-0">
                       {#if action.rule === 'replace'}
@@ -451,7 +414,7 @@ function describeChoice(
                       choices.community?.[row.key] ??
                         locationRulesForOrigin(value.policy, 'community')[row.key],
                     )}
-                  class="border-border/50 grid grid-cols-2 items-center gap-2 border-b py-2.5 text-sm @min-[35rem]:grid-cols-[16.5rem_minmax(0,1fr)_minmax(0,1fr)]"
+                  class="border-border/50 grid grid-cols-2 items-center gap-2 border-b py-1 text-sm @min-[35rem]:grid-cols-[16.5rem_minmax(0,1fr)_minmax(0,1fr)]"
                 >
                   <div
                     class="col-span-2 pl-2 text-left font-medium @min-[35rem]:col-span-1"
@@ -470,7 +433,6 @@ function describeChoice(
                     {@const effective = choice ?? base}
                     {@const mode =
                       typeof effective === 'object' ? effective.mode : effective}
-                    {@const Icon = ruleIcon(mode)}
                     {@const label =
                       (origin === 'community'
                         ? m.location_visibility_shared()
@@ -484,7 +446,9 @@ function describeChoice(
                       data-policy-cell={origin + '-' + key}
                       class="grid min-w-0 gap-1 text-center"
                     >
-                      <div class="flex min-w-0 items-center justify-center gap-1.5">
+                      <div
+                        class="flex min-h-12 min-w-0 items-center justify-center gap-1.5"
+                      >
                         {#if editing}
                           {@const inherited = describeChoice(key, base)}
                           {@const items = [
@@ -548,13 +512,6 @@ function describeChoice(
                               {@const inheritedOption = option === 'default'}
                               {@const baseMode =
                                 typeof base === 'object' ? base.mode : base}
-                              {@const ActionIcon = ruleIcon(
-                                inheritedOption
-                                  ? typeof baseMode === 'string'
-                                    ? baseMode
-                                    : undefined
-                                  : option,
-                              )}
                               <span
                                 class="flex flex-wrap items-center gap-x-1 gap-y-0.5 text-left leading-tight"
                               >
@@ -566,21 +523,19 @@ function describeChoice(
                                 <span
                                   class="inline-flex min-w-0 items-center gap-1 font-medium whitespace-normal"
                                 >
-                                  <ActionIcon
-                                    class="text-primary size-3.5 shrink-0"
-                                    aria-hidden="true"
+                                  <PolicyAction
+                                    mode={inheritedOption ? baseMode : option}
+                                    label={inheritedOption
+                                      ? inherited
+                                      : (items.find(item => item.value === option)
+                                          ?.label ?? '')}
                                   />
-                                  {inheritedOption
-                                    ? inherited
-                                    : items.find(item => item.value === option)?.label}
                                 </span>
                               </span>
                             {/snippet}
                           </Select>
                         {:else}
-                          <Icon class="size-4 shrink-0" aria-hidden="true" /><span
-                            >{describeChoice(key, effective)}</span
-                          >
+                          <PolicyAction {mode} label={describeChoice(key, effective)} />
                         {/if}
                         {#if choice !== undefined}
                           {#if editing}
@@ -632,35 +587,50 @@ function describeChoice(
               {/each}
             </div>
 
-            {#if editing}
+            {#if value.canEdit && value.link}
               <footer
                 class="bg-panel border-border sticky bottom-0 flex items-center justify-end gap-2 border-t py-2"
               >
-                {#if !valid}
-                  <span role="alert" class="text-destructive text-xs"
-                    >{m.location_policy_invalid()}</span
-                  >
+                {#if !editing}
+                  <Button
+                    text={m.forms__edit()}
+                    style="soft"
+                    size="sm"
+                    disabled={disabled || Boolean(stale)}
+                    onClick={() => {
+                      draft = structuredClone($state.snapshot(initial))
+                      inspected = value.link?.version ?? ''
+                      editing = true
+                      failure = ''
+                    }}
+                  />
+                {:else}
+                  {#if !valid}
+                    <span role="alert" class="text-destructive text-xs"
+                      >{m.location_policy_invalid()}</span
+                    >
+                  {/if}
+                  <Button
+                    text={m.cancel()}
+                    style="ghost"
+                    size="sm"
+                    disabled={saving}
+                    onClick={() => {
+                      editing = false
+                      failure = ''
+                    }}
+                  />
+                  <Button
+                    text={onStage ? m.link_policy_apply() : m.forms__save()}
+                    size="sm"
+                    disabled={saving ||
+                      disabled ||
+                      Boolean(stale) ||
+                      !valid ||
+                      JSON.stringify(draft) === JSON.stringify(initial)}
+                    onClick={() => save(value.link?.version ?? '', saved)}
+                  />
                 {/if}
-                <Button
-                  text={m.cancel()}
-                  style="ghost"
-                  size="sm"
-                  disabled={saving}
-                  onClick={() => {
-                    editing = false
-                    failure = ''
-                  }}
-                />
-                <Button
-                  text={onStage ? m.link_policy_apply() : m.forms__save()}
-                  size="sm"
-                  disabled={saving ||
-                    disabled ||
-                    Boolean(stale) ||
-                    !valid ||
-                    JSON.stringify(draft) === JSON.stringify(initial)}
-                  onClick={() => save(value.link?.version ?? '', saved)}
-                />
               </footer>
             {/if}
           {:else}

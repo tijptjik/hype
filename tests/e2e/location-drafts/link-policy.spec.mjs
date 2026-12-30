@@ -348,3 +348,127 @@ test('390px link editor isolates source choices, saves sparse rules and resets t
     }
   }
 })
+
+test('policy actions retain contrast and edit geometry across themes and widths', async ({
+  page,
+}) => {
+  test.setTimeout(110000)
+  await page.route('**/src/lib/api/location.remote.ts*', route =>
+    route.fulfill({
+      contentType: 'text/javascript',
+      body: `
+ import {DEFAULT_PROJECT_LOCATION_POLICY} from '/src/lib/locations/model.ts'
+ export async function getFeatureLocationSyncPolicy(){return {canEdit:true,source:'default',link:{custom:{community:{address:'fixed'}},version:'v1',customized:[]},policy:{...DEFAULT_PROJECT_LOCATION_POLICY,coordinates:{mode:'withinDistance',maxMetres:25}}}}
+ export async function setFeatureLocationSyncPolicy(){throw Error('Read-only fixture')}
+ `,
+    }),
+  )
+  const panel = page.locator('[data-sync-policy-content]')
+  const bounds = () =>
+    panel.evaluate(root =>
+      [
+        root,
+        ...root.querySelectorAll(
+          'h2,h3,[data-policy-columns],[data-sync-policy-shared],footer',
+        ),
+      ].map(node => {
+        const { x, y, width, height } = node.getBoundingClientRect()
+        return [x, y, width, height]
+      }),
+    )
+  for (const [width, theme] of [
+    [1440, 'hype-light'],
+    [390, 'hype-dark'],
+  ]) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 1160 })
+    for (const fixture of ['featureSyncPolicyCheck', 'locationSourcePolicyCheck']) {
+      const url = '/__' + fixture + width + '.html'
+      await page.route('**' + url, route =>
+        route.fulfill({
+          contentType: 'text/html',
+          body: `<html lang="en" data-theme="${theme}"><head><meta name="viewport" content="width=device-width,initial-scale=1"><script>globalThis.__sveltekit_dev={env:{}}</script></head><body class="bits-theme"><div id="app"></div><script type="module" src="/src/tests/fixtures/${fixture}.ts"></script></body></html>`,
+        }),
+      )
+      await page.goto(url)
+      if (fixture === 'featureSyncPolicyCheck') {
+        await page
+          .getByRole('button', { name: 'Future update policy' })
+          .click({ timeout: 45000 })
+        const edit = panel.getByRole('button', { name: 'Edit', exact: true })
+        await expect(edit).toBeVisible()
+        await page.evaluate(() => document.fonts.ready)
+        const before = await bounds()
+        await edit.click()
+        await expect(panel.locator('[data-policy-action]')).toHaveCount(10)
+        const after = await bounds()
+        console.log(theme, width, JSON.stringify({ before, after }))
+        expect(after).toEqual(before)
+        await expect(
+          panel.locator(
+            '[data-policy-cell=community-address] [data-policy-mode=fixed]',
+          ),
+        ).toBeVisible()
+        await panel
+          .locator('[data-policy-cell=saanseoi-address] [data-policy-action]')
+          .click()
+        await expect(
+          page.getByRole('option').first().locator('[data-policy-mode=review]'),
+        ).toBeVisible()
+      } else {
+        await page.locator('#place-address').click({ timeout: 45000 })
+      }
+      await expect(page.getByRole('option').last()).toBeVisible()
+      const palette = await page.locator('[data-policy-mode]').evaluateAll(nodes => {
+        const values = {}
+        const rgb = value =>
+          value
+            .match(/[\d.]+/g)
+            .slice(0, 3)
+            .map(Number)
+        const lum = value =>
+          rgb(value).reduce(
+            (sum, v, i) =>
+              sum +
+              [0.2126, 0.7152, 0.0722][i] *
+                (v <= 10 ? v / 3294.6 : ((v / 255 + 0.055) / 1.055) ** 2.4),
+            0,
+          )
+        for (const node of nodes) {
+          const mode = node.dataset.policyMode
+          const color = getComputedStyle(node).color
+          const bg = getComputedStyle(node).getPropertyValue('--color-panel').trim()
+          const probe = document.createElement('span')
+          probe.style.color = bg
+          node.append(probe)
+          const background = lum(getComputedStyle(probe).color)
+          probe.remove()
+          const foreground = lum(color)
+          const ratio =
+            (Math.max(background, foreground) + 0.05) /
+            (Math.min(background, foreground) + 0.05)
+          if (
+            ratio < 4.5 ||
+            getComputedStyle(node.querySelector('svg')).color !== color ||
+            (values[mode] && values[mode] !== color)
+          )
+            throw Error(JSON.stringify({ mode, color, background, ratio }))
+          values[mode] = color
+        }
+        return values
+      })
+      console.log(theme, fixture, palette)
+      expect(
+        new Set(['replace', 'follow', 'review', 'fixed'].map(mode => palette[mode]))
+          .size,
+      ).toBe(4)
+      await page.keyboard.press('Escape')
+      if (fixture === 'locationSourcePolicyCheck') {
+        await page.getByRole('button', { name: 'Toggle editing' }).click()
+        await expect(page.locator('[data-policy-mode]')).toHaveCount(10)
+      }
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      ).toBe(true)
+    }
+  }
+})
