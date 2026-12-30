@@ -64,11 +64,14 @@ export function revisions(
     )
     if (new TextEncoder().encode(content).length > 64000)
       throw new Error('Event snapshot too large')
+    // Resolve publication inside the same write as the successor, including first claims and relinks.
     statements.push(
       db
-        .prepare(
-          'INSERT INTO eventRevision(id,projectId,kind,resourceId,previousRevisionId,changeSetId,content) VALUES(?,?,?,?,?,?,?)',
-        )
+        .prepare(`INSERT INTO eventRevision(id,projectId,kind,resourceId,previousRevisionId,changeSetId,content)
+ SELECT ?1,?2,?3,?4,?5,?6,CASE WHEN ?3='event' AND json_extract(?7,'$.type') IN ('event','programmeSlot','pickupWindow','dropoffWindow')
+ AND json_extract(?7,'$.status') IN ('published','draft') AND json_array_length(?7,'$.featureIds')=1
+ THEN json_set(?7,'$.status',coalesce((SELECT CASE WHEN isPublished AND NOT isArchived AND NOT isDraft THEN 'published' ELSE 'draft' END
+ FROM feature WHERE id=json_extract(?7,'$.featureIds[0]') AND projectId=?2),json_extract(?7,'$.status'))) ELSE ?7 END`)
         .bind(
           id,
           projectId,

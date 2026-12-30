@@ -410,8 +410,14 @@ test('admin events scope distinct venues, delegated drafts and date filters cons
     UPDATE feature SET layerId='second' WHERE id='b';`)
   save('both', { ...base, featureIds: ['a', 'b'] })
   save('unlinked', { ...base, featureIds: [] })
-  save('private', { ...base, status: 'draft', featureIds: ['b'] })
-  save('assigned', { ...base, status: 'draft', permissions: { u: 'editor' } })
+  // Programmes retain their own draft status even with one feature.
+  save('private', { ...base, type: 'programme', status: 'draft', featureIds: ['b'] })
+  save('assigned', {
+    ...base,
+    type: 'programme',
+    status: 'draft',
+    permissions: { u: 'editor' },
+  })
   const list = (
     prisms: Partial<EventIndexQuery['prisms']>,
     filters: EventIndexQuery['filters'] = {},
@@ -436,7 +442,7 @@ test('admin events scope distinct venues, delegated drafts and date filters cons
     (await list({ organisation: ['o'], project: ['p'], layer: ['l'] })).rows.map(
       r => r.id,
     ),
-  ).toEqual(['both', 'assigned'])
+  ).toEqual(['assigned', 'both'])
   expect(await list({ layer: ['l', 'second'] }, {}, null)).toEqual({
     rows: [],
     totalCount: 3,
@@ -475,7 +481,7 @@ test('admin events scope distinct venues, delegated drafts and date filters cons
   const first = await list({})
   const last = await list({}, {}, 50)
   expect(first.totalCount).toBe(137)
-  expect(first.groupCount).toBe(55)
+  expect(first.groupCount).toBe(56)
   const rows = [...first.rows, ...last.rows]
   expect(new Set(rows.map(r => r.id)).size).toBe(137)
   expect(rows).toHaveLength(137)
@@ -504,7 +510,7 @@ test('admin events scope distinct venues, delegated drafts and date filters cons
   expect(linked.totalCount).toBe(84)
   expect(linked.rows).toHaveLength(50)
   expect(linked.rows.some(row => row.id === 'both')).toBeTrue()
-  expect(last.rows.filter(r => r.featureName === 'Reading room')).toHaveLength(83)
+  expect(last.rows.filter(r => r.featureName === 'Reading room')).toHaveLength(82)
   expect(rows.find(r => r.id === 'both')?.featureId).toBeNull()
   expect((await list({}, { status: 'draft' }, 0, false)).rows[0].featureId).toBeNull()
 })

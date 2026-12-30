@@ -43,6 +43,7 @@ let {
 } = $props()
 let draft = $state(untrack(() => structuredClone($state.snapshot(initial))))
 let locale = $state(untrack(() => Object.keys(initial.translations)[0]))
+const followsFeature = $derived(draft.type === 'event' && draft.featureIds.length === 1)
 let search = $state('')
 let reason = $state('')
 let member = $state('')
@@ -127,9 +128,16 @@ async function submit() {
         disabled={!publisher}
         bind:value={draft.status}
       >
-        {#each ['draft', 'published', 'cancelled', 'archived'] as state}
-          <option>{state}</option>
-        {/each}
+        {#if followsFeature}
+          <option value={draft.status === 'published' ? 'published' : 'draft'}>
+            Follow feature publication
+          </option>
+        {:else}
+          <option>draft</option>
+          <option>published</option>
+        {/if}
+        <option>cancelled</option>
+        <option>archived</option>
       </select></label
     >
     {#if draft.type === 'event'}
