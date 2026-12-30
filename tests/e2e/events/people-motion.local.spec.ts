@@ -44,8 +44,6 @@ for (const person of [true, false]) {
               const opening = button.getAttribute('aria-expanded') !== 'true'
               const sizes = () => rows.map(el => el.getBoundingClientRect().height)
               const before = sizes()
-              const first = panel.querySelector('[data-profile-field-header]')
-              const header = first?.getBoundingClientRect().height
               // Capture native transitions even when Chrome coalesces frames under load.
               const durations = rows.map(() => 0)
               const starts: number[] = []
@@ -95,13 +93,10 @@ for (const person of [true, false]) {
                 bar: [...new Set(bar)],
                 starts: [...new Set(starts)],
                 sources,
-                header,
-                endHeader: first?.getBoundingClientRect().height,
               }
             }, person)
             console.log({ person, edit, width, reduced, ...report })
             expect(report.starts.length).toBeLessThanOrEqual(1)
-            expect(report.header).toBe(report.endHeader)
             const changed = report.before.flatMap((height, i) =>
               height === report.after[i] ? [] : [i],
             )
@@ -118,3 +113,42 @@ for (const person of [true, false]) {
     }
   })
 }
+
+test('single-language location title stays compact without saving', async ({
+  page,
+}) => {
+  test.setTimeout(240000)
+  await page.setViewportSize({ width: 1800, height: 1000 })
+  await page.goto('/admin')
+  await expect(page).toHaveURL(/\/admin\/features/)
+  expect((await (await page.request.get('/api/auth/get-session')).json()).user.id).toBe(
+    'hype-local-agent-admin',
+  )
+  for (const id of ['elnBook00011', 'mFLy9h39PuC4', 'rx81h67xsLkz']) {
+    await page.goto('/admin/features/' + id + '#core')
+    const root = page.locator('[data-feature-profile-editor]:visible').first()
+    const title = root.locator('[data-profile-field=title]')
+    await expect(title).toBeVisible({ timeout: 60000 })
+    await page.getByRole('button', { name: 'Edit', exact: true }).first().click()
+    const toggle = root.getByRole('button', { name: 'Multilingual', exact: true })
+    if ((await toggle.getAttribute('aria-expanded')) === 'true') await toggle.click()
+    const header = title.locator('[data-profile-field-header]')
+    await expect(header.locator('[data-i18n-source-bar]')).toBeHidden()
+    const measure = () =>
+      title.evaluate(el => {
+        const header = el.querySelector('[data-profile-field-header]')!
+        const row = el.querySelector('[data-profile-locale]:not([inert])')!
+        return [header, row, el].map(node => node.getBoundingClientRect().height)
+      })
+    await page.waitForTimeout(500)
+    const before = await measure()
+    console.log(id, before, await header.innerText())
+    if (id !== 'rx81h67xsLkz') continue
+    await header.getByRole('button', { name: 'Use location name' }).click()
+    await expect(header.getByRole('button', { name: 'Customize title' })).toBeVisible()
+    await page.waitForTimeout(500)
+    const after = await measure()
+    console.log(id, after, await header.innerText())
+    expect(after).toEqual(before)
+  }
+})

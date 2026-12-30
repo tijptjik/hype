@@ -684,11 +684,6 @@ function autonym(locale: string): string {
       {#snippet translationActions(compact = true)}
         <FormI18nSourceBar
           {compact}
-          reserveSpace={!compact &&
-            isEditing &&
-            !translatorLocked(field) &&
-            localeState.selectedLocales.length > 1 &&
-            sources.length > 0}
           visible={!showSkeleton &&
             localeState.expanded &&
             isEditing &&
