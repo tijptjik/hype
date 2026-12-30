@@ -24,6 +24,7 @@ setResponsiveCtx()
 let modes = $state<Record<LinkedField, LinkedFieldMode>>({
   names: 'community',
   phoneNumber: 'community',
+  emails: 'community',
   websites: 'community',
   socials: 'internal',
   brands: 'internal',
@@ -56,9 +57,11 @@ provideLinkedFields(
           ? moved || pending.geometry
           : field === 'names'
             ? names.en !== 'Sample establishment'
-            : field === 'websites'
-              ? Boolean(contacts.websites?.length)
-              : false,
+            : field === 'emails'
+              ? Boolean(contacts.emails?.length)
+              : field === 'websites'
+                ? Boolean(contacts.websites?.length)
+                : false,
   ),
 )
 let names = $state({ en: 'Sample establishment' })

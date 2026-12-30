@@ -2,11 +2,19 @@
 import { getContext, setContext } from 'svelte'
 
 export type LinkedField =
-  'names' | 'phoneNumber' | 'websites' | 'socials' | 'brands' | 'location' | 'geometry'
+  | 'names'
+  | 'phoneNumber'
+  | 'emails'
+  | 'websites'
+  | 'socials'
+  | 'brands'
+  | 'location'
+  | 'geometry'
+export type TransferField = LinkedField | 'accessibility'
 export type LinkedFieldMode = 'community' | 'internal'
 const key = Symbol('linked-fields')
 const partsKey = Symbol('location-parts')
-export type ContactField = 'phoneNumber' | 'websites' | 'socials'
+export type ContactField = 'phoneNumber' | 'emails' | 'websites' | 'socials'
 
 /** Only unoccupied parts are registered by the mounted editor sections. */
 class LocationParts {
@@ -45,6 +53,14 @@ export class LinkedFields {
       pending: (field: LinkedField, locale?: string) => boolean
       toggle: (field: 'names' | ContactField, locale?: string) => void
       locales: () => string[]
+    },
+    readonly transfer?: {
+      canRelease: () => boolean
+      canContribute: () => boolean
+      owned: (field: TransferField, locale?: string) => boolean
+      pending: (field: TransferField, locale?: string) => boolean
+      sharing: (field: TransferField, locale?: string) => boolean
+      toggle: (field: TransferField, locale?: string, outward?: boolean) => void
     },
   ) {}
 

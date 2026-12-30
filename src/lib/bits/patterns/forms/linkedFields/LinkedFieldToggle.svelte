@@ -32,7 +32,13 @@ const help = $derived(
 )
 </script>
 
-{#if editor?.available() && fields.some(key => editor?.dirty(key))}
+{#if editor?.available() &&
+  fields.some(
+    key =>
+      editor?.dirty(key) &&
+      !editor.transfer?.sharing(key) &&
+      !editor.transfer?.pending(key),
+  )}
   {@const current =
     mode === 'mixed'
       ? m.linked_mixed()

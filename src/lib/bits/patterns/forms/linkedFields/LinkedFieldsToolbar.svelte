@@ -17,7 +17,11 @@ const id = $props.id()
 let expanded = $state(false)
 const items = $derived([
   { value: 'community', label: m.linked_shared_filter(), Icon: CommunityIcon },
-  { value: 'internal', label: m.linked_overrides(), Icon: OverrideIcon },
+  {
+    value: 'internal',
+    label: editor?.transfer ? m.linked_org_filter() : m.linked_overrides(),
+    Icon: OverrideIcon,
+  },
 ] as const)
 </script>
 
@@ -32,6 +36,7 @@ const items = $derived([
     <button
       type="button"
       class="text-muted-foreground hover:bg-muted focus-visible:outline-primary inline-flex h-9 shrink-0 items-center gap-2 rounded-md px-3 py-2 text-xs focus-visible:outline-2"
+      aria-label={m.linked_fields_filter()}
       aria-controls={id}
       aria-expanded={expanded}
       onclick={() => (expanded = !expanded)}
@@ -59,10 +64,14 @@ const items = $derived([
           <button
             type="button"
             class="text-muted-foreground hover:bg-muted inline-flex min-h-8 items-center gap-1 rounded-md px-2 text-xs aria-pressed:bg-black aria-pressed:text-white"
-            aria-pressed={editor.filter === 'all' || editor.filter === value}
+            aria-pressed={(!editor.transfer && editor.filter === 'all') ||
+              editor.filter === value}
             onclick={() => {
-              editor.filter =
-                editor.filter === 'all'
+              editor.filter = editor.transfer
+                ? editor.filter === value
+                  ? 'all'
+                  : value
+                : editor.filter === 'all'
                   ? value === 'internal'
                     ? 'community'
                     : 'internal'
