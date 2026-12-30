@@ -172,11 +172,11 @@ export const getFeatureLocation = guardedQuery(
     // Expose controls only to editors who can release the private copy. Save rechecks both rights.
     let canRelease = false
     let canContribute = false
-    if (accepted.overrideFields?.length) {
+    if (accepted.state || accepted.overrideFields?.length) {
       try {
         await requireLocationOrganisationManager(ctx, probe.organisationId)
         canRelease = true
-        if (accepted.state === 'linked') {
+        if (accepted.state === 'linked' || accepted.state === 'unresolved') {
           const rights = await sharedLocationEditRights(ctx, probe.projectId)
           canContribute = rights.canEdit || rights.superAdmin
         }
@@ -184,9 +184,10 @@ export const getFeatureLocation = guardedQuery(
         if (!isHttpError(cause, 403)) throw cause
       }
     }
-    const permissions = accepted.overrideFields?.length
-      ? { canRelease, canContribute }
-      : {}
+    const permissions =
+      accepted.state || accepted.overrideFields?.length
+        ? { canRelease, canContribute }
+        : {}
     if (accepted.kind !== 'building_part')
       return { ...accepted, ...permissions, parentLocation: null }
     // The Feature grants access to its accepted evidence. Current parent facts use directory permissions.
