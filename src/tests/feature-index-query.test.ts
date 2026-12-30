@@ -62,6 +62,9 @@ function setup() {
     create table featureCountCache(key text primary key, revision integer, userRevision integer, totalCount integer, facets text, updatedAt integer);
     create table featureCountRollup(organisationId text,projectId text,layerId text,isPublished integer,isArchived integer,isDraft integer,isVisitable integer,isIntangible integer,totalCount integer);
     create unique index feature_pk on feature(id);
+    create table person(id text,projectId text,profile text);
+    create table currentAppearance(featureId text,personId text,projectId text,role text,overrides text,eventId text);
+    create table layerPeopleField(projectId text,layerId text,role text);
     create table featureNeighbourhood(featureId text primary key, neighbourhood text);
   `)
   sqlite.exec(readFileSync('migrations/0081_feature_search_fts.sql', 'utf8'))
@@ -203,7 +206,7 @@ describe('authoritative feature index', () => {
     const { sqlite, db, add, statements } = setup()
     sqlite.exec(`
       CREATE TABLE featureLocationMembership(featureId TEXT, containerLocationId TEXT);
-      CREATE TABLE featureLocationHistory(featureId TEXT, version INTEGER, locationId TEXT, occupancyRevisionId TEXT, membershipRevisionIds TEXT);
+      CREATE TABLE featureLocationHistory(featureId TEXT, version INTEGER, locationId TEXT, occupancyRevisionId TEXT, membershipRevisionIds TEXT, policySnapshot TEXT);
       CREATE TABLE featureLocation(featureId TEXT, version INTEGER, locationId TEXT);
       CREATE TABLE locationOccupancy(id TEXT, containerLocationId TEXT);
       CREATE TABLE locationMembership(id TEXT, parentLocationId TEXT, childLocationId TEXT);
@@ -213,7 +216,7 @@ describe('authoritative feature index', () => {
     add('c')
     add('archived', 1)
     sqlite.exec(`INSERT INTO featureLocationMembership VALUES ('a','place'),('b','place'),('archived','place'),('c','elsewhere');
-      INSERT INTO featureLocationHistory VALUES ('c',1,'place',NULL,'[]'),('a',1,'place',NULL,'[]');
+      INSERT INTO featureLocationHistory VALUES ('c',1,'place',NULL,'[]',NULL),('a',1,'place',NULL,'[]',NULL);
       INSERT INTO featureLocation VALUES ('a',1,'place');`)
     const placed = {
       ...input,
@@ -268,11 +271,12 @@ describe('authoritative feature index', () => {
       CREATE VIEW locationCanonical AS SELECT id aliasId, id locationId FROM location;
       CREATE TABLE locationMembershipHead(id TEXT, relationshipId TEXT, childLocationId TEXT, parentLocationId TEXT, scopeOrganisationId TEXT, assertionState TEXT, membershipState TEXT);
       CREATE TABLE locationOccupancyHead(id TEXT, relationshipId TEXT, establishmentLocationId TEXT, containerLocationId TEXT, scopeOrganisationId TEXT, assertionState TEXT, occupancyState TEXT);
-      CREATE TABLE featureLocation(featureId TEXT, locationId TEXT);
+      CREATE TABLE venueArea(areaId TEXT,placed INTEGER,occupancyId TEXT);
+    CREATE TABLE featureLocation(featureId TEXT PRIMARY KEY,locationId TEXT,acceptancePolicy TEXT);
       INSERT INTO project(id,organisationId) VALUES('project','org');
       INSERT INTO location VALUES('building','building','linked',NULL),('shop','establishment','manual','org');
       INSERT INTO locationOccupancyHead VALUES('occupancy','relationship','shop','building','org','asserted','current');
-      INSERT INTO featureLocation VALUES('a','shop'),('b','elsewhere');
+      INSERT INTO featureLocation VALUES('a','shop',NULL),('b','elsewhere',NULL);
     `)
     add('a')
     add('b')
@@ -284,6 +288,17 @@ describe('authoritative feature index', () => {
       'en',
     )
     expect(result).toMatchObject({ data: [{ id: 'a' }], totalCount: 1 })
+    // A venue moving into a different building cannot bring its old rooms with it.
+    sqlite.exec(`UPDATE featureLocation SET acceptancePolicy='{"areaIds":["hall"]}' WHERE featureId='a';
+      INSERT INTO venueArea VALUES('hall',1,'previous-occupancy');`)
+    const relocated = await queryFeatureIndex(
+      db,
+      { ...input, location: { id: 'building', view: 'associated' } },
+      scope,
+      hub,
+      'en',
+    )
+    expect(relocated.totalCount).toBe(0)
     sqlite.exec("UPDATE locationOccupancyHead SET occupancyState='former'")
     const former = await queryFeatureIndex(
       db,

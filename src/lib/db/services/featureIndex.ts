@@ -60,10 +60,14 @@ export function featureIndexSearchCondition(q: string, locale: Locale): SQL {
   // Published author names remain searchable even when the display template omits credits.
   return sql`(
     ${feature.id} in (
-      select a.featureId from personAppearance a join person p on p.id=a.personId and p.projectId=a.projectId
+      select a.featureId from currentAppearance a join person p on p.id=a.personId
       join json_each(case when json_type(a.overrides,'$.name') is null
-        then json_extract(p.profile,'$.name') else json_extract(a.overrides,'$.name') end) n
-      where a.role='author' and json_extract(a.overrides,'$.published')=1
+        then json_extract(p.profile,'$.name')
+        when exists(select 1 from json_each(a.overrides,'$.localized') where value='name')
+        then json_patch(json_extract(p.profile,'$.name'),json_extract(a.overrides,'$.name')) else json_extract(a.overrides,'$.name') end) n
+      where a.role='author' and a.eventId='' and exists(
+        select 1 from layerPeopleField lf join feature owner on owner.id=a.featureId and owner.layerId=lf.layerId
+        where lf.projectId=a.projectId and lf.role=a.role) and json_extract(a.overrides,'$.published')=1
         and json_extract(p.profile,'$.published')=1 and instr(lower(n.value), ${search})>0
     ) or
     instr(lower(${feature.id}), ${search}) > 0 or
