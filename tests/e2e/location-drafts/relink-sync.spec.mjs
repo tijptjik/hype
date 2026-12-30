@@ -60,7 +60,7 @@ test('venue status distinguishes sync modes and retained marker adjustments', as
       const row = area.locator('[data-scenario=' + scenario + ']')
       await expect(row.locator('[data-address-scroll]')).toHaveCount(1)
       if (scenario === 'failure') await expect(row).toContainText('Lookup failed')
-      else if (mode === 'linked' && scenario === 'same')
+      else if (scenario === 'same')
         await expect(row).not.toContainText('The marker moved')
       else await expect(row).toContainText('The marker moved')
     }

@@ -163,9 +163,7 @@ test('linked establishment shows address and mobility before brands and communic
     await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
   ).toBeTruthy()
   const phone = page.getByRole('button', { name: 'Phone', exact: true })
-  await expect(
-    page.getByText('Brands and Communications', { exact: true }),
-  ).toBeVisible()
+  await expect(page.getByText('Communications', { exact: true }).first()).toBeVisible()
   await phone.click()
   const number = page.locator('[data-contact=phoneNumber] input[type=tel]').first()
   await number.fill('+85223456789')
@@ -178,7 +176,7 @@ test('linked establishment shows address and mobility before brands and communic
   for (const field of ['phoneNumber', 'websites']) {
     const group = page.locator('[data-contact=' + field + ']')
     await expect(group.locator('h4 button')).toHaveText('New')
-    const x = await group.locator('button[aria-label^="Remove"]').boundingBox()
+    const x = await group.locator('button[data-value-action]').boundingBox()
     const item = await group
       .locator('button.tabular-nums,span[title]')
       .first()
@@ -190,7 +188,8 @@ test('linked establishment shows address and mobility before brands and communic
   await expect(number).toBeFocused()
   await expect(number).toHaveValue('+85223456789')
   await expect(phone).toHaveCount(0)
-  await page.getByRole('button', { name: 'Remove phone number 1' }).click()
+  await page.getByRole('button', { name: 'Clear: Phone 1' }).click()
+  await page.getByRole('button', { name: 'Remove: Phone 1' }).click()
   await expect(phone).toBeVisible()
   const social = page.getByRole('button', { name: 'Socials', exact: true })
   await social.click()
@@ -217,10 +216,8 @@ test('linked establishment shows address and mobility before brands and communic
   await link.blur()
   await expect.poll(() => icons).toBe(1)
   await expect(page.locator('[title="other.example.org"] svg')).toBeVisible()
-  await page
-    .locator('[data-contact=socials]')
-    .getByRole('button', { name: 'Remove contact' })
-    .click()
+  await page.getByRole('button', { name: 'Clear: Socials 1' }).click()
+  await page.getByRole('button', { name: 'Remove: Socials 1' }).click()
   await expect(social).toBeVisible()
   const website = page.getByRole('textbox', { name: 'Websites 1' })
   await page.getByRole('button', { name: 'example.com', exact: true }).press('Enter')
@@ -234,4 +231,98 @@ test('linked establishment shows address and mobility before brands and communic
   await expect(
     page.locator('[data-linked-field=names] [data-destination=community]'),
   ).toBeDisabled()
+})
+
+test('public emails support optional labels, validation, editing and removal', async ({
+  page,
+}) => {
+  await page.route('**/__linked-fields.html', route =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: '<html lang="en"><head><script>globalThis.__sveltekit_dev={env:{}}</script></head><body class="bits-theme"><div id="app"></div><script type="module" src="/src/tests/fixtures/linkedFieldsCheck.ts"></script></body></html>',
+    }),
+  )
+  await page.goto('/__linked-fields.html')
+  await page.getByRole('button', { name: 'Emails', exact: true }).click()
+  const group = page.locator('[data-contact=emails]')
+  const addresses = group.locator('input[type=email]')
+  await addresses.first().fill('invalid')
+  await expect(group.getByRole('alert')).toBeVisible()
+  await addresses.first().fill('info@example.org')
+  await group.getByRole('button', { name: 'Add email' }).click()
+  await addresses.last().fill('info@example.org')
+  await expect(group.getByRole('alert')).toBeVisible()
+  await addresses
+    .last()
+    .fill('bookings.for.large.groups.and.private.events@example.org')
+  await page.getByRole('button', { name: 'Websites', exact: true }).click()
+  await page.getByRole('textbox', { name: 'Websites 1' }).fill('https://example.org')
+  await page.getByRole('button', { name: 'Phone', exact: true }).click()
+  await page
+    .locator('[data-contact=phoneNumber] input[type=tel]')
+    .first()
+    .fill('+85223456789')
+  await page.getByRole('button', { name: 'Socials', exact: true }).click()
+  await page
+    .getByRole('textbox', { name: 'Socials 1' })
+    .fill('https://instagram.com/example')
+  await page.getByRole('button', { name: 'Add social link' }).click()
+  await page
+    .getByRole('textbox', { name: 'Socials 2' })
+    .fill('https://linkedin.com/example')
+  await group.getByPlaceholder('Label (optional)').last().fill('Bookings')
+  await expect(group.getByRole('alert')).toHaveCount(0)
+  const toggle = page.getByRole('button', { name: 'Toggle editing' })
+  await toggle.click()
+  await expect(group.locator('a')).toHaveCount(2)
+  const icons = group.locator('div > svg[aria-hidden=true]')
+  await expect(icons).toHaveCount(2)
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 1000 })
+    const website = page.locator('[data-contact=websites]')
+    const icon = await website.locator('span[aria-hidden=true]').first().boundingBox()
+    const link = await website.locator('a').boundingBox()
+    const phone = page.locator('[data-contact=phoneNumber]')
+    const flag = await phone.locator('[role=img]').boundingBox()
+    const number = await phone.locator('a').boundingBox()
+    const reference = await phone.boundingBox()
+    for (const field of ['websites', 'socials']) {
+      const section = page.locator(`[data-contact=${field}]`)
+      const links = section.locator('a')
+      const count = field === 'socials' ? 2 : 1
+      await expect(links).toHaveCount(count)
+      const bounds = await section.boundingBox()
+      expect((await links.first().locator('..').boundingBox()).height).toBe(48)
+      for (let i = 0; i < count; i++) {
+        const glyph = await section
+          .locator('span[aria-hidden=true]')
+          .nth(i)
+          .boundingBox()
+        const text = await links.nth(i).boundingBox()
+        expect(glyph.x).toBeCloseTo(flag.x, 0)
+        expect(Math.abs(glyph.width - flag.width)).toBeLessThan(1)
+        expect(Math.abs(text.x - number.x)).toBeLessThan(1)
+        expect(text.y - bounds.y).toBeCloseTo(number.y - reference.y + i * 56, 0)
+      }
+    }
+    for (const email of await icons.all()) {
+      const box = await email.boundingBox()
+      expect(box.x).toBeCloseTo(icon.x, 0)
+      expect(box.width).toBeCloseTo(icon.width, 0)
+      expect(
+        (await email.locator('xpath=following-sibling::div[1]').boundingBox()).x,
+      ).toBeCloseTo(link.x, 0)
+    }
+    expect(await group.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(
+      true,
+    )
+  }
+  await expect(group).toContainText('Bookings')
+  await toggle.click()
+  await addresses.last().fill('new@example.org')
+  await group.locator('[data-value-action=clear]').first().click()
+  await group.locator('[data-value-action=remove]').first().click()
+  await toggle.click()
+  await expect(group.locator('a')).toHaveAttribute('href', 'mailto:new@example.org')
+  await expect(group).toContainText('Bookings')
 })
