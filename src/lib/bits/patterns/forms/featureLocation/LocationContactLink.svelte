@@ -1,6 +1,8 @@
 <script lang="ts">
 // SVELTE
 import { tick } from 'svelte'
+// API
+import { getFacebookTitle } from '#lib/api/locationContact.remote.js'
 // ICONS
 import ExternalLink from 'virtual:icons/lucide/external-link'
 import SocialLinkIcon from './SocialLinkIcon.svelte'
@@ -53,7 +55,6 @@ $effect(() => {
   let active = true
   const timer = setTimeout(async () => {
     try {
-      const { getFacebookTitle } = await import('#lib/api/locationContact.remote.js')
       const title = await getFacebookTitle({
         account: key,
         meta: { isAdminRequest: true },
