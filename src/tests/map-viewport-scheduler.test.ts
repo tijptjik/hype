@@ -94,6 +94,31 @@ describe('feature viewport scheduling', () => {
     expect(publish).toHaveBeenCalledTimes(3)
   })
 
+  it('accumulates net pan distance and always publishes the exact endpoint', () => {
+    vi.useFakeTimers()
+    const { map, state, emit } = fixture()
+    let x = 0
+    Object.assign(map, {
+      getCenter: () => ({ x, y: 0 }),
+      project: (point: { x: number; y: number }) => point,
+    })
+    const seen: number[] = []
+    installFeatureViewportScheduler(map, {
+      publish: () => seen.push(x),
+      isLoading: () => false,
+      panDistancePx: 96,
+    })
+    Object.assign(state, { moving: true, dragging: true })
+    for (x of [40, 80, 15, 96, 130, 192, 193]) {
+      emit('move')
+      vi.advanceTimersByTime(FEATURE_VIEWPORT_PAN_INTERVAL_MS)
+    }
+    expect(seen).toEqual([0, 96, 192])
+    Object.assign(state, { moving: false, dragging: false })
+    emit('moveend')
+    expect(seen).toEqual([0, 96, 192, 193])
+  })
+
   it('does not publish along a scripted flight, including a resize on the way', () => {
     vi.useFakeTimers()
     const { map, state, emit } = fixture()

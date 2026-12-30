@@ -807,8 +807,13 @@ $effect(() => {
   }
   const stopViewportScheduler = installFeatureViewportScheduler(map, {
     publish: updateViewport,
+    // Leave small held drags to warm markers until the exact endpoint is available.
+    panDistancePx: 96,
     isLoading: () => appCtx.view.resources.featureQueries.map.loading,
-    updateCamera: force => markerRenderer?.updateCamera(force),
+    // Adaptive markers already reconcile at moveend through their native listener.
+    updateCamera: force => {
+      if (!force || appCtx.view.isAdmin()) markerRenderer?.updateCamera(force)
+    },
   })
   return () => {
     stopViewportScheduler()

@@ -338,6 +338,22 @@ describe('adaptive public map markers', () => {
     renderer.clear()
   })
 
+  it('only changes overlay admission at camera endpoints and preserves GPU data', () => {
+    const { renderer, native, points, emit, state, nativeRows } = fixture()
+    renderer.sync(rows(100), retained)
+    emit('moveend')
+    emit('moveend')
+    expect(native.sync).toHaveBeenCalledTimes(1)
+    state.longitude += 1
+    emit('moveend')
+    expect(nativeRows()).toHaveLength(0)
+    state.longitude -= 1
+    emit('moveend')
+    expect(nativeRows()).toHaveLength(100)
+    expect(points.sync).toHaveBeenCalledOnce()
+    renderer.clear()
+  })
+
   it('updates warm camera attachments without rebuilding GPU data on each movement frame', () => {
     const { renderer, native, points } = fixture()
     renderer.sync(rows(500), retained)
