@@ -98,7 +98,15 @@ export const GET: RequestHandler = async ({ params, locals, url, request }) => {
       })
   }
   const bucket = getOriginalsBucketForStage(locals.platform, pin.storageNamespace)
-  const object = await bucket.get(pin.storageKey)
+  // Hosted dev bindings share the simulated raw bucket through this local alias.
+  const localEln =
+    dev &&
+    pin.storageNamespace === 'local' &&
+    pin.storageKey.startsWith('h/cgczhk/eln/local/')
+      ? locals.platform?.env?.LOCAL_EXTERIOR_COMPARISONS
+      : undefined
+  const object =
+    (await localEln?.get(pin.storageKey)) ?? (await bucket.get(pin.storageKey))
   if (!object) throw error(404, 'Image revision object not available')
   if (!/^image\/(jpeg|png|webp|avif|gif)$/.test(pin.mediaType))
     throw error(415, 'Unsupported image revision media type')

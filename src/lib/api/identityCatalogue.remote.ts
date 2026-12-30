@@ -11,6 +11,7 @@ import { requireLocationOrganisationManager } from './services/locationOwnership
 // DOMAIN
 import { IdentityCatalogueContentSchema } from '#lib/locations/identityCatalogue.js'
 // SERVICES
+import { LogoDomain, lookupBrandLogos, selectedLogo } from './services/logoDev.server'
 import {
   listGroupBrands,
   listSubgroups,
@@ -244,42 +245,81 @@ export const uploadIdentityCatalogueLogo = guardedCommand(
   }),
   async (input, ctx) => {
     await authorize(ctx, input.organisationId)
-    const { getDerivedBucketForStage, toImageStage } = await import(
-      '#lib/images/storage.js'
-    )
     let bytes: Uint8Array
     try {
       bytes = Uint8Array.from(atob(input.data), character => character.charCodeAt(0))
     } catch {
       error(400, 'INVALID_LOGO')
     }
-    if (
-      bytes.length < 24 ||
-      bytes.length > 1024 * 1024 ||
-      ![137, 80, 78, 71, 13, 10, 26, 10].every((value, index) => bytes[index] === value)
-    )
-      error(400, 'INVALID_PNG')
-    const view = new DataView(bytes.buffer)
-    if (
-      view.getUint32(16) > 1024 ||
-      view.getUint32(20) > 1024 ||
-      Math.min(view.getUint32(16), view.getUint32(20)) < 512 ||
-      !view.getUint32(16) ||
-      !view.getUint32(20)
-    )
-      error(400, 'LOGO_DIMENSIONS')
-    const id = crypto.randomUUID()
-    const platform = ctx.event.locals.platform
-    const bucket = getDerivedBucketForStage(
-      platform,
-      toImageStage(platform?.env.ENVIRONMENT),
-    )
-    await bucket.put(`identity-catalogue/${id}.png`, bytes, {
-      httpMetadata: { contentType: 'image/png' },
-    })
-    return { logo: `/api/identity-catalogue/logos/${id}` }
+    return storeLogo(ctx, bytes)
   },
 )
+
+/** Search only on an authorized catalogue editor's explicit request.
+ * @param input Brand name and editing context. @returns Safe candidates or an unavailable signal.
+ */
+export const searchCatalogueLogos = guardedCommand(
+  z.strictObject({
+    name: z.string().trim().min(2).max(300),
+    organisationId: z.string().optional(),
+  }),
+  async (input, ctx) => {
+    await authorize(ctx, input.organisationId)
+    return {
+      matches: await lookupBrandLogos(input.name, ctx.event.locals.platform?.env ?? {}),
+    }
+  },
+)
+
+/** Import the selected domain through the same immutable PNG path as a local upload.
+ * @param input Selected domain and organisation. @returns Stored artwork path.
+ */
+export const importCatalogueLogo = guardedCommand(
+  z.strictObject({ domain: LogoDomain, organisationId: z.string().optional() }),
+  async (input, ctx) => {
+    await authorize(ctx, input.organisationId)
+    const bytes = await selectedLogo(input.domain, ctx.event.locals.platform?.env ?? {})
+    if (!bytes) error(422, 'LOGO_UNAVAILABLE')
+    return storeLogo(ctx, bytes)
+  },
+)
+
+/** Validate PNG signature and dimensions before writing to this stage's bucket.
+ * @param ctx Authorized session. @param bytes Candidate bytes. @returns Immutable asset URL.
+ */
+async function storeLogo(
+  ctx: GuardedBaseContext,
+  bytes: Uint8Array,
+): Promise<{ logo: string }> {
+  const { getDerivedBucketForStage, toImageStage } = await import(
+    '#lib/images/storage.js'
+  )
+  if (
+    bytes.length < 24 ||
+    bytes.length > 1024 * 1024 ||
+    ![137, 80, 78, 71, 13, 10, 26, 10].every((value, index) => bytes[index] === value)
+  )
+    error(400, 'INVALID_PNG')
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  if (
+    view.getUint32(16) > 1024 ||
+    view.getUint32(20) > 1024 ||
+    Math.min(view.getUint32(16), view.getUint32(20)) < 512 ||
+    !view.getUint32(16) ||
+    !view.getUint32(20)
+  )
+    error(400, 'LOGO_DIMENSIONS')
+  const id = crypto.randomUUID()
+  const platform = ctx.event.locals.platform
+  const bucket = getDerivedBucketForStage(
+    platform,
+    toImageStage(platform?.env.ENVIRONMENT),
+  )
+  await bucket.put(`identity-catalogue/${id}.png`, bytes, {
+    httpMetadata: { contentType: 'image/png' },
+  })
+  return { logo: `/api/identity-catalogue/logos/${id}` }
+}
 
 /** Backfill imported brand identities through the normal attributed community revision path.
  * @param input Last inspected Location. @returns Progress and retryable failures for a bounded page.
