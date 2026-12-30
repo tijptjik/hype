@@ -21,6 +21,8 @@ import { contentMapToStorage, canonicalContentTag } from '#lib/i18n/contentRecor
 import { validateFeatureTranslationResult } from '#lib/revisions/featureTranslationReview.js'
 // SERVICES
 import { prepareFeatureLocationTransfer } from './featureLocationTransfer'
+import { preparePortraits } from './appearancePortrait'
+import { prepareFeaturePeople } from './featurePeople'
 import { hasFeatureLifecycleStorage } from './featureLifecycle'
 import { readFeatureRevisionSource } from './featureRevisionSource'
 import {
@@ -333,6 +335,7 @@ export async function saveFeatureFormRevision(
   db: Database,
   input: RevisionCommand & {
     featureId: string
+    portraitPlatform?: App.Platform
     expectedScope: Omit<FeatureCommandProbe, 'id'>
     updatedAt: string
     data: FeatureFormPatch
@@ -364,6 +367,8 @@ export async function saveFeatureFormRevision(
       ))
     )
       throw new Error('Feature identity is retired or its revision requires migration')
+    if (input.data.peopleDraft)
+      throw new Error('People edits require active feature revisions')
     return { status: 'legacy' }
   }
   const row = await db.get<{ content: string }>(
@@ -584,6 +589,20 @@ export async function saveFeatureFormRevision(
     ...layerWrites,
     ...(locationTransfer?.afterMove ?? []),
     ...capture.after,
+    ...(await preparePortraits(
+      db,
+      input.portraitPlatform,
+      input.data.peopleDraft ?? [],
+      input.expectedScope.projectId,
+      input.actorId,
+    )),
+    ...prepareFeaturePeople(
+      db,
+      input.featureId,
+      input.expectedScope.projectId,
+      input.actorId,
+      input.data.peopleDraft,
+    ),
   ])
   if (!applied) throw new Error('Feature changed; refresh the editor')
   return {

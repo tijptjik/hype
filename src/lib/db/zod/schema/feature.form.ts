@@ -12,6 +12,7 @@ import {
 // ZOD
 import { z } from 'zod'
 import { FeatureTypeIdSchema } from '#lib/features/intents.js'
+import { peoplePacket } from '#lib/people/model.js'
 // FORM DEPENDENCIES
 import { m } from '#lib/i18n.js'
 import { contentLocaleMap } from '#lib/i18n/contentRecords.js'
@@ -109,6 +110,7 @@ export const FeatureDraftI18nByLocaleFormData = contentLocaleMap(
 // ═══════════════════════
 
 export const FeatureEntityFormData = z.object({
+  peopleDraft: peoplePacket.optional(),
   featureType: FeatureTypeIdSchema.nullish(),
   nameOverrides: z
     .preprocess(decodeLocationFormValue, z.record(z.string(), z.string().max(1000)))

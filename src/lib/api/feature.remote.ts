@@ -1,3 +1,6 @@
+// PEOPLE
+import { reviewPeople } from './services/appearanceReview'
+import { access as peopleAccess, checkImages } from './services/peopleAccess'
 // BACKGROUND TRANSLATIONS
 import {
   scheduleAutomaticTranslations,
@@ -618,6 +621,8 @@ export const featureForm = guardedForm('unchecked', async (input, ctx) => {
 
   const featureId = meta?.id?.trim()
   const mode = meta?.mode
+  if (data.peopleDraft && mode !== 'update')
+    invalid(issue('People assignments require a saved feature'))
   const isSupportedMode = mode === 'create' || mode === 'update'
   if (!isSupportedMode) {
     invalid(issue(toIssueDetailMessage('INVALID_MODE')))
@@ -804,6 +809,28 @@ export const featureForm = guardedForm('unchecked', async (input, ctx) => {
     data.layerId !== current.layerId ||
     data.projectId !== current.projectId ||
     data.organisationId !== current.organisationId
+
+  // Apply the directory's project and media checks before preparing any writes.
+  if (data.peopleDraft) {
+    if (parentsChanged)
+      invalid(issue('Save People changes separately from a layer transfer'))
+    const managed = await peopleAccess(ctx, current.projectId)
+    await reviewPeople(
+      managed.db,
+      current.projectId,
+      current.id,
+      data.peopleDraft,
+      user.id,
+      ctx.event.locals.platform?.env.AUTH_SECRET,
+    )
+    await checkImages(
+      managed.db,
+      current.projectId,
+      data.peopleDraft.flatMap(edit =>
+        edit.members.map(row => row.overrides.portrait ?? ''),
+      ),
+    )
+  }
 
   // Authorize scalar changes before loading the relation-heavy admin shape.
   const submittedDataBeforeHydration: Record<string, unknown> =
@@ -1044,6 +1071,7 @@ export const featureForm = guardedForm('unchecked', async (input, ctx) => {
     submittedDataForUpdate.isPendingReview = data.isPendingReview
   }
 
+  if (data.peopleDraft) submittedDataForUpdate.properties = submittedProperties
   const updateDecision = authorizeFeatureUpdateForSubmission({
     user,
     userRoles,
@@ -1143,6 +1171,7 @@ export const featureForm = guardedForm('unchecked', async (input, ctx) => {
   try {
     const revision = await saveFeatureFormRevision(db, {
       ...saveInput,
+      portraitPlatform: ctx.event.locals.platform,
       data: {
         ...data,
         properties:
