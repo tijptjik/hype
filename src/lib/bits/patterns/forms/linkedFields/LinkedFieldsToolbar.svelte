@@ -19,7 +19,7 @@ const items = $derived([
   { value: 'community', label: m.linked_shared_filter(), Icon: CommunityIcon },
   {
     value: 'internal',
-    label: editor?.transfer ? m.linked_org_filter() : m.linked_overrides(),
+    label: editor?.transfer ? m.linked_local_filter() : m.linked_overrides(),
     Icon: OverrideIcon,
   },
 ] as const)

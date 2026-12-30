@@ -472,3 +472,61 @@ test('policy actions retain contrast and edit geometry across themes and widths'
     }
   }
 })
+
+test('Bookazine keeps the structured editors when Unit is removed and previews a shared reset without saving', async ({
+  page,
+}) => {
+  test.setTimeout(120000)
+  await page.setViewportSize({ width: 1920, height: 1280 })
+  await page.goto('/admin', { waitUntil: 'domcontentloaded' })
+  await expect(page).toHaveURL(/\/admin\/features/, { timeout: 45000 })
+  expect((await (await page.request.get('/api/auth/get-session')).json()).user.id).toBe(
+    'hype-local-agent-admin',
+  )
+  await page.goto('/admin/features/elnBook00009#location', {
+    waitUntil: 'domcontentloaded',
+  })
+  await page
+    .getByRole('button', { name: 'Edit', exact: true })
+    .click({ timeout: 35000 })
+  const unit = page.locator('#address-en-unitExpression:visible').first()
+  await expect(unit).toHaveValue('G07', { timeout: 30000 })
+  const display = page
+    .locator('[data-location-groups] textarea[aria-label="Display address"]')
+    .first()
+  const initial = await display.inputValue()
+  const address = page.locator('[data-address-section]:visible').first()
+  const components = address.locator(
+    '[data-address-editor=buildingName], [data-address-editor=blockExpression], [data-address-editor=streetName], [data-address-editor=buildingNumberExpression]',
+  )
+  const values = () =>
+    components.locator('input').evaluateAll(nodes => nodes.map(node => node.value))
+  await expect(components.first()).toBeVisible()
+  const before = await values()
+  for (const action of ['Clear', 'Remove']) {
+    await page
+      .getByRole('button', { name: action + ': Unit', exact: true })
+      .press('Enter')
+    await expect(address.locator('[data-address-onboarding]')).toHaveCount(0)
+  }
+  await expect(unit).toHaveCount(0)
+  expect(await values()).toEqual(before)
+  await expect(display).toHaveValue(initial.replace(/^Shop G07, /, ''))
+  const reset = page.locator('[data-restore=location]:visible').first()
+  await reset.click()
+  await expect(reset).toHaveAttribute('aria-pressed', 'true')
+  const toolbar = page.locator('[data-linked-fields-toolbar]:visible').first()
+  await toolbar.getByRole('button', { name: 'Sections', exact: true }).click()
+  await toolbar.getByRole('button', { name: 'Local overrides' }).click()
+  await expect(page.locator('[data-position-part=location]:visible')).toHaveCount(0)
+  await expect(page.locator('[data-address-group]:visible')).toHaveCount(0)
+  await toolbar.getByRole('button', { name: 'Shared', exact: true }).click()
+  await expect(reset).toBeVisible()
+  await expect(address.locator('[data-address-onboarding]')).toHaveCount(0)
+  await toolbar.getByRole('button', { name: 'Shared', exact: true }).click()
+  await reset.click()
+  await expect(display).toHaveValue(initial.replace(/^Shop G07, /, ''))
+  await page.getByRole('button', { name: 'Reset', exact: true }).click()
+  await expect(unit).toHaveValue('G07')
+  await expect(display).toHaveValue(initial)
+})

@@ -425,7 +425,12 @@ const ownsAccessibility = $derived(
 const showAccessibility = $derived(
   !linkedFields?.transfer ||
     linkedFields.filter === 'all' ||
-    linkedFields.filter === (ownsAccessibility ? 'internal' : 'community'),
+    linkedFields.filter ===
+      (ownsAccessibility &&
+      !linkedFields.transfer.pending('accessibility') &&
+      !linkedFields.transfer.sharing('accessibility')
+        ? 'internal'
+        : 'community'),
 )
 const accessibilityVisible = $derived(
   showAccessibility &&

@@ -68,8 +68,12 @@ export class LinkedFields {
    * @param field Assignment being displayed. @returns Whether the field is visible.
    */
   visible(field: LinkedField, locale?: string): boolean {
-    const origin = this.profile
-      ? this.profile.owned(field, locale)
+    // Filter by the draft. Keep saved ownership available to the Undo controls.
+    const ownership = this.transfer ?? this.profile
+    const origin = ownership
+      ? ownership.owned(field, locale) &&
+        !ownership.pending(field, locale) &&
+        !this.transfer?.sharing(field, locale)
         ? 'internal'
         : 'community'
       : this.mode(field)

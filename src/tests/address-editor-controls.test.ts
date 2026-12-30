@@ -8,6 +8,7 @@ import {
 } from '@testing-library/svelte/pure'
 import { createRawSnippet } from 'svelte'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import RestoreFixture from './fixtures/components/LocationRestoreFixture.svelte'
 import Fixture from './fixtures/components/AddressDetailsFixture.svelte'
 import FormFixture from './fixtures/components/FeatureAddress3dFixture.svelte'
 import { emptyFeatureAddress } from '#lib/addresses/featureAddress.js'
@@ -942,6 +943,31 @@ it('shows translated display addresses with structured fields in the viewer', as
   )
 })
 
+it('filters a staged address reset as shared and restores the local draft on undo', async () => {
+  const view = render(RestoreFixture)
+  const restore = view.container.querySelector('[data-restore=location]')!
+  const address = () => view.container.querySelector('[data-position-part=location]')
+  const groups = () =>
+    Array.from(view.container.querySelectorAll('[data-address-group]'))
+  expect(address()).toBeTruthy()
+  await fireEvent.click(restore)
+  await fireEvent.click(view.getByRole('button', { name: 'Sections' }))
+  await fireEvent.click(view.getByRole('button', { name: 'Local overrides' }))
+  expect(address()).toBeNull()
+  expect(groups().length).toBeGreaterThan(0)
+  expect(groups().every(group => group.hasAttribute('hidden'))).toBe(true)
+  await fireEvent.click(view.getByRole('button', { name: 'Shared' }))
+  expect(address()).toBeTruthy()
+  expect(groups().every(group => !group.hasAttribute('hidden'))).toBe(true)
+  await fireEvent.click(view.container.querySelector('[data-restore=location]')!)
+  expect(address()).toBeNull()
+  await fireEvent.click(view.getByRole('button', { name: 'Local overrides' }))
+  expect(address()).toBeTruthy()
+  expect(view.container.querySelector('[data-restore=location]')).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  )
+})
 it('hides onboarding while an empty structured editor is open and restores it after dismissal', async () => {
   const initialAddress = emptyFeatureAddress({ en: 'Display only' })
   initialAddress.overrides = { en: { blockExpression: '' } }

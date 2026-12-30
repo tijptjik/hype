@@ -1605,7 +1605,7 @@
   "linked_undo_share": "取消共用",
   "linked_share_scope": "已暫存。儲存時將取代共用地點此整個部分（包括空值）及解除機構覆寫。其他項目依更新政策處理。",
   "linked_position_scope": "包括所有語言的地址、街道、樓層及單位。地圖標記獨立處理。",
-  "linked_org_filter": "機構覆寫",
+  "linked_local_filter": "本地自訂值",
   "linked_org_source": "機構覆寫",
   "linked_community_source": "共用地點",
   "linked_undo_address": "取消重設",

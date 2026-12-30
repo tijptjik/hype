@@ -1605,7 +1605,7 @@
   "linked_undo_share": "Undo sharing",
   "linked_share_scope": "Staged for the shared Location. Final Save replaces this entire section, including empty values, and releases its organisation override. Other Features follow their update policies.",
   "linked_position_scope": "All address languages, street, level and unit. The map marker is separate.",
-  "linked_org_filter": "Organisation overrides",
+  "linked_local_filter": "Local overrides",
   "linked_org_source": "Organisation override",
   "linked_community_source": "Shared Location",
   "linked_undo_address": "Undo reset",
