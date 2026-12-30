@@ -625,3 +625,76 @@ test('a scheduled pickup keeps its programme and service identity on first claim
       .values(),
   ).toEqual([['weekend', 's', query.date, 'night', 'pickupWindow']])
 })
+
+test('location events prefer direct links and never infer past venues from current features', async () => {
+  const { db, sqlite, save } = night()
+  sqlite.exec(`ALTER TABLE organisation ADD COLUMN hubId;
+INSERT INTO organisation(id,hubId) VALUES('o','hub');
+UPDATE project SET organisationId='o';
+INSERT INTO featureLocation VALUES('a','one'),('b','one');`)
+  save('direct', party)
+  save('both', { ...party, featureIds: ['a'] })
+  save('via', { ...base, featureIds: ['a', 'b'] })
+  save('private', { ...party, status: 'draft', permissions: { u: 'editor' } })
+  const past = { start: '2001-02-20T18:00', end: '2001-02-20T19:00' }
+  save('past', { ...party, ...past })
+  save('unrelated', { ...base, ...past })
+  const list = (
+    visible = true,
+    manager = false,
+    layer: string[] = [],
+    offset: number | null = 0,
+  ) =>
+    queryEventIndex(
+      db,
+      {
+        locationId: 'one',
+        prisms: { organisation: [], project: [], layer },
+        offset,
+        filters: {},
+      },
+      'u',
+      () => (manager ? 'manager' : 'reader'),
+      'en',
+      () => visible,
+    )
+  const result = await list()
+  expect(result.totalCount).toBe(4)
+  expect(result.rows.map(row => [row.id, row.viaFeature, row.past])).toEqual([
+    ['both', 0, 0],
+    ['direct', 0, 0],
+    ['via', 1, 0],
+    ['past', 0, 1],
+  ])
+  expect((await list(false)).totalCount).toBe(3)
+  expect((await list(true, true)).totalCount).toBe(5)
+  expect((await list(true, false, ['night'], null)).totalCount).toBe(3)
+  expect((await list(true, false, ['foreign'])).totalCount).toBe(0)
+  sqlite.exec("UPDATE featureLocation SET locationId='two'")
+  expect((await list()).totalCount).toBe(3)
+})
+
+test('single feature publication advances event revisions and respects independent events', () => {
+  const { sqlite, save } = fixture()
+  sqlite.exec(readFileSync('migrations/0325_feature_event_publication.sql', 'utf8'))
+  const first = save('reading', { ...base, status: 'draft' })
+  save('other', { ...base, featureIds: ['a', 'b'] })
+  save('cancelled', { ...base, status: 'cancelled' })
+  const state = () => sqlite.query('SELECT id,status FROM event ORDER BY id').all()
+  expect(state()).toEqual([
+    { id: 'cancelled', status: 'cancelled' },
+    { id: 'other', status: 'published' },
+    { id: 'reading', status: 'published' },
+  ])
+  sqlite.exec("UPDATE feature SET isPublished=0 WHERE id='a'")
+  expect(state()).toEqual([
+    { id: 'cancelled', status: 'cancelled' },
+    { id: 'other', status: 'published' },
+    { id: 'reading', status: 'draft' },
+  ])
+  expect(() => save('reading', base, first)).toThrow()
+  sqlite.exec("UPDATE feature SET isPublished=1 WHERE id='a'")
+  expect(sqlite.query("SELECT id FROM eventPublic WHERE id='reading'").get()).toEqual({
+    id: 'reading',
+  })
+})

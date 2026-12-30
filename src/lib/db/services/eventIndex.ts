@@ -25,6 +25,7 @@ type Row = Pick<
   hasAlt?: number
   image?: string | null
   cover?: string
+  viaFeature?: number
   past?: number
   venues: number
 }
@@ -35,14 +36,24 @@ type Row = Pick<
  * @param userId Signed-in actor for delegated grants
  * @param authorize Server policy evaluated against persisted project ancestry
  * @param locale Preferred title language
+ * @param canReadFeature Per-feature permission check for indirect Location links. Defaults to denial.
  * @returns Exact count and requested page without private snapshot fields
  */
 export async function queryEventIndex(
   db: D1Database,
-  { prisms, filters, offset, featureId }: EventIndexQuery,
+  { prisms, filters, offset, featureId, locationId }: EventIndexQuery,
   userId: string,
   authorize: (project: ProjectProbe) => 'manager' | 'reader' | null,
   locale: string,
+  canReadFeature: (probe: {
+    id: string
+    projectId: string
+    layerId: string
+    organisationId: string
+    resourceHubId: string | null
+    isPublished: boolean
+    isArchived: boolean
+  }) => boolean = () => false,
 ): Promise<{ totalCount: number; groupCount: number; rows: Row[] }> {
   // Resolve the deepest selections per branch, retaining unrelated project and organisation branches.
   const projects = await db
@@ -110,6 +121,35 @@ export async function queryEventIndex(
       AND EXISTS (SELECT 1 FROM eventFeature WHERE eventId=e.id AND featureId=?)`)
     args.push(featureId)
   }
+  const direct =
+    'EXISTS (SELECT 1 FROM eventLocation el WHERE el.eventId=e.id AND el.locationId=?)'
+  if (locationId) {
+    // Restrict the indirect path to readable current links in the matching project and layer.
+    const linked = await db
+      .prepare(`SELECT DISTINCT f.id,f.layerId,f.projectId,p.organisationId,o.hubId resourceHubId,f.isPublished,f.isArchived
+      FROM featureLocation fl JOIN feature f ON f.id=fl.featureId JOIN project p ON p.id=f.projectId
+      JOIN organisation o ON o.id=p.organisationId JOIN json_each(?) s ON json_extract(s.value,'$.id')=p.id
+      WHERE fl.locationId=? AND NOT f.isArchived AND EXISTS(SELECT 1 FROM eventFeature WHERE featureId=f.id)
+      AND (NOT json_extract(s.value,'$.narrow') OR f.layerId IN (SELECT value FROM json_each(?)))`)
+      .bind(JSON.stringify(scope), locationId, JSON.stringify(prisms.layer))
+      .all<Parameters<typeof canReadFeature>[0]>()
+    const allowed = linked.results
+      .filter(row =>
+        canReadFeature({
+          ...row,
+          isPublished: !!row.isPublished,
+          isArchived: !!row.isArchived,
+        }),
+      )
+      .map(row => row.id)
+    // A current feature link is not historical venue evidence. Prefer a direct link if both match.
+    conditions.push(`(json_extract(s.value,'$.manager') OR e.id IN (SELECT id FROM eventPublic))
+      AND (${direct} OR (i.endUtc>unixepoch('now') AND EXISTS(
+        SELECT 1 FROM eventFeature ef JOIN feature f ON f.id=ef.featureId
+        JOIN featureLocation fl ON fl.featureId=f.id WHERE ef.eventId=e.id AND f.projectId=e.projectId
+        AND fl.locationId=? AND f.id IN (SELECT value FROM json_each(?)))))`)
+    args.push(locationId, locationId, JSON.stringify(allowed))
+  }
   if (filters.q) {
     conditions.push(`(e.id=? OR EXISTS (SELECT 1 FROM json_each(e.content,'$.translations') t
       WHERE instr(lower(json_extract(t.value,'$.title')),lower(?))
@@ -117,7 +157,7 @@ export async function queryEventIndex(
     args.push(filters.q, filters.q, filters.q)
   }
   const source = `FROM json_each(?) s JOIN event e ON e.projectId=json_extract(s.value,'$.id')
-    ${featureId ? 'JOIN eventInstant i ON i.id=e.id' : ''} WHERE ${conditions.join(' AND ')}`
+    ${featureId || locationId ? 'JOIN eventInstant i ON i.id=e.id' : ''} WHERE ${conditions.join(' AND ')}`
   if (offset === null) {
     const totalCount = await db
       .prepare(`SELECT count(*) AS totalCount ${source}`)
@@ -126,7 +166,7 @@ export async function queryEventIndex(
     return { totalCount: totalCount ?? 0, groupCount: 0, rows: [] }
   }
 
-  if (featureId) {
+  if (featureId || locationId) {
     // Use the actual linked events, including multi-venue programmes. Sort with UTC
     // instants while keeping the project's wall-clock times for presentation.
     const count = db.prepare(`SELECT count(*) totalCount ${source}`).bind(...args)
@@ -136,10 +176,11 @@ export async function queryEventIndex(
       (SELECT count(*) FROM eventFeature WHERE eventId=e.id)+(SELECT count(*) FROM eventLocation WHERE eventId=e.id) venues,
       (SELECT json_extract(t.value,'$.title') FROM json_each(e.content,'$.translations') t
         ORDER BY t.key=? DESC,t.key='en' DESC LIMIT 1) title,
+      ${locationId ? `NOT ${direct} viaFeature,` : ''}
       i.endUtc<=unixepoch('now') past
       ${source}
       ORDER BY past,CASE WHEN i.endUtc<=unixepoch('now') THEN -i.startUtc ELSE i.startUtc END,e.id LIMIT ? OFFSET ?`)
-      .bind(locale, ...args, eventPageSize, offset)
+      .bind(locale, ...(locationId ? [locationId] : []), ...args, eventPageSize, offset)
     const [total, rows] = await db.batch<{ totalCount: number } | Row>([count, page])
     const totalCount = (total.results[0] as { totalCount: number }).totalCount
     return { totalCount, groupCount: totalCount, rows: rows.results as Row[] }

@@ -21,6 +21,7 @@ export const eventIndexQuery = z.strictObject({
   meta: z.object({ isAdminRequest: z.boolean() }).optional(),
   prisms: z.strictObject({ organisation: ids, project: ids, layer: ids }),
   featureId: resourceId.optional(),
+  locationId: resourceId.optional(),
   filters: eventFilters,
   offset: z.int().nonnegative().nullable(),
 })

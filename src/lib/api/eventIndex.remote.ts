@@ -7,7 +7,11 @@ import {
   authorizeProjectUpdateForSubmission,
 } from './services/authz'
 import { canAccessAdminPanel } from './services/authz/user'
+import { authorizeFeatureAdminReadForProbe } from './services/authz/feature'
+import { requireLocationOrganisationManager } from './services/locationOwnership'
+import { isCanonicalLocationDraft } from '../locations/canonicalDraft'
 // DB
+import { probeLocationIdentityScope } from '../db/services/locationIdentityReview'
 import { queryEventIndex } from '../db/services/eventIndex'
 // DOMAIN
 import { eventIndexQuery } from '../events/indexQuery'
@@ -27,6 +31,21 @@ export const getEventIndexPage = guardedQuery(eventIndexQuery, async (input, ctx
     error(403, 'Admin access required')
   const db = ctx.event.locals.platform?.env.DB
   if (!db) error(503, 'Database unavailable')
+  // A project grant alone cannot disclose a private or unpublished Location.
+  if (input.locationId) {
+    if (input.featureId) error(400, 'Choose one association')
+    const location = await probeLocationIdentityScope(ctx.db, input.locationId)
+    if (
+      !location ||
+      location.state === 'redirect' ||
+      (isCanonicalLocationDraft(location) && !user.superAdmin)
+    )
+      error(404, 'Location unavailable')
+    if (location.state === 'manual') {
+      if (!location.ownerOrganisationId) error(403, 'Location unavailable')
+      await requireLocationOrganisationManager(ctx, location.ownerOrganisationId)
+    }
+  }
   const result = await queryEventIndex(
     db,
     input,
@@ -43,6 +62,7 @@ export const getEventIndexPage = guardedQuery(eventIndexQuery, async (input, ctx
         : 'reader'
     },
     getLocale(),
+    probe => authorizeFeatureAdminReadForProbe({ user, userRoles, probe }).allowed,
   )
 
   // Hydrate only Feature identities already authorized for this page. Use the accepted,
