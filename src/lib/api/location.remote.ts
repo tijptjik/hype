@@ -5,7 +5,10 @@ import { z } from 'zod'
 // REMOTE
 import { guardedCommand, guardedQuery } from '#lib/api/server/guarded.js'
 // AUTHORIZATION
-import { requireLocationOrganisationManager } from '#lib/api/services/locationOwnership.js'
+import {
+  requireLocationOrganisationManager,
+  sharedLocationEditRights,
+} from '#lib/api/services/locationOwnership.js'
 import {
   authorizeProjectUpdateForSubmission,
   authorizeFeatureReadForProbe,
@@ -166,7 +169,26 @@ export const getFeatureLocation = guardedQuery(
       probe.projectId,
     )
     if (!accepted) return null
-    if (accepted.kind !== 'building_part') return { ...accepted, parentLocation: null }
+    // Expose controls only to editors who can release the private copy. Save rechecks both rights.
+    let canRelease = false
+    let canContribute = false
+    if (accepted.overrideFields?.length) {
+      try {
+        await requireLocationOrganisationManager(ctx, probe.organisationId)
+        canRelease = true
+        if (accepted.state === 'linked') {
+          const rights = await sharedLocationEditRights(ctx, probe.projectId)
+          canContribute = rights.canEdit || rights.superAdmin
+        }
+      } catch (cause) {
+        if (!isHttpError(cause, 403)) throw cause
+      }
+    }
+    const permissions = accepted.overrideFields?.length
+      ? { canRelease, canContribute }
+      : {}
+    if (accepted.kind !== 'building_part')
+      return { ...accepted, ...permissions, parentLocation: null }
     // The Feature grants access to its accepted evidence. Current parent facts use directory permissions.
     let parentScope: string | undefined
     try {
@@ -180,7 +202,7 @@ export const getFeatureLocation = guardedQuery(
       accepted.locationId,
       parentScope,
     )
-    return { ...accepted, parentLocation }
+    return { ...accepted, ...permissions, parentLocation }
   },
 )
 

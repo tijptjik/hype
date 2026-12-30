@@ -92,3 +92,30 @@ test('reset form envelope preserves explicit targets and rejects empty or caller
     LocationResetSchema.safeParse({ ...value, names: ['unsupported'] }).success,
   ).toBe(false)
 })
+
+test('releases selected contact lists without dropping other suppressions or names', () => {
+  const result = materializeLocationReset({
+    ...input,
+    overrides: {
+      ...input.overrides,
+      emails: { mode: 'override', value: [] },
+      websites: { mode: 'clear' },
+      socials: { mode: 'override', value: {} },
+    },
+    reset: LocationResetSchema.parse({
+      expectedRevision: 'accepted',
+      emails: true,
+      socials: true,
+    }),
+  })
+  expect(result.overrides).toEqual({
+    ...input.overrides,
+    names: {
+      en: input.overrides.names.en,
+      'zh-hant': input.overrides.names['zh-hant'],
+    },
+    emails: { mode: 'inherit' },
+    websites: { mode: 'clear' },
+    socials: { mode: 'inherit' },
+  })
+})

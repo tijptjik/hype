@@ -25,9 +25,31 @@ import type {
 /** Reset intent contains field identities only; source values are always read server-side. */
 export const LocationResetSchema = z
   .strictObject({
+    brands: z.boolean().optional(),
+    accessibility: z.boolean().optional(),
+    propagate: z
+      .strictObject({
+        names: z.array(ContentTagInput).max(100),
+        fields: z
+          .array(
+            z.enum([
+              'phoneNumber',
+              'emails',
+              'websites',
+              'socials',
+              'brands',
+              'accessibility',
+              'address',
+              'geometry',
+            ]),
+          )
+          .max(8),
+      })
+      .optional(),
     expectedRevision: z.string().min(1),
     names: z.array(ContentTagInput).max(100).default([]),
     phoneNumber: z.boolean().default(false),
+    emails: z.boolean().optional(),
     websites: z.boolean().optional(),
     socials: z.boolean().optional(),
     location: z.boolean().default(false),
@@ -36,8 +58,12 @@ export const LocationResetSchema = z
   })
   .refine(
     value =>
+      Boolean(value.propagate?.fields.length || value.propagate?.names.length) ||
+      value.brands ||
+      value.accessibility ||
       value.names.length > 0 ||
       value.phoneNumber ||
+      value.emails ||
       value.websites ||
       value.socials ||
       value.location ||
@@ -86,7 +112,15 @@ export function materializeLocationReset(input: {
     overrides.names ??= {}
     overrides.names[tag] = { mode: 'inherit' }
   }
-  if (input.reset.phoneNumber) overrides.phoneNumber = { mode: 'inherit' }
+  for (const field of [
+    'phoneNumber',
+    'emails',
+    'websites',
+    'socials',
+    'brands',
+    'accessibility',
+  ] as const)
+    if (input.reset[field]) overrides[field] = { mode: 'inherit' }
   const resetMarker = input.reset.location || input.reset.geometry
   const resetAddress = input.reset.location || input.reset.address
   if (resetMarker) data.geometry = location.geometry

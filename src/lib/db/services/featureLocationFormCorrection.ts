@@ -67,6 +67,7 @@ export async function prepareFeatureLocationFormCorrection(
       Record<
         | 'names'
         | 'phoneNumber'
+        | 'emails'
         | 'websites'
         | 'socials'
         | 'brands'
@@ -116,6 +117,34 @@ export async function prepareFeatureLocationFormCorrection(
   let overrides = FeatureLocationOverridesSchema.parse(association.acceptedOverrides)
   if (overrides.names) overrides.names = canonicalLocationNames(overrides.names)
   const beforeOverrides = structuredClone(overrides)
+  // Only server-held accepted choices can be contributed without a new field edit.
+  const promotion = input.reset?.propagate
+  const promote = new Set(promotion?.fields)
+  const promoteNames = new Set(promotion?.names.map(tag => canonicalContentTag(tag)))
+  if (promotion) {
+    for (const key of promote) {
+      if (input.reset?.[key]) throw new Error('LOCATION_CHANGED')
+      if (key === 'address' || key === 'geometry') {
+        const position = beforeOverrides.location
+        if (
+          input.reset?.location ||
+          association.addressRevisionId ||
+          association.occupancyRevisionId ||
+          position?.mode !== 'override' ||
+          (position.scope && position.scope !== key)
+        )
+          throw new Error('LOCATION_CHANGED')
+      } else if (!beforeOverrides[key] || beforeOverrides[key]?.mode === 'inherit')
+        throw new Error('LOCATION_CHANGED')
+    }
+    for (const tag of promoteNames)
+      if (
+        !beforeOverrides.names?.[tag] ||
+        beforeOverrides.names[tag].mode === 'inherit' ||
+        input.reset?.names.some(key => canonicalContentTag(key) === tag)
+      )
+        throw new Error('LOCATION_CHANGED')
+  }
   let organisationChanged = false,
     authorized = false
   // Feature-owned geometry and lifecycle flags are not writes to either shared or Organisation facts.
@@ -138,7 +167,7 @@ export async function prepareFeatureLocationFormCorrection(
       !input.reset?.phoneNumber
     )
       continue
-    // Explicit Feature edits retain Organisation overrides; the per-field mode below controls community contribution.
+    // Stage a field choice until its internal or community destination is resolved below.
     // The Organisation write below retains its concurrency fence and atomic Feature history.
     const phones = input.reset?.phoneNumber
       ? []
@@ -331,7 +360,7 @@ export async function prepareFeatureLocationFormCorrection(
     organisationChanged = true
   }
   // Direct profile contacts do not depend on a configured Feature property.
-  for (const field of ['phoneNumber', 'websites', 'socials'] as const) {
+  for (const field of ['phoneNumber', 'emails', 'websites', 'socials'] as const) {
     const value = profileEdit?.values[field]
     if (value === undefined) continue
     Object.assign(overrides, { [field]: { mode: 'override', value } })
@@ -358,9 +387,12 @@ export async function prepareFeatureLocationFormCorrection(
   }
   if (
     input.reset &&
-    (input.reset.names.length ||
+    (input.reset.brands ||
+      input.reset.accessibility ||
+      input.reset.names.length ||
       resetAddress ||
       resetMarker ||
+      input.reset.emails ||
       input.reset.websites ||
       input.reset.socials ||
       input.reset.phoneNumber)
@@ -371,6 +403,9 @@ export async function prepareFeatureLocationFormCorrection(
         if (canonicalContentTag(tag) === canonicalContentTag(locale))
           overrides.names[tag] = { mode: 'inherit' }
     }
+    if (input.reset.brands) overrides.brands = { mode: 'inherit' }
+    if (input.reset.accessibility) overrides.accessibility = { mode: 'inherit' }
+    if (input.reset.emails) overrides.emails = { mode: 'inherit' }
     if (input.reset.websites) overrides.websites = { mode: 'inherit' }
     if (input.reset.socials) overrides.socials = { mode: 'inherit' }
 
@@ -384,6 +419,7 @@ export async function prepareFeatureLocationFormCorrection(
   // Existing private choices remain private without requiring an editor round trip.
   for (const field of [
     'phoneNumber',
+    'emails',
     'websites',
     'socials',
     'brands',
@@ -423,14 +459,16 @@ export async function prepareFeatureLocationFormCorrection(
     }
     authorized = true
   }
-  // Community-mode edits retain the same override and contribute only changed fields, never reset-to-inherit.
+  // Contribute only changed fields, never reset-to-inherit. Shared fields follow their new pins.
   // Mobility answers are community facts, with no Organisation-owned parallel copy.
+  let sharedTags: string[] = []
   const patch: SharedCorrectionPatch = profileEdit?.values.accessibility
     ? { accessibility: { mode: 'override', value: profileEdit.values.accessibility } }
     : {}
   for (const field of [
     'names',
     'phoneNumber',
+    'emails',
     'websites',
     'socials',
     'brands',
@@ -452,15 +490,42 @@ export async function prepareFeatureLocationFormCorrection(
             choice.mode === 'override' ? choice.value : '',
           ]),
       )
-      if (Object.keys(names).length) patch.names = { mode: 'override', value: names }
+      sharedTags = Object.keys(names)
+      if (sharedTags.length) patch.names = { mode: 'override', value: names }
     } else if ('mode' in choice && choice.mode !== 'inherit') {
       Object.assign(patch, { [field]: choice })
     }
   }
+  // Explicit reverse inheritance promotes exactly the selected scopes, including deliberate clears.
+  if (promotion) {
+    organisationChanged = true
+    for (const field of promote) {
+      if (field === 'address' || field === 'geometry') continue
+      if (field === 'accessibility' && patch.accessibility) continue
+      const choice = overrides[field]
+      if (!choice || choice.mode === 'inherit') throw new Error('LOCATION_CHANGED')
+      Object.assign(patch, { [field]: choice })
+    }
+    if (promoteNames.size) {
+      const names =
+        patch.names?.mode === 'override'
+          ? (patch.names.value as Record<string, string>)
+          : {}
+      for (const tag of promoteNames) {
+        const choice = overrides.names?.[tag]
+        if (!choice || choice.mode === 'inherit') throw new Error('LOCATION_CHANGED')
+        names[tag] = choice.mode === 'override' ? choice.value : ''
+      }
+      patch.names = { mode: 'override', value: names }
+      sharedTags = Object.keys(names)
+    }
+  }
   const shareAddress =
-    editedAddress && (modes.location ?? input.defaultFieldMode) === 'community'
+    promote.has('address') ||
+    (editedAddress && (modes.location ?? input.defaultFieldMode) === 'community')
   const shareMarker =
-    markerChanged && (modes.geometry ?? input.defaultFieldMode) === 'community'
+    promote.has('geometry') ||
+    (markerChanged && (modes.geometry ?? input.defaultFieldMode) === 'community')
   if (Object.keys(patch).length || shareAddress || shareMarker) {
     if (!input.authorizeCommunity) throw new Error('SHARED_LOCATION_EDIT_FORBIDDEN')
     const rights = await input.authorizeCommunity()
@@ -469,6 +534,51 @@ export async function prepareFeatureLocationFormCorrection(
     )
     if (!source) throw new Error('LOCATION_SOURCE_UNAVAILABLE')
     const head = await readSharedLocationCorrection(db, association.locationId)
+    // Do not overwrite a shared value which has changed since this Feature accepted it.
+    if (promotion) {
+      const project = await db.get<{ projectId: string }>(
+        sql`SELECT projectId FROM feature WHERE id=${input.featureId}`,
+      )
+      if (!project) throw new Error('LOCATION_SOURCE_UNAVAILABLE')
+      const pinned = await readLocationResetSources(db, {
+        locationId: association.locationId,
+        projectId: project.projectId,
+        factsRevisionId: association.factsRevisionId,
+        locationRevisionId: association.locationRevisionId,
+        acceptancePolicy: original.acceptancePolicy,
+      })
+      if (!pinned) throw new Error('LOCATION_SOURCE_UNAVAILABLE')
+      const latest = (
+        await sharedLocationFacts(
+          db,
+          association.locationId,
+          readLocationFacts(source.facts),
+          head?.id ?? null,
+        )
+      ).facts
+      // Address and pin share one revision. Never adopt a pending change to the other half.
+      if (
+        (promote.has('address') || promote.has('geometry')) &&
+        !equalLocationValue(pinned.locationFacts.location, latest.location)
+      )
+        throw new Error('LOCATION_CHANGED')
+      for (const field of promote) {
+        const same =
+          field === 'geometry' || field === 'address'
+            ? equalLocationValue(
+                pinned.locationFacts.location[field],
+                latest.location[field],
+              )
+            : equalLocationValue(pinned.facts[field] ?? null, latest[field] ?? null)
+        if (!same) throw new Error('LOCATION_CHANGED')
+      }
+      for (const tag of promoteNames)
+        if (
+          canonicalLocationNames(pinned.facts.names)[tag] !==
+          canonicalLocationNames(latest.names)[tag]
+        )
+          throw new Error('LOCATION_CHANGED')
+    }
     // Never copy an unrelated private address or pin to the community record.
     if ((shareAddress || shareMarker) && overrides.location?.mode === 'override') {
       const community = await sharedLocationFacts(
@@ -478,6 +588,16 @@ export async function prepareFeatureLocationFormCorrection(
         head?.id ?? null,
       )
       const base = community.facts.location
+      if (promote.has('geometry')) {
+        // An explicitly promoted pin follows the shared marker after the contribution.
+        overrides.location.value.geometry =
+          LocationFactsSchema.shape.location.shape.geometry.parse(
+            input.content.placement.geometry,
+          )
+        association.acceptedGeometry = overrides.location.value.geometry
+        if (association.acceptancePolicy)
+          delete association.acceptancePolicy.locationMode
+      }
       patch.location = {
         mode: 'override',
         value: {
@@ -495,6 +615,9 @@ export async function prepareFeatureLocationFormCorrection(
           ? { ...old, scope: retain }
           : { mode: 'inherit' }
     }
+    // Release only the submitted locales, before merging unchanged community translations.
+    if (patch.names?.mode === 'override' && overrides.names)
+      for (const tag of sharedTags) overrides.names[tag] = { mode: 'inherit' }
     // A locale edit merges with community names, never publishes unrelated internal translations.
     if (patch.names?.mode === 'override') {
       const community = await sharedLocationFacts(
@@ -503,10 +626,13 @@ export async function prepareFeatureLocationFormCorrection(
         readLocationFacts(source.facts),
         head?.id ?? null,
       )
-      patch.names.value = {
+      const mergedNames = {
         ...canonicalLocationNames(community.facts.names),
         ...canonicalLocationNames(patch.names.value as Record<string, string>),
       }
+      for (const tag of promoteNames)
+        if (!mergedNames[tag]?.trim()) delete mergedNames[tag]
+      patch.names.value = mergedNames
     }
     const shared = await prepareSharedLocationCorrection(db, {
       locationId: association.locationId,
@@ -522,6 +648,16 @@ export async function prepareFeatureLocationFormCorrection(
         authorOrganisationId: input.organisationId,
       },
     })
+    // A second private copy would mask later automatic updates, even after pinning their revisions.
+    for (const field of [
+      'phoneNumber',
+      'emails',
+      'websites',
+      'socials',
+      'brands',
+    ] as const)
+      if (patch[field]) overrides[field] = { mode: 'inherit' }
+    if (promote.has('accessibility')) overrides.accessibility = { mode: 'inherit' }
     queries.push(...shared.queries)
     preparedSharedCorrections.push({
       id: shared.id,
@@ -562,15 +698,39 @@ export async function prepareFeatureLocationFormCorrection(
       association.locationId,
     )
     const merged = structuredClone(current?.overrides ?? beforeOverrides)
+    // A shared edit must not release a newer private translation.
+    const currentNames = canonicalLocationNames(merged.names ?? {})
+    for (const tag of sharedTags)
+      if (
+        !equalLocationValue(
+          currentNames[tag] ?? { mode: 'inherit' },
+          beforeOverrides.names?.[tag] ?? { mode: 'inherit' },
+        )
+      )
+        throw new Error('LOCATION_CHANGED')
     for (const field of [
       'names',
       'phoneNumber',
+      'emails',
       'websites',
       'socials',
       'brands',
       'location',
       'accessibility',
     ] as const) {
+      // A newer private edit must neither be released nor silently adopted during contribution.
+      if (
+        current &&
+        field !== 'names' &&
+        field !== 'location' &&
+        (patch[field] ||
+          (field !== 'accessibility' && field !== 'brands' && input.reset?.[field])) &&
+        !equalLocationValue(
+          current.overrides[field] ?? { mode: 'inherit' },
+          beforeOverrides[field] ?? { mode: 'inherit' },
+        )
+      )
+        throw new Error('LOCATION_CHANGED')
       if (equalLocationValue(beforeOverrides[field] ?? null, overrides[field] ?? null))
         continue
       if (
@@ -627,9 +787,12 @@ export async function prepareFeatureLocationFormCorrection(
   }
   if (
     input.reset &&
-    (input.reset.names.length ||
+    (input.reset.brands ||
+      input.reset.accessibility ||
+      input.reset.names.length ||
       resetAddress ||
       resetMarker ||
+      input.reset.emails ||
       input.reset.websites ||
       input.reset.socials ||
       input.reset.phoneNumber)
@@ -698,6 +861,8 @@ export async function prepareFeatureLocationFormCorrection(
           ...(prior.data?.locationDisplayMode
             ? { locationDisplayMode: prior.data.locationDisplayMode }
             : {}),
+          // Access directions belong to the Feature and have no shared counterpart.
+          ...(prior.data?.accessHints ? { accessHints: prior.data.accessHints } : {}),
           source: effective.location.address,
           coordinates: addressSourceCoordinates(effective.location.address),
           matchStatus: effective.location.address.status,

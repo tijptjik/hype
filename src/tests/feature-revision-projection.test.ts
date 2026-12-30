@@ -1170,7 +1170,15 @@ describe('existing form revision routing', () => {
       Parameters<typeof buildFeatureFormCandidate>[2]
   }
 
-  it.each(['location', 'address', 'geometry', 'contacts'])(
+  const resetParts = [
+    'location',
+    'address',
+    'geometry',
+    'contacts',
+    'same name',
+    'different name',
+  ]
+  it.each(resetParts)(
     'resets linked %s without publishing or losing other overrides',
     async part => {
       const f = fixture(true)
@@ -1188,7 +1196,10 @@ describe('existing form revision routing', () => {
       }
       const overrides = {
         names: {
-          en: { mode: 'override', value: 'Local label' },
+          en: {
+            mode: 'override',
+            value: part === 'same name' ? 'Place' : 'Local label',
+          },
           fr: { mode: 'override', value: 'Autre' },
         },
         websites: { mode: 'override', value: [] },
@@ -1234,7 +1245,7 @@ describe('existing form revision routing', () => {
         location: part === 'location',
         address: part === 'address',
         geometry: part === 'geometry',
-        names: part === 'contacts' ? ['en'] : [],
+        names: part === 'contacts' || part.endsWith('name') ? ['en'] : [],
         websites: part === 'contacts',
         socials: part === 'contacts',
         phoneNumber: part === 'contacts',
@@ -1264,6 +1275,26 @@ describe('existing form revision routing', () => {
               .get('f')?.content,
           ),
         ) as FeatureRevisionContent,
+      }
+      if (part.endsWith('name')) {
+        // Read both the revision and live projection after saving a name-only reset.
+        const persisted = f.sqlite
+          .prepare('SELECT acceptedOverrides FROM featureLocation')
+          .get()
+        for (const choices of [
+          JSON.parse(String(persisted?.acceptedOverrides)),
+          current.content.placement.location?.acceptedOverrides,
+        ])
+          expect(choices).toMatchObject({
+            ...overrides,
+            names: { en: { mode: 'inherit' }, fr: overrides.names.fr },
+          })
+        expect(current.content.translations.en.title.value).toBe('Saved form title')
+        expect(
+          f.sqlite.prepare('SELECT count(*) n FROM locationSharedRevision').get()?.n,
+        ).toBe(0)
+        await expect(save()).rejects.toThrow()
+        return
       }
       if (part === 'contacts') {
         expect(current.content.placement.location?.acceptedOverrides).toMatchObject({

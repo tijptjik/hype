@@ -874,19 +874,37 @@ export const featureForm = guardedForm('unchecked', async (input, ctx) => {
   }
 
   // Authorize reset and linked-name intent by their affected field groups before reading accepted source values.
-  if (data.locationNames || data.locationReset?.names.length)
+  if (
+    data.locationNames ||
+    data.locationReset?.propagate?.names.length ||
+    data.locationReset?.names.length
+  )
     submittedDataBeforeHydration.i18n = data.i18n
   if (
     data.locationProfileEdit ||
     data.locationBrandEdit ||
+    data.locationReset?.brands ||
+    data.locationReset?.accessibility ||
+    data.locationReset?.propagate?.fields.some(
+      field => field !== 'address' && field !== 'geometry',
+    ) ||
+    data.locationReset?.emails ||
     data.locationReset?.websites ||
     data.locationReset?.socials ||
     data.locationReset?.phoneNumber
   )
     submittedDataBeforeHydration.properties = []
-  if (data.locationReset?.location || data.locationReset?.geometry)
+  if (
+    data.locationReset?.propagate?.fields.includes('geometry') ||
+    data.locationReset?.location ||
+    data.locationReset?.geometry
+  )
     submittedDataBeforeHydration.geometry = data.geometry
-  if (data.locationReset?.location || data.locationReset?.address)
+  if (
+    data.locationReset?.propagate?.fields.includes('address') ||
+    data.locationReset?.location ||
+    data.locationReset?.address
+  )
     submittedDataBeforeHydration.addressMeta = data.addressMeta
   // Match standalone policy permissions even when no other fields changed.
   if (data.locationPolicyEdit)
@@ -1056,6 +1074,7 @@ export const featureForm = guardedForm('unchecked', async (input, ctx) => {
 
   if (
     i18nChanged ||
+    data.locationReset?.propagate?.names.length ||
     data.locationReset?.names.length ||
     data.locationNameMode ||
     data.locationNames
@@ -1064,14 +1083,30 @@ export const featureForm = guardedForm('unchecked', async (input, ctx) => {
   if (
     propertiesChanged ||
     data.locationBrandEdit ||
+    data.locationReset?.brands ||
+    data.locationReset?.accessibility ||
+    data.locationReset?.propagate?.fields.some(
+      field => field !== 'address' && field !== 'geometry',
+    ) ||
+    data.locationReset?.emails ||
     data.locationReset?.websites ||
     data.locationReset?.socials ||
     data.locationReset?.phoneNumber
   )
     submittedDataForUpdate.properties = submittedProperties
-  if (geometryChanged || data.locationReset?.location || data.locationReset?.geometry)
+  if (
+    geometryChanged ||
+    data.locationReset?.propagate?.fields.includes('geometry') ||
+    data.locationReset?.location ||
+    data.locationReset?.geometry
+  )
     submittedDataForUpdate.geometry = data.geometry
-  if (addressChanged || data.locationReset?.location || data.locationReset?.address)
+  if (
+    addressChanged ||
+    data.locationReset?.propagate?.fields.includes('address') ||
+    data.locationReset?.location ||
+    data.locationReset?.address
+  )
     submittedDataForUpdate.addressMeta = data.addressMeta
   if (intangibleChanged) submittedDataForUpdate.isIntangible = data.isIntangible
   if (visitableChanged) submittedDataForUpdate.isVisitable = data.isVisitable
@@ -1239,6 +1274,10 @@ export const featureForm = guardedForm('unchecked', async (input, ctx) => {
   }
   if (
     data.locationPolicyEdit ||
+    data.locationReset?.propagate ||
+    data.locationReset?.brands ||
+    data.locationReset?.accessibility ||
+    data.locationReset?.emails ||
     data.locationReset?.websites ||
     data.locationReset?.socials ||
     data.locationReset?.address ||
