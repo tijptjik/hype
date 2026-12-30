@@ -71,6 +71,7 @@ interface OrganisationEditorModel {
   setMultilingualDefaults: (
     patch: Partial<Record<MultilingualSettingKey, boolean | null>> & {
       translationPromptOnce?: boolean
+      permitPeopleEdit?: boolean
     },
   ) => void
   setUserPolicy: (patch: Partial<OrganisationUserPolicy>) => void
@@ -206,13 +207,14 @@ export function useOrganisationEditorModel(
     options.onChange()
   }
 
-  /** Stage independent multilingual defaults through the existing authorized settings form.
+  /** Stage independent organisation defaults through the existing authorized settings form.
    * @param patch Explicit boolean overrides or null reset markers.
    * @returns Nothing.
    */
   function setMultilingualDefaults(
     patch: Partial<Record<MultilingualSettingKey, boolean | null>> & {
       translationPromptOnce?: boolean
+      permitPeopleEdit?: boolean
     },
   ): void {
     updateFormData(
