@@ -6,7 +6,8 @@ import ProviderOriginalDot from '#lib/bits/patterns/forms/localLocationAddress/P
 import { m } from '#lib/i18n.js'
 // BITS COMPONENTS
 import LocationSuccessorPicker from './LocationSuccessorPicker.svelte'
-import { SelectField } from '#lib/bits/custom/form/index.js'
+import { Select } from '#lib/bits/core/index.js'
+import RelationshipHelp from '../locationRelationships/RelationshipHelp.svelte'
 import LocationValueAction from '../featureLocation/LocationValueAction.svelte'
 // DOMAIN
 import {
@@ -61,13 +62,24 @@ let {
 } = $props()
 const uid = $props.id()
 const supported = $derived(kind === 'building' || kind === 'establishment')
+const explanations = $derived({
+  unknown: m.location_status_unknown_help(),
+  open: m.location_status_open_help(),
+  temporarily_closed: m.location_status_temporary_help(),
+  permanently_closed: m.location_status_permanent_help(),
+  standing: m.location_status_standing_help(),
+  demolished: m.location_status_demolished_help(),
+})
 const items = $derived(
-  ['unknown', ...(kind === 'building' ? BUILDING_STATUSES : OPERATING_STATUSES)].map(
-    value => ({
-      value,
-      label: lifecycleLabel(value as ReturnType<typeof lifecycleStatus>),
-    }),
-  ),
+  (
+    [
+      'unknown',
+      ...(kind === 'building' ? BUILDING_STATUSES : OPERATING_STATUSES),
+    ] as const
+  ).map(value => ({
+    value,
+    label: lifecycleLabel(value),
+  })),
 )
 /** Stage status without deriving the Feature's existence or visitability from its Location.
  * @param status Selected status, including an explicit unknown choice. @returns Nothing.
@@ -98,38 +110,53 @@ function update(status: string): void {
         class="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))] items-start gap-x-8 gap-y-3"
       >
         {#if showStatus}
-          <div class="group/value flex min-w-0 items-center gap-2">
-            <div class="min-w-0 flex-1">
-              <SelectField
-                triggerClass="bg-transparent! hover:bg-transparent! shadow-none!"
-                id={`${uid}-status`}
+          <div class="group/value min-w-0 space-y-1">
+            <div class="flex items-center gap-1 text-sm font-medium">
+              <label for={`${uid}-status`}>{m.location_lifecycle_status()}</label>
+              <RelationshipHelp
                 label={m.location_lifecycle_status()}
-                placeholder={m.location_lifecycle_status()}
-                value={lifecycleStatus(value)}
-                {items}
-                onValueChange={update}
-              />
+                accessibleName={m.location_status_help()}
+              >
+                {#each items as item (item.value)}
+                  <p><strong>{item.label}</strong> {explanations[item.value]}</p>
+                {/each}
+              </RelationshipHelp>
             </div>
-            {#if provider &&
-              lifecycleStatus(provider) !== 'unknown' &&
-              lifecycleStatus(value) !== 'unknown'}
-              <ProviderOriginalDot
-                field="status"
-                original={lifecycleLabel(lifecycleStatus(provider))}
-                value={lifecycleLabel(lifecycleStatus(value))}
-              />
-            {/if}
-            {#if onStatusAction}
-              <LocationValueAction
-                compact
-                label={m.location_lifecycle_status()}
-                populated={lifecycleStatus(value) !== 'unknown'}
-                changed={lifecycleStatus(original) !== 'unknown' &&
-                  lifecycleStatus(original) !== lifecycleStatus(value)}
-                {cleared}
-                onAction={onStatusAction}
-              />
-            {/if}
+            <div class="flex min-w-0 items-center gap-2">
+              <div class="min-w-0 flex-1">
+                <Select
+                  triggerClass="bg-transparent! hover:bg-transparent! shadow-none!"
+                  triggerAttrs={{
+                    id: `${uid}-status`,
+                    'aria-label': m.location_lifecycle_status(),
+                  }}
+                  placeholder={m.location_lifecycle_status()}
+                  value={lifecycleStatus(value)}
+                  {items}
+                  onValueChange={update}
+                />
+              </div>
+              {#if provider &&
+                lifecycleStatus(provider) !== 'unknown' &&
+                lifecycleStatus(value) !== 'unknown'}
+                <ProviderOriginalDot
+                  field="status"
+                  original={lifecycleLabel(lifecycleStatus(provider))}
+                  value={lifecycleLabel(lifecycleStatus(value))}
+                />
+              {/if}
+              {#if onStatusAction}
+                <LocationValueAction
+                  compact
+                  label={m.location_lifecycle_status()}
+                  populated={lifecycleStatus(value) !== 'unknown'}
+                  changed={lifecycleStatus(original) !== 'unknown' &&
+                    lifecycleStatus(original) !== lifecycleStatus(value)}
+                  {cleared}
+                  onAction={onStatusAction}
+                />
+              {/if}
+            </div>
           </div>
           <p
             class="text-muted-foreground order-last col-span-full text-xs leading-relaxed"

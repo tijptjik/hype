@@ -1,4 +1,8 @@
 <script lang="ts">
+// ICONS
+import DetailsIcon from 'virtual:icons/lucide/list'
+import FieldsIcon from 'virtual:icons/lucide/sliders-horizontal'
+import IdentifiersIcon from 'virtual:icons/lucide/fingerprint'
 // SVELTE
 import { tick, type Snippet } from 'svelte'
 // ICONS
@@ -112,7 +116,14 @@ async function switchPanel(view: View) {
         ? 'mt-2'
         : 'mt-5'} {overlay ? 'pl-3' : 'pl-9'}"
     >
-      <h2 class="text-lg font-semibold">
+      <h2 class="flex min-h-10 items-center gap-2 text-lg font-semibold">
+        {#if active === 'details'}
+          <DetailsIcon class="text-primary size-5 shrink-0" aria-hidden="true" />
+        {:else if active === 'fields'}
+          <FieldsIcon class="text-primary size-5 shrink-0" aria-hidden="true" />
+        {:else}
+          <IdentifiersIcon class="text-primary size-5 shrink-0" aria-hidden="true" />
+        {/if}
         {labels[active]}
         <span class="text-muted-foreground text-sm tabular-nums">{counts[active]}</span>
       </h2>

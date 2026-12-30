@@ -207,11 +207,14 @@ export async function readFeatureLocationBaseline(
         ...authored.unit,
         ...Object.fromEntries(
           Object.entries(address.unitDetails).filter(
-            ([, value]) => value !== undefined && value !== null,
+            ([key, value]) => key !== 'levels' && value !== undefined && value !== null,
           ),
         ),
       }
-      authored.unitI18n = {}
+      if (address.unitDetails.levels) {
+        authored.unit.floorType = 'X'
+        authored.unit.floorRef = String(address.overrides.en?.floorExpression ?? '')
+      } else authored.unitI18n = {}
     }
   }
   let properties = await db

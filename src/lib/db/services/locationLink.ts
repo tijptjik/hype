@@ -13,6 +13,7 @@ import {
 import { preserveFeatureLocationBaseline } from '#lib/locations/baseline.js'
 import { LocationFactsSchema } from '#lib/locations/validation.js'
 // SERVICES
+import { currentPeriod } from './operatingPeriods'
 import { readFeatureLocationBaseline } from './locationBaseline'
 import { prepareFeatureLocationAssociationWrite } from './locationAssociation'
 // OWNERSHIP
@@ -51,6 +52,7 @@ export async function linkInitialFeatureLocation(
     projectId: string
     locationId: string
     areaIds?: string[]
+    sharedMatch?: boolean
     revisionId: string
     expectedFeatureModifiedAt: string
     actorId: string
@@ -80,7 +82,7 @@ export async function linkInitialFeatureLocation(
     return { status: 'conflict' }
   // Private source evidence is scoped before loading any revision facts.
   const selected = await db
-    .select({ facts: locationRevision.facts })
+    .select({ facts: locationRevision.facts, state: locationTable.state })
     .from(locationRevision)
     .innerJoin(locationTable, eq(locationTable.id, locationRevision.locationId))
     .where(
@@ -105,15 +107,19 @@ export async function linkInitialFeatureLocation(
     LocationFactsSchema.parse(selected.facts),
   )
   const facts = shared.facts
+  const sharedMatch = input.sharedMatch && selected.state !== 'manual'
   const organisationId = await readProjectLocationOwner(db, input.projectId)
-  const corrections = await readOrganisationLocation(
-    db,
-    organisationId,
-    input.locationId,
-  )
-  const overrides =
-    corrections?.overrides ??
-    preserveFeatureLocationBaseline(baseline.baseline.effective, facts, facts.location)
+  const corrections = sharedMatch
+    ? null
+    : await readOrganisationLocation(db, organisationId, input.locationId)
+  const overrides = sharedMatch
+    ? {}
+    : (corrections?.overrides ??
+      preserveFeatureLocationBaseline(
+        baseline.baseline.effective,
+        facts,
+        facts.location,
+      ))
   // Empty legacy controls carry no suppression intent. Detached brands can record an explicit removal.
   if (!corrections) {
     if (baseline.baseline.effective.phoneNumber?.length === 0)
@@ -129,17 +135,27 @@ export async function linkInitialFeatureLocation(
   if (independentPlacement && !corrections) delete overrides.location
   // Explicit name choices belong to this Feature, never to Organisation corrections.
   if (!corrections && input.nameMode) delete overrides.names
+  // A new link accepts the current tenancy. Keep explicit local placement and Area choices independent.
+  const period =
+    input.areaIds?.length ||
+    corrections?.overrides.location ||
+    (independentPlacement && baseline.baseline.address.association?.mode !== 'linked')
+      ? null
+      : await currentPeriod(db, input.locationId, organisationId, facts)
+  if (period && !corrections) delete overrides.location
   if (!corrections && Object.keys(overrides).length)
     await input.authorizeLocationCorrection?.()
-  // Seed preserved values once at Organisation scope; subsequent Features reuse that head.
+  // Legacy preservation seeds the Organisation head. A shared match leaves that head untouched.
   const fence = sql`EXISTS(SELECT 1 FROM feature WHERE id=${input.featureId} AND projectId=${input.projectId} AND modifiedAt=${input.expectedFeatureModifiedAt}) AND NOT EXISTS(SELECT 1 FROM featureLocation WHERE featureId=${input.featureId})`
-  const correction = await prepareOrganisationLocationWrite(db, {
-    organisationId,
-    locationId: input.locationId,
-    actorId: input.actorId,
-    overrides,
-    guard: fence,
-  })
+  const correction = sharedMatch
+    ? { revision: null, queries: [], guard: sql`1` }
+    : await prepareOrganisationLocationWrite(db, {
+        organisationId,
+        locationId: input.locationId,
+        actorId: input.actorId,
+        overrides,
+        guard: fence,
+      })
   const write = prepareFeatureLocationAssociationWrite(db, {
     ...input,
     expectedRevision: null,
@@ -167,14 +183,21 @@ export async function linkInitialFeatureLocation(
     overrides,
     factsOrganisationRevision: correction.revision,
     locationOrganisationRevision: correction.revision,
-    additionalGuard: correction.guard,
+    ...(period && {
+      occupancyRevisionId: period.binding.occupancyRevisionId,
+      addressRevisionId: period.binding.addressRevisionId,
+      acceptedGeometry: independentPlacement
+        ? baseline.baseline.effective.location?.geometry
+        : period.binding.acceptedGeometry,
+    }),
+    additionalGuard: sql`(${correction.guard}) AND (${period?.guard ?? sql`1`})`,
   })
   const projections =
-    corrections || input.nameMode || shared.revision
+    period || sharedMatch || corrections || input.nameMode || shared.revision
       ? await prepareLinkedLocationProjection(db, {
           ...input,
           revision: write.version,
-          facts,
+          facts: period?.facts ?? facts,
           overrides,
         })
       : undefined

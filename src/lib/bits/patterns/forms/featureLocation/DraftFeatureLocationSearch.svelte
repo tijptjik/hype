@@ -1,6 +1,5 @@
 <script lang="ts">
 // COMPONENTS
-import LocationContactPreview from './LocationContactPreview.svelte'
 const sourceDescriptionId = $props.id()
 
 // SVELTE
@@ -20,6 +19,7 @@ import {
 } from '#lib/locations/buildingSearch.js'
 import { groupDraftSearchResults } from '#lib/locations/draftSearchGroups.js'
 import { createDraftSearchFilter } from '#lib/locations/draftSearchFilter.js'
+import { placeTaxonomyPath } from '#lib/locations/placeTaxonomy.js'
 import { hasPlaceSearchCategory } from '#lib/locations/placeSearchFilters.js'
 import LocationAssociationHeading from './LocationAssociationHeading.svelte'
 import LocationAssociationPicker from './LocationAssociationPicker.svelte'
@@ -51,7 +51,6 @@ import LoaderIcon from 'virtual:icons/lucide/loader-circle'
 import { searchTargetLocations } from '#lib/api/locationAssociation.remote.js'
 import { getSharedLocationIdBySource } from '#lib/api/locationDirectory.remote.js'
 import {
-  getDraftPlaceContacts,
   searchDraftLocations,
   searchNearbyDraftLocations,
 } from '#lib/api/draftLocation.remote.js'
@@ -396,12 +395,7 @@ $effect(() => {
   })
 })
 let accepted = $state(false)
-// Compact text search omits email and URL lists. Fetch only the highlighted release.
-const selectedContacts = $derived(
-  !accepted && selected?.source?.resourceReleaseId
-    ? getDraftPlaceContacts(selected.source)
-    : null,
-)
+// Keep search rows compact. Highlighting a release does not need its contact details.
 // Prefer saved identities; unpersisted selections remain reviewable through their owning draft.
 const selectedLocationLookup = $derived(
   accepted && selected?.source?.ssId && !selected.identity?.locationId
@@ -430,6 +424,7 @@ let previousScrollTop = 0
 let receivedRows = $state.raw<Result[]>([])
 let localRows = $state.raw<Result[]>([])
 let localSearchFailed = $state(false)
+let localLimited = $state(false)
 const providerRevisions: Record<Result['kind'], number> = {
   establishment: 0,
   service_point: 0,
@@ -447,15 +442,67 @@ const providerRevisions: Record<Result['kind'], number> = {
   address: 0,
 }
 let cachedKinds = new Set<Result['kind']>()
+type LocalPage = Awaited<ReturnType<typeof searchTargetLocations>>
+/** Keep the saved identity and effective address on every local selection.
+ * @param found Authorised local search results.
+ * @returns Rows for the picker and map.
+ */
+function localSearchRows(found: LocalPage): Result[] {
+  return found.data.flatMap<Result>(row =>
+    row.facts &&
+    row.revisionId &&
+    row.state !== 'redirect' &&
+    row.kind !== 'unknown' &&
+    row.kind !== 'area'
+      ? [
+          {
+            id: `location:${row.id}`,
+            kind: row.kind,
+            names: row.facts.names,
+            contacts: previewContacts(row.facts),
+            taxonomyLabel: row.placeCategory
+              ? placeTaxonomyPath(row.placeCategory)
+                  .map(node => node.label)
+                  .join(' › ')
+              : undefined,
+            areas: row.areas,
+            linkedAddresses: row.linkedAddresses,
+            catalogueBuildingId: row.catalogueBuildingId,
+            identity: {
+              locationId: row.id,
+              revisionId: row.revisionId,
+              ...(row.ssId ? { ssId: row.ssId } : {}),
+            },
+            address: {
+              version: 1 as const,
+              source: row.facts.location.address,
+              coordinates: row.facts.location.geometry.coordinates,
+              matchStatus: row.facts.location.address.status,
+              overrides: {},
+            },
+          },
+        ]
+      : [],
+  )
+}
 // Keep provider ranking within each kind while late responses reorder both list and map.
 const rows = $derived(
   [
-    ...localRows,
+    ...localRows.map(local => {
+      if (!local.identity?.ssId || local.taxonomyLabel) return local
+      const provider = receivedRows.find(
+        row => row.id === local.id || row.source?.ssId === local.identity?.ssId,
+      )
+      return provider?.taxonomyLabel
+        ? { ...local, taxonomyLabel: provider.taxonomyLabel }
+        : local
+    }),
     ...receivedRows.filter(
       row =>
         !localRows.some(
           local =>
             local.id === row.id ||
+            (local.identity?.ssId && local.identity.ssId === row.source?.ssId) ||
             (preferExistingBuildings &&
               row.buildingSource &&
               local.catalogueBuildingId === row.buildingSource.id),
@@ -720,6 +767,7 @@ async function search(nearby = false, onlyKind?: Result['kind']): Promise<void> 
   if (!onlyKind) {
     if (localRows.length) localRows = []
     localSearchFailed = false
+    localLimited = false
   }
   if ((!nearby && !canSearch) || (nearby && !coordinates) || !hasSearchTypes) {
     if (!onlyKind) {
@@ -846,45 +894,26 @@ async function search(nearby = false, onlyKind?: Result['kind']): Promise<void> 
     return { rows: [...unique.values()], total: unique.size, nextCursor: null }
   }
   await Promise.allSettled([
-    !nearby &&
-    (preferredKind || allowedLocationKinds?.includes('establishment')) &&
+    // Legacy Features without a target context can still reuse local establishments.
     projectId &&
-    q &&
-    !onlyKind
-      ? searchTargetLocations({ projectId, kind: preferredKind ?? 'establishment', q })
+    (preferredKind ||
+      !allowedLocationKinds ||
+      allowedLocationKinds.includes('establishment')) &&
+    (nearby
+      ? near &&
+        requestedKinds.has('establishment') &&
+        (!preferredKind || preferredKind === 'establishment')
+      : q && !onlyKind)
+      ? searchTargetLocations({
+          projectId,
+          kind: preferredKind ?? 'establishment',
+          q,
+          ...(near ? { near: { ...near, filters } } : {}),
+        })
           .then(found => {
-            if (request !== version) return
-            localRows = found.data.flatMap(row =>
-              row.facts &&
-              row.revisionId &&
-              row.state !== 'redirect' &&
-              row.kind !== 'unknown' &&
-              row.kind !== 'area'
-                ? [
-                    {
-                      id: `location:${row.id}`,
-                      kind: row.kind,
-                      names: row.facts.names,
-                      contacts: previewContacts(row.facts),
-                      areas: row.areas,
-                      linkedAddresses: row.linkedAddresses,
-                      catalogueBuildingId: row.catalogueBuildingId,
-                      identity: {
-                        locationId: row.id,
-                        revisionId: row.revisionId,
-                        ...(row.ssId ? { ssId: row.ssId } : {}),
-                      },
-                      address: {
-                        version: 1 as const,
-                        source: row.facts.location.address,
-                        coordinates: row.facts.location.geometry.coordinates,
-                        matchStatus: row.facts.location.address.status,
-                        overrides: {},
-                      },
-                    },
-                  ]
-                : [],
-            )
+            if (request !== version || (nearby && !isCurrent('establishment'))) return
+            localLimited = Boolean(found.limited)
+            localRows = localSearchRows(found)
           })
           .catch(() => {
             if (request === version) localSearchFailed = true
@@ -1035,15 +1064,41 @@ async function placeSearchRows(
       overrides: {},
     })),
   )
-  return places.map((place, index) => ({
-    id: `place:${place.id}`,
-    kind: 'establishment',
-    source: { ssId: place.id, resourceReleaseId: place.resourceReleaseId },
-    names: place.facts.names,
-    contacts: previewContacts(place.facts),
-    taxonomyLabel: placeTaxonomyLabel(place.facts.classification),
-    address: addresses[index],
-  }))
+  // A renamed local record may be absent from text results, or outside the first page.
+  // Resolve one bounded page of exact provider identities, never a name-based merge.
+  const linked = new Map<string, Result>()
+  if (
+    projectId &&
+    places.length &&
+    (!preferredKind || preferredKind === 'establishment')
+  ) {
+    try {
+      const page = await searchTargetLocations({
+        projectId,
+        kind: 'establishment',
+        q: '',
+        sourceIds: places.map(place => place.id),
+      })
+      for (const row of localSearchRows(page))
+        if (row.identity?.ssId) linked.set(row.identity.ssId, row)
+    } catch {
+      // Provider-only results remain selectable when the local directory is unavailable.
+    }
+  }
+  return places.map((place, index) => {
+    const local = linked.get(place.id)
+    const taxonomyLabel = placeTaxonomyLabel(place.facts.classification)
+    if (local) return { ...local, taxonomyLabel: local.taxonomyLabel || taxonomyLabel }
+    return {
+      id: `place:${place.id}`,
+      kind: 'establishment',
+      source: { ssId: place.id, resourceReleaseId: place.resourceReleaseId },
+      names: place.facts.names,
+      contacts: previewContacts(place.facts),
+      taxonomyLabel,
+      address: addresses[index],
+    }
+  })
 }
 /** Project every fetched address without changing provider order or canonical identity.
  * @param addresses Parsed candidates from one page.
@@ -1583,6 +1638,8 @@ async function acceptResult(result: Result): Promise<void> {
     }
     selected = result
   }
+  // A highlighted row can share the ID but lack the reviewed Area choice and venue names.
+  selected = result
   // Direct same-kind acceptance must carry the same identity and naming intent as picker acceptance.
   onSelect({
     ...result,
@@ -2802,13 +2859,6 @@ function handleResultTab(event: KeyboardEvent, index: number): void {
                     />
                   {/if}
                 {/if}
-                {#if selected?.id === result.id &&
-                  (selectedContacts?.current || result.contacts)}
-                  <LocationContactPreview
-                    result
-                    contacts={selectedContacts?.current ?? result.contacts}
-                  />
-                {/if}
                 {#if !currentGroup &&
                   groups.find(
                     group => group.representative.id === result.id && group.expandable,
@@ -3006,6 +3056,7 @@ function handleResultTab(event: KeyboardEvent, index: number): void {
     searched &&
     (placesFailed ||
       placesPartial ||
+      localLimited ||
       (placesLimited && !placePaging?.nextCursor) ||
       buildingsFailed ||
       buildingsLimited ||
@@ -3028,7 +3079,7 @@ function handleResultTab(event: KeyboardEvent, index: number): void {
         {#if placesPartial}
           <p>{m.feature_start_partial()}</p>
         {/if}
-        {#if placesLimited && !placePaging?.nextCursor}
+        {#if localLimited || (placesLimited && !placePaging?.nextCursor)}
           <p>{m.feature_start_places_limited()}</p>
         {/if}
         {#if buildingsLimited}

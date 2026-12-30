@@ -1,5 +1,6 @@
 <script lang="ts">
 // COMPONENTS
+import LocationLifecycleBadge from '../localLocationAddress/LocationLifecycleBadge.svelte'
 import LocationContactPreview from './LocationContactPreview.svelte'
 // COMPONENTS
 import type { LinkPolicyEdit } from '#lib/locations/linkPolicy.js'
@@ -7,6 +8,9 @@ import FeatureSyncPolicy from './FeatureSyncPolicy.svelte'
 // SVELTE
 import { onDestroy, untrack, tick, type Snippet } from 'svelte'
 import { flip } from 'svelte/animate'
+// BITS
+import { Popover } from 'bits-ui'
+import VenueTargets from './VenueTargets.svelte'
 // ICONS
 import ReplaceIcon from 'virtual:icons/lucide/replace'
 import BackIcon from 'virtual:icons/lucide/arrow-left'
@@ -97,6 +101,9 @@ let {
   coordinates,
   modifiedAt,
   isEditing,
+  stagedAreaIds,
+  onChooseAreas,
+  pendingPeriodState,
   policyRefreshing = false,
   policyEdit,
   onPolicyEdit,
@@ -117,6 +124,9 @@ let {
   preferredKind,
 }: {
   address: FeatureAddress
+  stagedAreaIds?: string[]
+  onChooseAreas?: (ids: string[]) => void
+  pendingPeriodState?: 'former' | 'current'
   allowedLocationKinds?: readonly string[]
   preferredKind?: DraftLocationSearchResult['kind']
   pendingLocation?: { names: Record<string, string>; kind: LocationKind }
@@ -171,6 +181,7 @@ let {
   onSourceUpdate: () => Promise<void>
 } = $props()
 const accepted = $derived(getFeatureLocation({ featureId }))
+let areaPickerOpen = $state(false)
 let associationOrigin = $state<DraftLocationSearchResult | null>(null)
 $effect(() => {
   onAssociationPending?.(Boolean(associationOrigin))
@@ -210,7 +221,6 @@ let radiusEdited = $state(false)
 let limited = $state(false)
 let chosenAddress = $state<FeatureAddress | undefined>()
 let matchChecked = $state(false)
-let addressStaged = $state(false)
 const discoverySettings = $derived(
   isEditing ? getFeatureLocationDiscoverySettings({ featureId }) : null,
 )
@@ -403,7 +413,6 @@ function associateDiscovery(row: Result, manual = false): void {
     accepted.current?.locationId,
   )
   cancelDiscovery()
-  addressStaged = true
 }
 
 let results = $state<LocationSearchCandidate[] | null>(null)
@@ -860,7 +869,6 @@ async function link(): Promise<void> {
         },
       })
       chosenAddress = undefined
-      addressStaged = true
     }
     discoveryMode = 'idle'
     replacementRevision = null
@@ -958,7 +966,7 @@ async function link(): Promise<void> {
               <LocationOffIcon class="size-6" />
             {/if}
           </span>
-          <div class="min-w-0 flex-1">
+          <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2">
             {#if association}
               <a
                 href={`/admin/locations/${encodeURIComponent(association.locationId)}`}
@@ -970,6 +978,16 @@ async function link(): Promise<void> {
                     name?.trim(),
                   )}</a
               >
+              {#if association.kind === 'establishment'}
+                <LocationLifecycleBadge
+                  value={association.effective}
+                  former={pendingPeriodState
+                    ? pendingPeriodState === 'former'
+                    : Boolean(
+                        'formerPeriod' in association && association.formerPeriod,
+                      )}
+                />
+              {/if}
             {:else}
               <span class="text-sm font-medium"
                 >{m.feature_location_no_association()}</span
@@ -977,6 +995,38 @@ async function link(): Promise<void> {
             {/if}
           </div>
           {#if isEditing && association}
+            {#if onChooseAreas && association.areaOptions?.length}
+              <Popover.Root bind:open={areaPickerOpen}>
+                <Popover.Trigger
+                  type="button"
+                  aria-label={m.association_select_areas()}
+                  title={m.association_select_areas()}
+                  class="text-primary hover:bg-primary/10 focus-visible:outline-primary inline-flex size-8 shrink-0 items-center justify-center rounded focus-visible:outline-2 disabled:opacity-40 dark:text-white"
+                  disabled={busy}
+                >
+                  <LocationIcon kind="area" class="size-4" aria-hidden="true" />
+                </Popover.Trigger>
+                <Popover.Portal>
+                  <Popover.Content
+                    aria-label={m.association_select_areas()}
+                    align="end"
+                    sideOffset={6}
+                    collisionPadding={12}
+                    class="bg-panel text-foreground border-border z-50 max-h-[min(70vh,32rem)] w-80 overflow-y-auto rounded-xl border p-4 shadow-lg"
+                  >
+                    <VenueTargets
+                      standalone
+                      areas={association.areaOptions}
+                      initial={stagedAreaIds ?? association.areaIds ?? []}
+                      onChoose={ids => {
+                        areaPickerOpen = false
+                        onChooseAreas?.(ids)
+                      }}
+                    />
+                  </Popover.Content>
+                </Popover.Portal>
+              </Popover.Root>
+            {/if}
             <SimpleTooltip triggerProps={{ tabindex: -1 }}
               >{#snippet trigger()}
                 <button
@@ -1139,19 +1189,6 @@ async function link(): Promise<void> {
   {/if}
 {/snippet}
 {#snippet locationContent()}
-  {#if accepted.current &&
-    'areaNames' in accepted.current &&
-    accepted.current.areaNames?.length &&
-    !associationOrigin &&
-    !pendingLocation}
-    <div class="flex flex-wrap gap-2 px-3" data-accepted-areas>
-      {#each accepted.current.areaNames as names}
-        <span class="bg-muted rounded-full px-3 py-1 text-sm"
-          >{names[getLocaleKey()] ?? names.en ?? Object.values(names)[0]}</span
-        >
-      {/each}
-    </div>
-  {/if}
   {#if associationOrigin}
     {#key associationOrigin}
       <LocationAssociationPicker
@@ -1166,7 +1203,6 @@ async function link(): Promise<void> {
           onAssociationSelected?.(result, accepted.current?.locationId)
           associationOrigin = null
           cancelDiscovery()
-          addressStaged = true
         }}
         onCancel={() => {
           associationOrigin = null
@@ -1183,16 +1219,14 @@ async function link(): Promise<void> {
       busy ||
       failed ||
       searchFailed ||
-      addressStaged ||
       replacementRevision)}
-    <section class="border-border/60 border-b" aria-label={m.feature_location_title()}>
+    <section
+      class="border-border/60 border-b"
+      aria-label={m.feature_location_title()}
+      data-location-discovery
+    >
       <div class={['space-y-4 px-6 pt-5', creating ? 'pb-24' : 'pb-5']}>
         {@render locationNotices()}
-        {#if addressStaged}
-          <p role="status" class="text-muted-foreground text-sm">
-            {m.feature_location_address_staged()}
-          </p>
-        {/if}
         {#if accepted.error}
           {@render readError()}
         {:else if !accepted.ready}
@@ -1514,7 +1548,6 @@ async function link(): Promise<void> {
                   )
                   cancelDiscovery()
                   replacementRevision = null
-                  addressStaged = false
                   localResults = null
                   onAssociationPending?.(false)
                   onMapCandidates([], () => {})
@@ -1559,7 +1592,8 @@ async function link(): Promise<void> {
   focusRequest={0}
   {projectId}
   currentAddress={address}
-  locationName={featureName}
+  locationName={pendingLocation?.names[localeTag] ||
+    Object.values(pendingLocation?.names ?? {}).find(Boolean)}
   coordinates={[coordinates[0], coordinates[1]]}
   hasPin={true}
   onMapCandidates={(markers, select) => {

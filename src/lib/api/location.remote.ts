@@ -1,3 +1,6 @@
+// SERVICES
+import { venueAreas } from '#lib/db/services/venueArea.js'
+import { operatingPeriods, selectedPeriod } from '#lib/db/services/operatingPeriods.js'
 // SVELTE
 import { error, isHttpError } from '@sveltejs/kit'
 // VALIDATION
@@ -184,10 +187,45 @@ export const getFeatureLocation = guardedQuery(
         if (!isHttpError(cause, 403)) throw cause
       }
     }
-    const permissions =
-      accepted.state || accepted.overrideFields?.length
+    // Only editors with access to this Organisation can browse other venue spaces.
+    const areaOptions =
+      canRelease && accepted.kind === 'establishment'
+        ? (await venueAreas(ctx.db, [accepted.locationId], probe.organisationId))
+            .filter(area => !area.expired)
+            .map(({ id, names, level }) => ({ id, names, level }))
+        : []
+    const permissions = {
+      ...(accepted.state || accepted.overrideFields?.length
         ? { canRelease, canContribute }
-        : {}
+        : {}),
+      ...(areaOptions.length ? { areaOptions } : {}),
+    }
+    // Feature readers can see the accepted period's status. Only directory managers can browse alternatives.
+    if (
+      accepted.kind === 'establishment' &&
+      !accepted.areaIds?.length &&
+      (canRelease || accepted.occupancyRevisionId)
+    ) {
+      const { choices } = await operatingPeriods(
+        ctx.db,
+        accepted.locationId,
+        probe.organisationId,
+      )
+      const selected = await selectedPeriod(ctx.db, choices, {
+        ...accepted,
+        geometry: accepted.effective.location?.geometry,
+      })
+      return {
+        ...accepted,
+        ...permissions,
+        parentLocation: null,
+        formerPeriod: selected?.state === 'former',
+        periods:
+          canRelease && choices.length > 1
+            ? { choices, selected: selected?.id ?? null }
+            : undefined,
+      }
+    }
     if (accepted.kind !== 'building_part')
       return { ...accepted, ...permissions, parentLocation: null }
     // The Feature grants access to its accepted evidence. Current parent facts use directory permissions.
@@ -456,6 +494,7 @@ export const getFeatureLocationDiscoveryDetails = guardedQuery(
  */
 export const linkFeatureLocation = guardedCommand(
   z.strictObject({
+    sharedMatch: z.boolean().optional(),
     areaIds: z.array(z.string().min(1).max(200)).max(100).optional(),
     featureId: z.string().min(1),
     nameMode: z.enum(['independent', 'inherit']).optional(),
@@ -699,6 +738,7 @@ export const searchFeatureLocalLocations = guardedQuery(
  */
 export const relinkFeatureLocation = guardedCommand(
   z.strictObject({
+    sharedMatch: z.boolean().optional(),
     areaIds: z.array(z.string().min(1).max(200)).max(100).optional(),
     featureId: z.string().min(1),
     nameMode: z.enum(['independent', 'inherit']).optional(),

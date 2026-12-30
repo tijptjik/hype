@@ -404,6 +404,13 @@ export function getProgrammaticFeatureInputEntries(
     appendEntry('data.locationNames', JSON.stringify(featureData.locationNames))
 
   if (featureData?.peopleDraft) appendEntry('data.peopleDraft', featureData.peopleDraft)
+  if (featureData?.venueAreaEdit)
+    appendEntry('data.venueAreaEdit', JSON.stringify(featureData.venueAreaEdit))
+  if (featureData?.operatingPeriodEdit)
+    appendEntry(
+      'data.operatingPeriodEdit',
+      JSON.stringify(featureData.operatingPeriodEdit),
+    )
   if (featureData?.locationPolicyEdit)
     appendEntry(
       'data.locationPolicyEdit',

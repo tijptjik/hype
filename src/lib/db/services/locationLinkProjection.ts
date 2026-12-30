@@ -4,9 +4,12 @@ import { and, eq, sql } from 'drizzle-orm'
 // SCHEMA
 import { feature, featureI18n } from '../schema/feature'
 // DOMAIN
+import { commonLevel } from '#lib/locations/venueLevel.js'
+import { setFeatureLevels } from '#lib/addresses/addressExpressions.js'
 import { materializeEffectiveLocation } from '#lib/locations/materialize.js'
 import { createFeatureSpatialIndex } from '#lib/map/featureSpatial.js'
 // SERVICES
+import { venueAreas } from './venueArea'
 import { prepareFeatureLocationRelations } from './locationRelations'
 import { prepareLocationPhoneReset } from './locationReset'
 // TYPES
@@ -24,6 +27,8 @@ export async function prepareLinkedLocationProjection(
   db: Database,
   input: {
     featureId: string
+    locationId?: string
+    areaIds?: string[]
     projectId: string
     revision: string
     facts: LocationFacts
@@ -50,6 +55,14 @@ export async function prepareLinkedLocationProjection(
     data: { geometry: parent.geometry, addressMeta: parent.addressMeta ?? {} },
     i18n: Object.fromEntries(translations.map(row => [row.locale, row])),
   })
+  // A new link materializes the venue baseline. Restore the selected floor before
+  // generating Feature labels without changing the venue or its shared corrections.
+  const meta = projection.data.addressMeta
+  if (input.locationId && input.areaIds?.length && meta?.address) {
+    const choices = await venueAreas(db, [input.locationId], parent.organisationId)
+    const level = commonLevel(choices, input.areaIds)
+    meta.address = setFeatureLevels(meta.address, level ? [level] : [])
+  }
   await refreshAutomaticAddress(
     db,
     projection.data,

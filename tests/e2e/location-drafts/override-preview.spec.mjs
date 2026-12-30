@@ -1,5 +1,22 @@
 import { test, expect } from '@playwright/test'
 
+test.beforeEach(async ({ page }) => {
+  await page.route('**/identityCatalogue.remote.ts*', route =>
+    route.fulfill({
+      contentType: 'text/javascript',
+      body: `
+        const brand = { id: 'fixture-brand', kind: 'brand', version: 3,
+          i18n: { en: { name: 'Catalogue Gallery' } }, logo: '/favicon.ico' }
+        export const findIdentityCatalogue = async () => [brand]
+        export const getIdentityCatalogue = async () => brand
+        export const publishIdentityCatalogue = null, uploadIdentityCatalogueLogo = null,
+          searchCatalogueLogos = null, importCatalogueLogo = null,
+          findWikidataBrands = null, getWikidataBrand = null
+      `,
+    }),
+  )
+})
+
 test('compare localized overrides, undo and reopen an isolated address and phone reset', async ({
   page,
 }) => {
@@ -20,18 +37,23 @@ test('compare localized overrides, undo and reopen an isolated address and phone
   )
   const sites = page.locator('[data-contact=websites]')
   await expect(page.locator('[data-original-field=websites]')).toHaveCount(0)
-  await expect(page.locator('[data-original-field=buildingName]')).toHaveCount(0)
+  const equal = page.locator('[data-original-field=buildingName]:visible').first()
+  await equal.focus()
+  await expect(page.locator('[data-provider-tooltip]:visible dd')).toHaveText([
+    'Library',
+    'Library',
+  ])
+  await page.keyboard.press('Escape')
+  await expect(page.locator('[data-provider-tooltip]:visible')).toHaveCount(0)
   const dot = page.locator('[data-original-field=streetName]:visible').first()
   await dot.focus()
   await expect(page.locator('[data-provider-value]:visible')).toHaveText(
     'Example Street',
   )
-  await expect(page.locator('[data-provider-tooltip]:visible p')).toHaveText(
-    'Original value in the shared location',
-  )
-  const tooltip = page.locator('[data-provider-tooltip]:visible')
-  await expect(tooltip.locator('svg')).toBeVisible()
-  await expect(tooltip).toContainText('Hype')
+  await expect(page.locator('[data-provider-tooltip]:visible dd')).toHaveText([
+    'Old Street',
+    'Example Street',
+  ])
   await expect(dot).toHaveAccessibleName(
     'Original value in the shared location · Example Street',
   )
@@ -165,4 +187,23 @@ test('Brands keeps one section heading with reset, share and undo', async ({
   await expect(chinese).toContainText('我的畫廊')
   await chinese.locator('[data-restore=brands]').click()
   await expect(brands).toContainText('共享畫廊')
+})
+
+test('New selects a catalogue brand and links its logo and name', async ({ page }) => {
+  await page.route('**/__catalogue-brand.html', route =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: '<html lang="en"><head><script>globalThis.__sveltekit_dev={env:{}}</script></head><body class="bits-theme"><div id="app"></div><script type="module" src="/src/tests/fixtures/locationRestoreCheck.ts"></script></body></html>',
+    }),
+  )
+  await page.goto('/__catalogue-brand.html#localized')
+  const add = page.getByRole('button', { name: 'Add brand', exact: true })
+  await expect(add).toHaveText('New', { timeout: 45000 })
+  await add.click()
+  const search = page.getByRole('combobox', { name: 'Brand', exact: true }).last()
+  await search.fill('Gallery')
+  await page.getByRole('option', { name: 'Catalogue Gallery' }).click()
+  const link = page.getByRole('link', { name: 'Catalogue Gallery' })
+  await expect(link).toHaveAttribute('href', '/admin/catalogue?id=fixture-brand')
+  await expect(link.locator('img')).toHaveAttribute('src', '/favicon.ico')
 })

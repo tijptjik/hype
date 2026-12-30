@@ -20,7 +20,7 @@ for (const mode of ['linked', 'manual', 'unlinked'] as const) {
   const target = document.body.appendChild(document.createElement('div'))
   target.id = mode
   mount(LocationAssociationStatus, { target, props: { value: address.association } })
-  for (const scenario of ['same', 'replacement', 'conflict', 'failure']) {
+  for (const scenario of ['readonly', 'edit', 'replacement', 'failure']) {
     const node = target.appendChild(document.createElement('div'))
     node.dataset.scenario = scenario
     mount(FormFeatureAddress, {
@@ -29,9 +29,8 @@ for (const mode of ['linked', 'manual', 'unlinked'] as const) {
       props: {
         address,
         coordinates: [114, 22],
-        isEditing: true,
+        isEditing: scenario !== 'readonly',
         isLoading: false,
-        retainedSharedVenue: scenario !== 'conflict',
         isLocationReplacementDraft: scenario === 'replacement',
         message: scenario === 'failure' ? 'Lookup failed' : '',
         showMap: false,

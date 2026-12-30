@@ -17,7 +17,12 @@ const linkedFields = getLinkedFields()
 // I18N
 import { m } from '#lib/i18n.js'
 // BITS
-import { Button } from '#lib/bits/core/index.js'
+import PlusIcon from 'virtual:icons/lucide/plus'
+import IdentityCataloguePicker from '../identityCatalogue/IdentityCataloguePicker.svelte'
+import {
+  catalogueNames,
+  type IdentityCatalogueRecord,
+} from '#lib/locations/identityCatalogue.js'
 import LocationLocaleField from '../localLocationAddress/LocationLocaleField.svelte'
 import { SelectField } from '#lib/bits/custom/form/index.js'
 // DOMAIN
@@ -32,6 +37,7 @@ import type { LocationBrand } from '#lib/locations/model.js'
 
 let {
   association,
+  organisationId,
   edit,
   isEditing,
   onChange,
@@ -40,6 +46,7 @@ let {
   translations = true,
   inline = false,
 }: {
+  organisationId?: string | null
   association: Pick<
     AcceptedFeatureLocation,
     'version' | 'brandMode' | 'sharedBrands'
@@ -164,8 +171,27 @@ function rename(index: number, names: Record<string, string>): void {
     ),
   )
 }
+/** Stage the selected catalogue revision without carrying over the previous identity.
+ * @param index Brand row being replaced.
+ * @param record Selected brand with localized names and artwork.
+ * @returns Nothing.
+ */
+function selectBrand(index: number, record: IdentityCatalogueRecord): void {
+  if (record.kind !== 'brand') return
+  const next = [...rows]
+  next[index] = {
+    ...next[index],
+    cleared: false,
+    value: {
+      identifiers: { catalogueId: record.id, catalogueVersion: String(record.version) },
+      names: catalogueNames(record),
+      ...(record.logo ? { logo: record.logo } : {}),
+    },
+  }
+  stage(next)
+}
 let section = $state<HTMLElement>()
-/** Add through the existing editor and focus the new localized name. */
+/** Add through the existing editor and focus the new catalogue search. */
 async function addBrand(): Promise<void> {
   if (!brands.some(brand => !Object.values(brand.names).some(value => value?.trim())))
     draft = [...rows, { value: { identifiers: {}, names: { en: '' } } }]
@@ -223,6 +249,17 @@ $effect(() => {
         />
       {/if}
     </h3>
+    {#if isEditing && !restoring && (inline || mode === 'override')}
+      <button
+        type="button"
+        aria-label={m.location_brand_add()}
+        data-tooltip={m.location_brand_add()}
+        class="text-primary hover:bg-muted inline-flex min-h-8 items-center gap-1 rounded px-1.5 text-xs font-medium disabled:opacity-40"
+        onclick={addBrand}
+      >
+        <PlusIcon class="size-3.5" aria-hidden="true" />{m.location_contact_new()}
+      </button>
+    {/if}
     {#if owned}
       <LocationTransfer field="brands" showReset={false} />
     {/if}
@@ -268,39 +305,57 @@ $effect(() => {
     {#each brands as brand, index}
       <div class="group/value flex min-w-0 items-center gap-2">
         <div class="min-w-0 flex-1">
-          <LocationLocaleField
-            label={m.field_name()}
-            value={brand.names}
-            originalNames={originals[index]?.names}
-            onRestoreName={linked ? locale => restoreName(index, locale) : undefined}
-            restoreDisabled={Boolean(owned && !linkedFields?.transfer?.canRelease())}
-            {localeState}
-            {translations}
-            disabled={!isEditing}
-            onChange={names => rename(index, names)}
-          >
-            {#snippet rowAction()}
-              {#if isEditing && !(linked && originals[index] && !populated(brand))}
-                <LocationValueAction
-                  label={m.location_brand_heading() + ' ' + (index + 1)}
-                  populated={populated(brand)}
-                  changed={Boolean(
-                    !linked &&
-                      rows[index].original &&
-                      !equalLocationValue(brand, rows[index].original),
-                  )}
-                  cleared={rows[index].cleared}
-                  onAction={action => act(index, action)}
-                />
-              {/if}
-            {/snippet}
-          </LocationLocaleField>
+          {#if isEditing}
+            <IdentityCataloguePicker
+              kind="brand"
+              {organisationId}
+              value={rows[index].cleared ? null : brand.identifiers.catalogueId || null}
+              onChange={(id, record) => {
+                if (record) selectBrand(index, record)
+                else if (!id) act(index, 'remove')
+              }}
+            />
+          {/if}
+          {#if !isEditing ||
+            (!brand.identifiers.catalogueId && (populated(brand) || originals[index]))}
+            <LocationLocaleField
+              label={m.field_name()}
+              value={brand.names}
+              originalNames={originals[index]?.names}
+              onRestoreName={linked ? locale => restoreName(index, locale) : undefined}
+              restoreDisabled={Boolean(owned && !linkedFields?.transfer?.canRelease())}
+              {localeState}
+              {translations}
+              disabled={!isEditing}
+              onChange={names => rename(index, names)}
+            >
+              {#snippet rowAction()}
+                {#if isEditing && !(linked && originals[index] && !populated(brand))}
+                  <LocationValueAction
+                    label={m.location_brand_heading() + ' ' + (index + 1)}
+                    populated={populated(brand)}
+                    changed={Boolean(
+                      !linked &&
+                        rows[index].original &&
+                        !equalLocationValue(brand, rows[index].original),
+                    )}
+                    cleared={rows[index].cleared}
+                    onAction={action => act(index, action)}
+                  />
+                {/if}
+              {/snippet}
+            </LocationLocaleField>
+          {:else if !brand.identifiers.catalogueId}
+            <LocationValueAction
+              label={m.location_brand_heading() + ' ' + (index + 1)}
+              populated={false}
+              changed={false}
+              onAction={() => act(index, 'remove')}
+            />
+          {/if}
         </div>
       </div>
     {/each}
-    {#if isEditing}
-      <Button type="button" text={m.location_brand_add()} onClick={addBrand} />
-    {/if}
   {:else if mode === 'inherit'}
     <p class="text-muted-foreground text-sm">
       {pending

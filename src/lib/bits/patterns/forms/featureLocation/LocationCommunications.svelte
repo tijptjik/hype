@@ -31,12 +31,14 @@ import {
 // TYPES
 import type { LocationProfileEdit } from '#lib/locations/profileEdit.js'
 let {
+  standalone = false,
   value,
   originals,
   shared = false,
   isEditing,
   onChange = () => {},
 }: {
+  standalone?: boolean
   value: Pick<LocationProfileEdit['values'], 'emails' | 'websites' | 'socials'> & {
     phoneNumber?: string[] | null
   }
@@ -362,7 +364,11 @@ $effect(() => {
 >
   {#if isEditing}
     <div class="flex min-w-0 flex-wrap items-center gap-x-2">
-      <h3 class="flex items-center gap-2 text-base font-semibold">
+      <h3
+        class={standalone
+          ? 'flex min-h-10 items-center gap-2 text-lg font-semibold'
+          : 'flex items-center gap-2 text-base font-semibold'}
+      >
         <CommunicationsIcon
           class="text-primary size-5"
           aria-hidden="true"
@@ -370,7 +376,14 @@ $effect(() => {
       </h3>
     </div>
   {:else}
-    <h2 class="flex min-h-10 items-center text-lg font-semibold">
+    <h2
+      class={standalone
+        ? 'flex min-h-10 items-center gap-2 text-lg font-semibold'
+        : 'flex min-h-10 items-center text-lg font-semibold'}
+    >
+      {#if standalone}
+        <CommunicationsIcon class="text-primary size-5 shrink-0" aria-hidden="true" />
+      {/if}
       {m.location_communications()}
     </h2>
   {/if}

@@ -1,4 +1,6 @@
 <script lang="ts">
+// ICONS
+import FeaturesIcon from 'virtual:icons/lucide/link'
 // SVELTE
 import { onDestroy } from 'svelte'
 // I18N
@@ -87,7 +89,12 @@ async function more(): Promise<void> {
   data-location-linked-features
 >
   <div>
-    <h2 class="text-lg font-semibold">{m.location_linked_features()}</h2>
+    <h2 class="flex min-h-10 items-center gap-2 text-lg font-semibold">
+      <FeaturesIcon
+        class="text-primary size-5 shrink-0"
+        aria-hidden="true"
+      />{m.location_linked_features()}
+    </h2>
     <p class="text-muted-foreground mt-1 text-sm">
       {m.location_linked_features_help()}
     </p>

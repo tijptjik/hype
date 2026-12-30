@@ -1,11 +1,13 @@
 // TESTS
 import { required } from './fixtures/required'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { z } from 'zod'
 import { sql } from 'drizzle-orm'
 import {
   featureRevisionContentFixture,
   featureRevisionLocationFixture,
 } from './fixtures/featureRevisionContent'
+import { reselectLocation } from '#lib/locations/reselect.js'
 import { emptyFeatureAddress } from '#lib/addresses/featureAddress.js'
 import {
   prepareSharedLocationCorrection,
@@ -18,6 +20,14 @@ import {
 import { prepareFeatureLocationFormCorrection } from '#lib/db/services/featureLocationFormCorrection.js'
 import { readLocationResetSources } from '#lib/db/services/locationReset.js'
 import type { Database } from '#lib/types.js'
+
+vi.mock('#lib/db/services/venueArea', () => ({
+  venueAreas: async () => [
+    { id: 'gallery', level: { floorType: 'G', floorRef: '' } },
+    { id: 'studio', level: { floorType: 'F', floorRef: '27' } },
+    { id: 'expired', expired: true },
+  ],
+}))
 
 vi.mock('#lib/db/services/automaticAddress', () => ({
   automaticDivisions: async () => [],
@@ -549,9 +559,13 @@ describe('Feature form Location correction revisions', () => {
       names: { en: { mode: 'override', value: 'Other Feature name' } },
     })
   })
-  it.each(['address', 'geometry'])(
-    'shares only %s and keeps the other component private',
-    async part => {
+  it.each([
+    ['address', {}],
+    ['address', { locationDisplayMode: 'automatic', accessHints: { en: 'Gate A' } }],
+    ['geometry', {}],
+  ] as const)(
+    'shares only %s and preserves Feature preferences %j',
+    async (part, preferences) => {
       const { previous, content } = setup()
       const base = {
         names: { en: 'Shared' },
@@ -573,6 +587,7 @@ describe('Feature form Location correction revisions', () => {
         address: JSON.parse(
           JSON.stringify({
             ...emptyFeatureAddress(),
+            ...preferences,
             overrides: { en: { buildingNumberExpression: '12' } },
           }),
         ),
@@ -618,12 +633,78 @@ describe('Feature form Location correction revisions', () => {
               : base.location.address,
         },
       })
+      // Validate the in-memory payload before serialization can hide undefined keys.
+      z.json().parse(content.placement.addressMeta)
+      expect(content.placement.addressMeta?.address).toMatchObject(preferences)
+      expect(content.placement.addressMeta?.address).toMatchObject(
+        part === 'address'
+          ? { source: { authored: expect.anything() }, overrides: {} }
+          : { overrides: { en: { buildingNumberExpression: '12' } } },
+      )
       expect(content.placement.location?.acceptedOverrides.location).toMatchObject({
         mode: 'override',
         scope: part === 'address' ? 'geometry' : 'address',
       })
     },
   )
+  it.each([['studio'], ['gallery', 'studio'], []].map(areaIds => ({ areaIds })))(
+    'updates only selected venue targets and the local floor for $areaIds',
+    async ({ areaIds }) => {
+      const { previous } = setup()
+      const binding = required(previous.placement.location)
+      binding.acceptancePolicy = { nameMode: 'independent', areaIds: ['gallery'] }
+      binding.acceptedOverrides = { phoneNumber: { mode: 'override', value: [] } }
+      const content = structuredClone(previous)
+      content.translations['zh-hant'].address.generated = false
+      const authorizeOrganisation = vi.fn(async () => {})
+      await prepareFeatureLocationFormCorrection({} as Database, {
+        featureId: 'feature',
+        organisationId: 'org',
+        actorId: 'actor',
+        guard: sql`1`,
+        previous,
+        content,
+        areaEdit: { expectedRevision: binding.associationVersion, areaIds },
+        authorizeOrganisation,
+      })
+      const next = required(content.placement.location)
+      expect(authorizeOrganisation).toHaveBeenCalled()
+      expect(next.acceptancePolicy?.areaIds ?? []).toEqual(areaIds)
+      expect(content.translations['zh-hant'].address.generated).toBe(true)
+      expect(content.translations.en.address).toEqual(previous.translations.en.address)
+      expect(next.acceptancePolicy?.nameMode).toBe('independent')
+      expect(next.acceptedOverrides).toEqual(binding.acceptedOverrides)
+      expect(next.occupancyRevisionId).toBe(binding.occupancyRevisionId)
+      expect(next.addressRevisionId).toBe(binding.addressRevisionId)
+      expect(next.locationId).toBe(binding.locationId)
+      expect(next.associationVersion).not.toBe(binding.associationVersion)
+      expect(next.memberships[0].bindingVersion).toBe(next.associationVersion)
+      expect(prepareOrganisationLocationWrite).not.toHaveBeenCalled()
+      expect(prepareSharedLocationCorrection).not.toHaveBeenCalled()
+      if (areaIds.length === 1)
+        expect(content.placement.addressMeta?.address).toMatchObject({
+          unitDetails: { floorRef: '27' },
+        })
+    },
+  )
+  it.each([
+    { expectedRevision: 'stale', areaIds: ['studio'] },
+    { expectedRevision: 'association-v1', areaIds: ['expired'] },
+    { expectedRevision: 'association-v1', areaIds: ['elsewhere'] },
+    { expectedRevision: 'association-v1', areaIds: ['studio', 'studio'] },
+  ])('rejects an invalid Area choice %j', async areaEdit => {
+    await expect(
+      prepareFeatureLocationFormCorrection({} as Database, {
+        featureId: 'feature',
+        organisationId: 'org',
+        actorId: 'actor',
+        guard: sql`1`,
+        ...setup(),
+        areaEdit,
+        authorizeOrganisation: async () => {},
+      }),
+    ).rejects.toThrow('LOCATION_CHANGED')
+  })
   it('saves sparse policy and draft edits together without replacing current overrides', async () => {
     const { previous, content } = setup()
     const binding = required(previous.placement.location)
@@ -729,7 +810,7 @@ describe('Feature form Location correction revisions', () => {
       }),
     )
   })
-  it.each(['same', 'newer', 'different', 'stale-link'] as const)(
+  it.each(['same', 'empty-divisions', 'newer', 'different', 'stale-link'] as const)(
     'validates the retained Feature address reset (%s)',
     async state => {
       const { previous, content } = setup()
@@ -749,17 +830,18 @@ describe('Feature form Location correction revisions', () => {
       link.addressRevisionId = null
       link.memberships = []
       link.locationOrganisationRevision = 'accepted'
-      link.acceptedOverrides = {
-        location: {
-          mode: 'override',
-          scope: 'address',
-          value: {
-            geometry,
-            address: JSON.parse(
-              JSON.stringify(emptyFeatureAddress({ en: 'Private street' }).source),
-            ),
-          },
+      const stored = {
+        mode: 'override' as const,
+        scope: 'address' as const,
+        value: {
+          geometry,
+          address: emptyFeatureAddress({ en: 'Private street' }).source,
         },
+      }
+      const retained = structuredClone(stored)
+      if (state === 'empty-divisions') retained.value.address.divisionOverrides = {}
+      link.acceptedOverrides = {
+        location: JSON.parse(JSON.stringify(retained)),
         phoneNumber: { mode: 'override', value: [] },
       }
       content.placement.location = structuredClone(link)
@@ -774,9 +856,11 @@ describe('Feature form Location correction revisions', () => {
         revision: state === 'newer' ? 'changed' : 'accepted',
         overrides: {
           location:
-            state === 'different'
-              ? { mode: 'override', scope: 'address', value: { geometry, address } }
-              : { mode: 'inherit' },
+            state === 'empty-divisions'
+              ? stored
+              : state === 'different'
+                ? { mode: 'override', scope: 'address', value: { geometry, address } }
+                : { mode: 'inherit' },
         },
       })
       const run = () =>
@@ -801,7 +885,7 @@ describe('Feature form Location correction revisions', () => {
           },
         )
       try {
-        if (state !== 'same') {
+        if (state !== 'same' && state !== 'empty-divisions') {
           await expect(run()).rejects.toThrow('LOCATION_CHANGED')
           expect(prepareOrganisationLocationWrite).not.toHaveBeenCalled()
           return
@@ -923,6 +1007,134 @@ describe('Feature form Location correction revisions', () => {
       }),
     ).rejects.toThrow('LOCATION_CHANGED')
     expect(prepareOrganisationLocationWrite).not.toHaveBeenCalled()
+  })
+  it('inherits the reselected address and empty phone override without publishing or renaming', async () => {
+    const { previous, content } = setup()
+    const facts = {
+      names: { en: 'Library' },
+      phoneNumber: ['+85221234567'],
+      brands: [],
+      location: {
+        geometry: {
+          type: 'Point' as const,
+          coordinates: [114, 22] as [number, number],
+        },
+        address: emptyFeatureAddress({ en: '35 Aberdeen Street' }).source,
+      },
+    }
+    const binding = required(previous.placement.location)
+    binding.occupancyRevisionId = null
+    binding.addressRevisionId = null
+    binding.acceptancePolicy = { nameMode: 'independent' }
+    binding.acceptedOverrides = {
+      phoneNumber: { mode: 'override', value: [] },
+      location: {
+        mode: 'override',
+        scope: 'address',
+        value: {
+          ...facts.location,
+          address: JSON.parse(
+            JSON.stringify(emptyFeatureAddress({ en: 'PMQ' }).source),
+          ),
+        },
+      },
+    }
+    content.placement.location = structuredClone(binding)
+    vi.mocked(readOrganisationLocation).mockResolvedValueOnce({
+      revision: 'newer',
+      overrides: { location: { mode: 'inherit' }, phoneNumber: { mode: 'clear' } },
+    })
+    const reset = reselectLocation(
+      {
+        ...binding,
+        version: binding.associationVersion,
+        overrideFields: ['location', 'phoneNumber'],
+        canRelease: true,
+      },
+      binding,
+    )
+    vi.mocked(readLocationResetSources).mockResolvedValue({
+      facts,
+      locationFacts: facts,
+    } as never)
+    await prepareFeatureLocationFormCorrection(
+      { get: async () => ({ projectId: 'project' }) } as unknown as Database,
+      {
+        featureId: 'feature',
+        organisationId: 'org',
+        actorId: 'actor',
+        guard: sql`1`,
+        previous,
+        content,
+        reset: required(reset),
+        authorizeOrganisation: async () => {},
+      },
+    )
+    expect(content.placement.location?.acceptedOverrides).toMatchObject({
+      location: { mode: 'inherit' },
+      phoneNumber: { mode: 'inherit' },
+    })
+    expect(content.placement.location?.acceptancePolicy).toEqual(
+      binding.acceptancePolicy,
+    )
+    expect(content.translations.en.title).toEqual(previous.translations.en.title)
+    expect(prepareOrganisationLocationWrite).not.toHaveBeenCalled()
+    expect(prepareSharedLocationCorrection).not.toHaveBeenCalled()
+  })
+  it('keeps the inherited phone when a subsequent private address edit merges a newer head', async () => {
+    const { previous, content } = setup()
+    for (const data of [previous, content]) {
+      const binding = required(data.placement.location)
+      binding.occupancyRevisionId = null
+      binding.addressRevisionId = null
+      binding.acceptedOverrides = {
+        location: { mode: 'inherit' },
+        phoneNumber: { mode: 'inherit' },
+      }
+    }
+    content.placement.addressMeta = {
+      address: JSON.parse(
+        JSON.stringify(emptyFeatureAddress({ en: '35B Aberdeen Street' })),
+      ),
+    }
+    vi.mocked(readOrganisationLocation).mockResolvedValueOnce({
+      revision: 'other-feature',
+      overrides: {
+        location: { mode: 'inherit' },
+        phoneNumber: { mode: 'override', value: [] },
+      },
+    })
+    const facts = {
+      names: {},
+      phoneNumber: ['+85221234567'],
+      brands: [],
+      location: {
+        geometry: { type: 'Point', coordinates: [114, 22] },
+        address: emptyFeatureAddress().source,
+      },
+    }
+    vi.mocked(readLocationResetSources).mockResolvedValue({
+      facts,
+      locationFacts: facts,
+    } as never)
+    await prepareFeatureLocationFormCorrection(
+      { get: async () => ({ projectId: 'project' }) } as unknown as Database,
+      {
+        featureId: 'feature',
+        organisationId: 'org',
+        actorId: 'actor',
+        guard: sql`1`,
+        previous,
+        content,
+        fieldModes: { location: 'internal' },
+        authorizeOrganisation: async () => {},
+      },
+    )
+    expect(content.placement.location?.acceptedOverrides).toMatchObject({
+      location: { mode: 'override', scope: 'address' },
+      phoneNumber: { mode: 'inherit' },
+    })
+    expect(prepareSharedLocationCorrection).not.toHaveBeenCalled()
   })
   it('resets the phone override to accepted source evidence without adopting a new shared head', async () => {
     const { previous, content } = setup()

@@ -42,7 +42,7 @@ import {
   type BuildingSource,
 } from '#lib/locations/buildingSource.js'
 // OWNERSHIP
-import { areaAddress, commonLevel } from '#lib/locations/venueLevel.js'
+import { type AreaTarget, areaAddress, commonLevel } from '#lib/locations/venueLevel.js'
 import { venueAreas } from '#lib/db/services/venueArea.js'
 import { locationOwnerForProject, readProjectLocationOwner } from './locationScope'
 // TYPES
@@ -164,7 +164,7 @@ export async function saveProjectLocationSettings(
 
 export type AcceptedFeatureLocation = {
   areaIds?: string[]
-  areaNames?: Record<string, string>[]
+  areas?: AreaTarget[]
   fieldEditModes?: Partial<
     Record<
       | 'names'
@@ -369,7 +369,6 @@ export async function getAcceptedFeatureLocation(
         )
       ).filter(a => areaIds?.includes(a.id))
     : []
-  const areaNames = targets.map(a => a.names)
   const position = effective.location
   if (position && areaIds?.length)
     position.address = areaAddress(
@@ -384,7 +383,7 @@ export async function getAcceptedFeatureLocation(
     ).source
   return {
     ...identity,
-    areaNames,
+    areas: targets.map(({ id, names, level }) => ({ id, names, level })),
     ...(buildingSource.success ? { buildingSource: buildingSource.data } : {}),
     fieldEditModes:
       acceptancePolicy?.fieldEditModes as AcceptedFeatureLocation['fieldEditModes'],

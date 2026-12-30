@@ -10,6 +10,7 @@ import SaanSeoiMarkIcon from '#lib/bits/patterns/cards/resourceCard/components/S
 let {
   profile = false,
   override = false,
+  compareAddress = false,
   portrait,
   original,
   field = 'name',
@@ -20,6 +21,7 @@ let {
 }: {
   profile?: boolean
   override?: boolean
+  compareAddress?: boolean
   portrait?: string
   field?: string
   shared?: boolean
@@ -42,7 +44,11 @@ const supplied = $derived(
 </script>
 
 {#if supplied &&
-  (override || profile || onLocate || (value !== undefined && original !== value))}
+  (compareAddress ||
+    override ||
+    profile ||
+    onLocate ||
+    (value !== undefined && original !== value))}
   <Tooltip.Provider delayDuration={400}>
     <Tooltip.Root bind:open disableCloseOnTriggerClick={profile}>
       <Tooltip.Trigger
@@ -79,45 +85,60 @@ const supplied = $derived(
           data-provider-tooltip
           class="bits-theme bits-tooltip__content w-max max-w-[min(21rem,calc(100vw-2rem))] space-y-2 border-0 p-3 shadow-lg"
         >
-          <div class="flex min-w-0 items-center gap-2">
-            {#if shared}
-              <HypeMarkIcon class="text-muted-foreground size-4 shrink-0" />
-              <span class="sr-only">Hype</span>
-            {:else}
-              <SaanSeoiMarkIcon class="text-muted-foreground size-4 shrink-0" />
-              <span class="sr-only">SaanSeoi</span>
-            {/if}
-            <bdi
-              data-provider-value
-              class="border-border bg-muted/30 min-w-0 rounded-md border px-2 py-1 text-sm leading-5 font-medium [overflow-wrap:anywhere] {onLocate
-                ? 'font-mono text-xs tabular-nums'
-                : ''}"
-              >{#if portrait}
-                <img
-                  src={portrait}
-                  alt={supplied}
-                  class="size-24 rounded-md object-cover"
-                >
-              {:else if profile}
-                <span class="block max-h-[45vh] overflow-y-auto whitespace-pre-line"
-                  >{supplied}</span
-                >
+          {#if compareAddress}
+            <dl class="grid grid-cols-2 gap-3 text-sm [overflow-wrap:anywhere]">
+              <div>
+                <dt class="text-muted-foreground text-xs">{m.link_policy_held()}</dt>
+                <dd><bdi>{value || m.feature_title_no_value()}</bdi></dd>
+              </div>
+              <div>
+                <dt class="text-muted-foreground text-xs">
+                  {m.linked_community_source()}
+                </dt>
+                <dd><bdi data-provider-value>{supplied}</bdi></dd>
+              </div>
+            </dl>
+          {:else}
+            <div class="flex min-w-0 items-center gap-2">
+              {#if shared}
+                <HypeMarkIcon class="text-muted-foreground size-4 shrink-0" />
+                <span class="sr-only">Hype</span>
               {:else}
-                {supplied}
-              {/if}</bdi
-            >
-          </div>
-          <p class="text-muted-foreground text-xs leading-4">
-            {profile
-              ? 'Original value on the shared profile'
-              : shared
-                ? m.shared_location_original_hint()
-                : field !== 'name'
-                  ? m.provider_value_hint()
-                  : onLocate
-                    ? m.provider_marker_hint()
-                    : m.provider_name_hint()}
-          </p>
+                <SaanSeoiMarkIcon class="text-muted-foreground size-4 shrink-0" />
+                <span class="sr-only">SaanSeoi</span>
+              {/if}
+              <bdi
+                data-provider-value
+                class="border-border bg-muted/30 min-w-0 rounded-md border px-2 py-1 text-sm leading-5 font-medium [overflow-wrap:anywhere] {onLocate
+                  ? 'font-mono text-xs tabular-nums'
+                  : ''}"
+                >{#if portrait}
+                  <img
+                    src={portrait}
+                    alt={supplied}
+                    class="size-24 rounded-md object-cover"
+                  >
+                {:else if profile}
+                  <span class="block max-h-[45vh] overflow-y-auto whitespace-pre-line"
+                    >{supplied}</span
+                  >
+                {:else}
+                  {supplied}
+                {/if}</bdi
+              >
+            </div>
+            <p class="text-muted-foreground text-xs leading-4">
+              {profile
+                ? 'Original value on the shared profile'
+                : shared
+                  ? m.shared_location_original_hint()
+                  : field !== 'name'
+                    ? m.provider_value_hint()
+                    : onLocate
+                      ? m.provider_marker_hint()
+                      : m.provider_name_hint()}
+            </p>
+          {/if}
         </Tooltip.Content>
       </Tooltip.Portal>
     </Tooltip.Root>

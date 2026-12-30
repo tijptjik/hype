@@ -1,3 +1,5 @@
+// DOMAIN
+import { OperatingPeriodEditSchema } from '#lib/locations/operatingPeriod.js'
 // TRANSLATION METADATA
 import {
   automaticTranslationStructuredFormFields,
@@ -148,6 +150,18 @@ export const FeatureEntityFormData = z.object({
     )
     .optional(),
   locationNameMode: z.enum(['inherit', 'independent']).optional(),
+  venueAreaEdit: z
+    .preprocess(
+      decodeLocationFormValue,
+      z.strictObject({
+        expectedRevision: z.string().min(1),
+        areaIds: z.array(z.string().min(1).max(200)).max(100),
+      }),
+    )
+    .optional(),
+  operatingPeriodEdit: z
+    .preprocess(decodeLocationFormValue, OperatingPeriodEditSchema)
+    .optional(),
   locationPolicyEdit: z
     .preprocess(decodeLocationFormValue, LinkPolicyEditSchema)
     .optional(),

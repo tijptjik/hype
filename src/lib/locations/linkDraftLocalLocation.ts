@@ -84,6 +84,12 @@ export async function linkDraftLocalLocation(
   }
   if (!intent.identity) throw new Error('Location identity is required')
   const link = {
+    // A fresh match uses community facts. Keep creation, explicit corrections and area-only changes intact.
+    ...(!intent.input &&
+    !intent.review &&
+    existing?.locationId !== intent.identity.locationId
+      ? { sharedMatch: true }
+      : {}),
     featureId: intent.featureId,
     areaIds: intent.identity.areaIds,
     locationId: intent.identity.locationId,

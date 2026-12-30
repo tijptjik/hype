@@ -1,4 +1,8 @@
 <script lang="ts">
+// ICONS
+import LifecycleIcon from 'virtual:icons/lucide/history'
+import BrandIcon from 'virtual:icons/lucide/tag'
+import IdentityIcon from 'virtual:icons/lucide/id-card'
 // LOCATION EVIDENCE
 import { setOriginals } from '#lib/bits/patterns/forms/localLocationAddress/originals.js'
 
@@ -31,10 +35,13 @@ import AddressEditorLayout from '../formFeatureAddress/AddressEditorLayout.svelt
 import LocalAddressParseReview from './LocalAddressParseReview.svelte'
 import ProviderOriginalDot from './ProviderOriginalDot.svelte'
 import { getVenueAreas, updateVenueLevels } from '#lib/api/venueArea.remote.js'
-import { formatFloor } from '#lib/addresses/address3d.js'
-import { setAddressFloorReference } from '#lib/addresses/addressExpressions.js'
-import { VenueLevel, type Level } from '#lib/locations/venueLevel.js'
-import AssociationUnitInput from '../featureLocation/AssociationUnitInput.svelte'
+import {
+  displayFloors,
+  expandVenueLevels,
+  compareVenueLevels,
+  type Level,
+} from '#lib/addresses/levels.js'
+import FloorStack from '../formFeatureAddress/FloorStack.svelte'
 import VenueAreas from './VenueAreas.svelte'
 import LocationSidePanel from './LocationSidePanel.svelte'
 import LocationRecordDetails from './LocationRecordDetails.svelte'
@@ -464,14 +471,12 @@ const venueQuery = $derived(
 let pendingLevels = $state<Level[] | null>(null)
 let levelVersion = 0
 let levelRows = $state<HTMLFieldSetElement>()
-const venueLevels = $derived(pendingLevels ?? venueQuery?.current?.levels ?? [])
-const invalidLevels = $derived(
-  pendingLevels !== null &&
-    (pendingLevels.length > 100 ||
-      pendingLevels.some(level => !VenueLevel.safeParse(level).success) ||
-      new Set(pendingLevels.map(level => formatFloor(level, 'en'))).size !==
-        pendingLevels.length),
+const venueLevels = $derived(
+  pendingLevels ?? venueQuery?.current?.levels.toSorted(compareVenueLevels) ?? [],
 )
+const expandedLevels = $derived(pendingLevels && expandVenueLevels(pendingLevels))
+const invalidLevels = $derived(pendingLevels !== null && !expandedLevels)
+
 /** Keep the original revision fence across changes to the discrete venue levels.
  * @param levels Updated rows. @returns Nothing.
  */
@@ -483,7 +488,7 @@ function changeLevels(levels: Level[]): void {
  * @returns Completion after focusing the new reference.
  */
 async function addLevel(): Promise<void> {
-  if (!venueQuery?.current?.canEdit || busy) return
+  if (!venueQuery?.current?.canEdit || busy || venueLevels.length >= 100) return
   const index = venueLevels.length
   changeLevels([...venueLevels, { floorType: 'F', floorRef: '' }])
   await tick()
@@ -501,13 +506,16 @@ function venueDisplay(tag: string): string {
       : tag.toLowerCase() === 'zh-hans'
         ? 'zhHans'
         : 'en'
-  const levels = venueLevels.map(level => formatFloor(level, locale)).filter(Boolean)
-  const street = getAddressDisplay(address, locale, effectiveDivisions, activeKind)
-  return locale === 'en'
-    ? [...levels, street].filter(Boolean).join(', ')
-    : street + levels.join('、')
+  return getAddressDisplay(
+    address,
+    locale,
+    effectiveDivisions,
+    activeKind,
+    point,
+    venueLevels,
+  )
 }
-let areaEditor = $state<ReturnType<typeof VenueAreas>>()
+
 let readPanelOpen = $state(true)
 const boundedEditor = $derived(
   (!editing || (Boolean(place.facts) && !communityClosed('location.address'))) &&
@@ -875,12 +883,12 @@ async function save(): Promise<void> {
         coordinates,
         parseReview,
       })
-    if (pendingLevels && venueQuery) {
+    if (expandedLevels && venueQuery) {
       await updateVenueLevels({
         venueId: place.id,
         organisationId: place.editingOrganisationId ?? null,
         version: levelVersion,
-        levels: $state.snapshot(pendingLevels),
+        levels: $state.snapshot(expandedLevels),
       })
       pendingLevels = null
       await venueQuery.refresh()
@@ -1057,22 +1065,6 @@ $effect(() => {
     </fieldset>
   {/if}
   {#if section === 'lifecycle' &&
-    editing &&
-    activeKind === 'establishment' &&
-    areaEditor?.canManage()}
-    <fieldset class="min-w-0" data-venue-area-fields>
-      <legend class="text-muted-foreground mb-3 text-sm">Venue areas</legend>
-      <Button
-        type="button"
-        size="sm"
-        style="outline"
-        text="Area"
-        disabled={busy || areaEditor?.isBusy()}
-        onClick={() => void areaEditor?.addArea()}
-      />
-    </fieldset>
-  {/if}
-  {#if section === 'lifecycle' &&
     (!showStatus || !showSuccessor) &&
     (activeKind === 'building' || activeKind === 'establishment')}
     <fieldset class="min-w-0">
@@ -1107,7 +1099,7 @@ $effect(() => {
 
 {#snippet optionalIdentity(field: IdentityField)}
   {#if !busy && editableIdentity[field]}
-    <div class="absolute top-0 right-0">
+    <div class={field === 'brandId' ? 'flex items-center' : 'absolute top-0 right-0'}>
       <LocationValueAction
         compact
         label={identityLabels[field]}
@@ -1129,7 +1121,12 @@ $effect(() => {
         aria-label={m.location_record_identity()}
       >
         {#if communityClosed('location.address') || !place.facts}
-          <h2 class="text-lg font-semibold">{m.location_record_identity()}</h2>
+          <h2 class="flex min-h-10 items-center gap-2 text-lg font-semibold">
+            <IdentityIcon
+              class="text-primary size-5 shrink-0"
+              aria-hidden="true"
+            />{m.location_record_identity()}
+          </h2>
         {/if}
         {#if communityRecord &&
           Object.values(place.communityLocks?.openFields ?? {}).some(
@@ -1219,13 +1216,17 @@ $effect(() => {
       data-location-section="brands"
       class="col-span-full min-w-0 space-y-3"
     >
-      <h3 class="text-base font-semibold">{m.location_brand_heading()}</h3>
+      <h3 class="flex min-h-10 items-center gap-2 text-lg font-semibold">
+        <BrandIcon
+          class="text-primary size-5 shrink-0"
+          aria-hidden="true"
+        />{m.location_brand_heading()}
+      </h3>
       <div
         class="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))] items-start gap-4"
       >
         {#if communityRecord && shownIdentity.brandId}
-          <div class="group/value relative min-w-0 pr-8" data-identity-field="brandId">
-            {@render optionalIdentity('brandId')}
+          <div class="group/value min-w-0" data-identity-field="brandId">
             <IdentityCataloguePicker
               kind="brand"
               inlineLabel={identityLabels.brandId}
@@ -1235,7 +1236,11 @@ $effect(() => {
               onChange={id => {
                 brandLink = id
               }}
-            />
+            >
+              {#snippet action()}
+                {@render optionalIdentity('brandId')}
+              {/snippet}
+            </IdentityCataloguePicker>
           </div>
         {/if}
         {#if shownIdentity.branch}
@@ -1280,7 +1285,7 @@ $effect(() => {
   {/if}
   {#if activeKind === 'establishment'}
     <VenueAreas
-      bind:this={areaEditor}
+      disabled={busy}
       venueId={place.id}
       organisationId={place.editingOrganisationId ?? null}
       {editing}
@@ -1294,6 +1299,7 @@ $effect(() => {
   >
     {#if communityRecord && activeKind === 'establishment'}
       <LocationCommunications
+        standalone
         value={{ ...editableFacts, ...profileValues }}
         isEditing={!busy && Boolean(place.canEditShared)}
         originals={contactOriginals}
@@ -1309,7 +1315,12 @@ $effect(() => {
       !['establishment', 'building'].includes(activeKind)}
   >
     {#if editing}
-      <h3 class="mb-3 text-base font-semibold">{m.location_lifecycle_title()}</h3>
+      <h3 class="mb-3 flex min-h-10 items-center gap-2 text-lg font-semibold">
+        <LifecycleIcon
+          class="text-primary size-5 shrink-0"
+          aria-hidden="true"
+        />{m.location_lifecycle_title()}
+      </h3>
       <LocationLifecycleFields
         locationId={place.id}
         organisationId={place.state === 'manual'
@@ -1378,6 +1389,7 @@ $effect(() => {
   {/if}
   {#if place.facts}
     <LocationBrands
+      standalone
       brands={place.facts.brands ?? []}
       location={{
         brandId: place.facts.brandId,
@@ -1385,6 +1397,7 @@ $effect(() => {
       }}
     />
     <LocationCommunications
+      standalone
       originals={contactOriginals}
       value={place.facts}
       isEditing={false}
@@ -1411,71 +1424,17 @@ $effect(() => {
 {#snippet levelFields()}
   {#if venueLevels.length || pendingLevels}
     {#if editing && venueQuery?.current?.canEdit}
-      <fieldset
-        class="col-span-full grid min-w-0 gap-2"
+      <FloorStack
+        bind:root={levelRows}
+        levels={venueLevels}
         disabled={busy}
-        bind:this={levelRows}
-        data-address-group="floorExpression"
-        data-venue-levels
-      >
-        <legend class="text-muted-foreground mb-2 text-sm">
-          {m.feature_address_floorExpression()}
-        </legend>
-        {#each venueLevels as level, index}
-          <div class="flex flex-wrap items-center gap-3">
-            <AssociationUnitInput
-              group="floor"
-              locale={getLocaleKey()}
-              label={`Venue level ${index + 1}`}
-              focusOnMount={false}
-              address={setAddressFloorReference(
-                emptyFeatureAddress(),
-                level.floorRef,
-                level.floorType,
-              )}
-              onChange={({ floor }) => {
-                if (!floor) return
-                changeLevels(
-                  venueLevels.map((row, i) =>
-                    i === index
-                      ? { floorType: floor.type, floorRef: floor.reference }
-                      : row,
-                  ),
-                )
-              }}
-              onBlur={() => {}}
-            />
-            <span class="text-muted-foreground text-sm"
-              >{formatFloor(level, 'en')}</span
-            >
-            <button
-              type="button"
-              aria-label={`Remove venue level ${index + 1}`}
-              class="text-muted-foreground text-sm"
-              onclick={() => changeLevels(venueLevels.filter((_, i) => i !== index))}
-            >
-              Remove
-            </button>
-          </div>
-        {/each}
-
-        {#if invalidLevels}
-          <p role="alert">Enter a distinct level for each row.</p>
-        {/if}
-        {#if pendingLevels}
-          <button
-            type="button"
-            class="text-primary w-fit text-sm"
-            onclick={() => (pendingLevels = null)}
-          >
-            Reset levels
-          </button>
-        {/if}
-      </fieldset>
+        onChange={changeLevels}
+        onReset={pendingLevels ? () => (pendingLevels = null) : undefined}
+      />
     {:else}
       <div class="col-span-full text-sm" data-venue-levels>
         <span class="text-muted-foreground">{m.feature_address_floorExpression()}</span>
-        {venueLevels.map(level => formatFloor(level, getLocaleKey())).join(', ')}
+        {displayFloors(venueLevels, getLocaleKey())}
       </div>
     {/if}
   {/if}
@@ -1491,7 +1450,8 @@ $effect(() => {
     <AddressEditorLayout
       independentScroll={editing && boundedEditor}
       onResolved={resolved => (toolbarGeography = { id: place.id, ...resolved })}
-      venueLevelFields={activeKind === 'establishment' ? levelFields : undefined}
+      {venueLevels}
+      venueLevelFields={venueLevels.length || pendingLevels ? levelFields : undefined}
       onAddVenueLevel={editing && venueQuery?.current?.canEdit
         ? () => void addLevel()
         : undefined}
@@ -1627,7 +1587,7 @@ $effect(() => {
               organisationId={place.editingOrganisationId ?? undefined}
             />
             {#if !place.facts}
-              <LocationAccessibility locationId={place.id} readOnly />
+              <LocationAccessibility standalone locationId={place.id} readOnly />
             {/if}
             {#if lifecycleInvalid}
               <p role="alert" class="text-destructive text-sm">

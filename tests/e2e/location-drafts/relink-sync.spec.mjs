@@ -56,13 +56,11 @@ test('venue status distinguishes sync modes and retained marker adjustments', as
     await expect(
       area.locator('[data-association-status] > li:nth-child(3) > span'),
     ).toHaveAttribute('data-tooltip', help)
-    for (const scenario of ['same', 'replacement', 'conflict', 'failure']) {
+    for (const scenario of ['readonly', 'edit', 'replacement', 'failure']) {
       const row = area.locator('[data-scenario=' + scenario + ']')
       await expect(row.locator('[data-address-scroll]')).toHaveCount(1)
       if (scenario === 'failure') await expect(row).toContainText('Lookup failed')
-      else if (scenario === 'same')
-        await expect(row).not.toContainText('The marker moved')
-      else await expect(row).toContainText('The marker moved')
+      await expect(row).not.toContainText('The marker moved')
     }
   }
 })

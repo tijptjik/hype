@@ -25,6 +25,7 @@ import type {
 /** Reset intent contains field identities only; source values are always read server-side. */
 export const LocationResetSchema = z
   .strictObject({
+    associationOnly: z.literal(true).optional(),
     brands: z.boolean().optional(),
     accessibility: z.boolean().optional(),
     propagate: z

@@ -378,7 +378,9 @@ export async function saveFeatureFormRevision(
   const previous = FeatureRevisionContentSchema.parse(JSON.parse(row.content))
   // A staged policy belongs only to the inspected, retained link.
   if (
-    input.data.locationPolicyEdit &&
+    (input.data.venueAreaEdit ||
+      input.data.operatingPeriodEdit ||
+      input.data.locationPolicyEdit) &&
     (input.destinationScope || !previous.placement.location)
   )
     throw new Error('LOCATION_CHANGED')
@@ -426,6 +428,8 @@ export async function saveFeatureFormRevision(
           previous,
           content,
           policyEdit: data.locationPolicyEdit,
+          areaEdit: data.venueAreaEdit,
+          periodEdit: data.operatingPeriodEdit,
           reset: data.locationReset,
           fieldModes: data.locationFieldModes,
           defaultFieldMode:

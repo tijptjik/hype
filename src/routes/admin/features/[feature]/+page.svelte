@@ -1,5 +1,11 @@
 <script lang="ts">
 // LOCATION EVIDENCE
+import { commonLevel } from '#lib/locations/venueLevel.js'
+import { setFeatureLevels } from '#lib/addresses/addressExpressions.js'
+import {
+  periodAddress,
+  type OperatingPeriodEdit,
+} from '#lib/locations/operatingPeriod.js'
 import { setOriginals } from '#lib/bits/patterns/forms/localLocationAddress/originals.js'
 
 // TRANSLATION VERIFICATION
@@ -14,6 +20,7 @@ import { UNKNOWN_ACCESSIBILITY } from '#lib/locations/accessibility.js'
 import LocationBrands from '#lib/bits/patterns/forms/featureLocation/LocationBrands.svelte'
 import LocationBrandEditor from '#lib/bits/patterns/forms/featureLocation/LocationBrandEditor.svelte'
 // LINKED FIELD CONTROLS
+import { reselectLocation } from '#lib/locations/reselect.js'
 import { restoreAddressText } from '#lib/addresses/revertedAddress.js'
 import { equalLocationValue } from '#lib/locations/baseline.js'
 import { LocationBrandEditSchema } from '#lib/locations/brandEdit.js'
@@ -1037,7 +1044,7 @@ let draftReplacementLocationId = $state<string | undefined>()
 let draftAccessibility = $state<AccessibilityDraft | undefined>()
 let draftLocationAccepted = $state(false)
 let draftSelectionSaved = $state(false)
-let draftAddressIdentity = $state<MapAddressChange['identity']>()
+let draftAddressIdentity = $state<DraftLocationSearchResult['identity']>()
 let draftLocalKind = $state<
   | 'address'
   | 'premises'
@@ -1115,13 +1122,17 @@ let draftPlaceSource = $state<{
   nameMode?: 'independent' | 'inherit'
 } | null>(null)
 // Preview the selected establishment without writing its facts into the Feature form.
+let pendingAreas = $state<DraftLocationSearchResult['areas']>()
+const selectedAreas = $derived(
+  pendingAreas?.filter(area => draftAddressIdentity?.areaIds?.includes(area.id)),
+)
 let pendingContacts = $state<DraftLocationSearchResult['contacts']>()
 const pendingEstablishment = $derived(
   Boolean(
     draftPlaceSource || (draftLocalKind === 'establishment' && draftAddressIdentity),
   ),
 )
-// Prefer the same organisation-resolved facts that the saved association will inherit.
+// Preview shared facts for a new match without applying previous organisation edits.
 const pendingDirectoryId = $derived(
   draftPlaceSource && isLocationFacet
     ? getSharedLocationIdBySource({ ssId: draftPlaceSource.ssId }).current
@@ -1400,7 +1411,8 @@ function selectDraftLocation(result: {
     nameMode?: 'independent' | 'inherit'
   }
   buildingSource?: BuildingSource
-  identity?: { locationId: string; revisionId: string }
+  identity?: DraftLocationSearchResult['identity']
+  areas?: DraftLocationSearchResult['areas']
   contacts?: DraftLocationSearchResult['contacts']
   associationConfirmed?: boolean
 }): void {
@@ -1408,6 +1420,7 @@ function selectDraftLocation(result: {
   featureVisualSection?.restoreAfterFit(320)
   draftAccessibility = undefined
   draftAddressIdentity = result.identity
+  pendingAreas = result.areas
   pendingContacts = result.contacts
   const previousSelection = draftSelectionBefore
   // Catalogue buildings supply address evidence, so persist a local building without a Places import.
@@ -2061,6 +2074,8 @@ const isDirty = $derived(
     formCtx.dirty ||
       hasProgrammaticDirtyChanges ||
       currentFeatureData.locationReset ||
+      currentFeatureData.venueAreaEdit ||
+      currentFeatureData.operatingPeriodEdit ||
       currentFeatureData.locationPolicyEdit,
   ),
 )
@@ -2713,7 +2728,13 @@ setOriginals(() => {
   return {
     shared: true,
     position: linked.sharedPosition,
-    fields: linked.addressOverrideFields,
+    fields: pendingReset?.address ? {} : linked.addressOverrideFields,
+    // Older form snapshots can retain edits already contributed to the community.
+    acceptedOnly:
+      !isEditing ||
+      pendingReset?.address ||
+      linkedFields.mode('location') === 'community' ||
+      !linkedFields.dirty('location'),
     addressOwned: linked.overrideFields?.includes('location'),
     accessibility: linked.sharedContacts?.accessibility,
   }
@@ -2749,11 +2770,75 @@ const pendingReset = $derived(
     | undefined,
 )
 // Fall back to the new-feature coordinates until the form geometry becomes valid.
+// A pending choice previews the destination without submitting it as a shared address edit.
+const periodOptions = $derived.by(() => {
+  const accepted = acceptedNameSource?.current
+  if (
+    !accepted ||
+    !('periods' in accepted) ||
+    draftReplacementLocationId ||
+    draftResolutionPending
+  )
+    return
+  return accepted.periods
+})
+const areaEdit = $derived(
+  currentFeatureData.venueAreaEdit as
+    | { expectedRevision: string; areaIds: string[] }
+    | undefined,
+)
+const reviewedAreas = $derived(
+  areaEdit
+    ? acceptedNameSource?.current?.areaOptions?.filter(area =>
+        areaEdit.areaIds.includes(area.id),
+      )
+    : acceptedNameSource?.current?.areas,
+)
+
+/** Stage only the Area choice for this accepted link. Returning to the saved set cancels it.
+ * @param ids Selected venue spaces, or an empty array for the whole venue.
+ * @returns Nothing. Feature Save owns persistence.
+ */
+function chooseAreas(ids: string[]): void {
+  const accepted = acceptedNameSource?.current
+  if (!accepted || !isEditing) return
+  const saved = accepted.areaIds ?? []
+  const unchanged = ids.length === saved.length && ids.every(id => saved.includes(id))
+  updateFeatureData(({ venueAreaEdit: _prior, ...data }) =>
+    unchanged
+      ? data
+      : {
+          ...data,
+          venueAreaEdit: { expectedRevision: accepted.version, areaIds: ids },
+        },
+  )
+}
+
+const periodEdit = $derived(
+  currentFeatureData.operatingPeriodEdit as OperatingPeriodEdit | undefined,
+)
+const pendingPeriod = $derived(
+  periodOptions?.choices.find(row => row.id === periodEdit?.occupancyRevisionId),
+)
+
+/** Stage a choice on this association only. Selecting the accepted period cancels the preview.
+ * @param id Visible occupancy revision.
+ * @returns Nothing. The regular Feature Save persists the choice.
+ */
+function choosePeriod(id: string): void {
+  const accepted = acceptedNameSource?.current
+  if (!accepted || !periodOptions || !isEditing) return
+  const edit = { expectedRevision: accepted.version, occupancyRevisionId: id }
+  updateFeatureData(({ operatingPeriodEdit: _prior, ...data }) =>
+    id === periodOptions?.selected ? data : { ...data, operatingPeriodEdit: edit },
+  )
+}
 const featureCoordinates = $derived(
   getCoordinates(
-    ((pendingReset?.geometry
-      ? acceptedNameSource?.current?.sharedPosition?.geometry.coordinates
-      : undefined) ??
+    (pendingPeriod?.geometry.coordinates ??
+      (pendingReset?.geometry
+        ? acceptedNameSource?.current?.sharedPosition?.geometry.coordinates
+        : undefined) ??
       (currentFeatureData.geometry as Point)?.coordinates ??
       DEFAULT_NEW_FEATURE_COORDINATES) as [number, number],
   ),
@@ -3999,8 +4084,9 @@ function addressForForm(data: FeatureFormInput['data']): FeatureAddress {
   }
   return address
 }
-const editorAddress = $derived.by(() => {
+const placementAddress = $derived.by(() => {
   const current = addressForForm(currentFeatureData)
+  if (pendingPeriod) return periodAddress(pendingPeriod.canonical, current)
   const position = pendingReset?.address && acceptedNameSource?.current?.sharedPosition
   if (!position) return current
   return {
@@ -4011,6 +4097,12 @@ const editorAddress = $derived.by(() => {
     locationDisplayMode: current.locationDisplayMode,
     accessHints: current.accessHints,
   }
+})
+// Preview only. Sending the projected floor as a manual edit would create an override.
+const editorAddress = $derived.by(() => {
+  if (!areaEdit) return placementAddress
+  const level = commonLevel(reviewedAreas ?? [], areaEdit.areaIds)
+  return setFeatureLevels(placementAddress, level ? [level] : [])
 })
 const savedAddress = $derived(addressForForm(featureFormSource.data))
 
@@ -6474,7 +6566,7 @@ async function refreshLocationSource(): Promise<void> {
                 {/snippet}
                 {#snippet pendingContactFields()}
                   {@const details =
-                    pendingDirectory?.current?.facts ??
+                    pendingDirectory?.current?.sharedFacts ??
                     placeDetails?.current ??
                     pendingContacts}
                   {#if details}
@@ -6493,6 +6585,7 @@ async function refreshLocationSource(): Promise<void> {
                     {#if isEditing}
                       {#key profileEpoch}
                         <LocationBrandEditor
+                          organisationId={organisationIdValue}
                           inline
                           association={acceptedNameSource.current}
                           edit={currentFeatureData.locationBrandEdit}
@@ -6517,6 +6610,7 @@ async function refreshLocationSource(): Promise<void> {
                       {/key}
                     {:else}
                       <LocationBrands
+                        location={{ organisationId: organisationIdValue }}
                         originals={acceptedNameSource.current.sharedBrands}
                         brands={acceptedNameSource.current.effective.brands ?? []}
                       />
@@ -6591,7 +6685,51 @@ async function refreshLocationSource(): Promise<void> {
                 {#snippet identityInfo()}
                   <LocationControlsInfo />
                 {/snippet}
+                {#snippet operatingPeriod()}
+                  {#if isEditing && periodOptions}
+                    <section
+                      aria-label={m.feature_period_title()}
+                      class="min-w-0 space-y-2"
+                    >
+                      <h3 class="text-sm font-semibold">{m.feature_period_title()}</h3>
+                      {#if !pendingPeriod && !periodOptions.selected}
+                        <p class="text-muted-foreground text-sm">
+                          {m.feature_period_none()}
+                        </p>
+                      {/if}
+                      {#each periodOptions.choices as period (period.id)}
+                        {@const selected =
+                          period.id === (pendingPeriod?.id ?? periodOptions.selected)}
+                        {@const label =
+                          period.canonical.content.i18n[ADDRESS_LOCALES[localeKey]]
+                            ?.formattedAddress || period.label}
+                        {@const status =
+                          period.state === 'current'
+                            ? m.location_source_current()
+                            : m.feature_period_former()}
+                        <button
+                          type="button"
+                          class="border-border hover:bg-muted aria-pressed:border-primary aria-pressed:bg-primary/5 flex w-full min-w-0 items-start gap-3 rounded-md border p-3 text-left text-sm"
+                          aria-pressed={selected}
+                          disabled={formCtx.submitting}
+                          onclick={() => choosePeriod(period.id)}
+                        >
+                          <span class="shrink-0 font-medium">{status}</span>
+                          <span class="min-w-0 break-words whitespace-normal"
+                            >{label}</span
+                          >
+                        </button>
+                      {/each}
+                      {#if pendingPeriod}
+                        <p class="text-muted-foreground text-xs">
+                          {m.feature_period_change()}
+                        </p>
+                      {/if}
+                    </section>
+                  {/if}
+                {/snippet}
                 <FormFeatureAddress
+                  {operatingPeriod}
                   {onMatchLocation}
                   localeState={profileLocaleState}
                   onLocaleStateChange={setProfileLocaleState}
@@ -6623,16 +6761,6 @@ async function refreshLocationSource(): Promise<void> {
                       )
                     : profileLocationNames}
                   isLocationReplacementDraft={Boolean(draftReplacementLocationId)}
-                  retainedSharedVenue={Boolean(
-                    accessibilityLocationId &&
-                      accessibilityLocationId ===
-                        acceptedNameSource?.current?.locationId &&
-                      ['linked', 'unresolved'].includes(
-                        acceptedNameSource.current.state,
-                      ) &&
-                      !mapConflicts.length &&
-                      !pendingMapAddressChange,
-                  )}
                   onMakeBuildingActive={currentFeatureId && !isNewFeatureRef
                     ? selection => {
                         buildingAssociationRequest = {
@@ -6660,6 +6788,9 @@ async function refreshLocationSource(): Promise<void> {
                     : locationSyncControl && !acceptedNameSource?.error)
                     ? identityInfo
                     : undefined}
+                  venueAreas={draftLocalKind || draftPlaceSource
+                    ? selectedAreas
+                    : reviewedAreas}
                   identityFields={draftLocalKind === 'establishment' ||
                   draftLocalKind === 'service_point'
                     ? identityFields
@@ -6820,6 +6951,9 @@ async function refreshLocationSource(): Promise<void> {
               {/if}
               {#if currentFeatureId && feature?.data?.modifiedAt}
                 <FeatureLocationSection
+                  stagedAreaIds={areaEdit?.areaIds}
+                  onChooseAreas={feature.data.isDraft ? undefined : chooseAreas}
+                  pendingPeriodState={pendingPeriod?.state}
                   allowedLocationKinds={eligibleTargetKinds}
                   preferredKind={effectiveTargetContext ?? undefined}
                   pendingLocation={draftLocalKind || draftPlaceSource
@@ -6848,11 +6982,34 @@ async function refreshLocationSource(): Promise<void> {
                   onReturnToResults={restoreLocationSearchMap}
                   onAssociationSelected={(result, previousLocationId) => {
                     featureVisualSection?.restoreAfterFit(320)
+                    // Same-link Use restores accepted fields through Save, without replacing the link.
+                    const accepted = acceptedNameSource?.current
+                    if (accepted && previousLocationId === accepted.locationId) {
+                      const reset = reselectLocation(accepted, result.identity)
+                      if (reset !== undefined) {
+                        if (reset)
+                          updateFormData(formCtx.form, data => ({
+                            ...data,
+                            locationReset: reset,
+                          }))
+                        return
+                      }
+                    }
                     // A replacement link cannot inherit the previous link's pending consent.
-                    if (currentFeatureData.locationPolicyEdit)
+                    if (
+                      currentFeatureData.venueAreaEdit ||
+                      currentFeatureData.locationPolicyEdit ||
+                      currentFeatureData.operatingPeriodEdit
+                    )
                       updateFeatureData(
-                        ({ locationPolicyEdit: _prior, ...data }) => data,
+                        ({
+                          venueAreaEdit: _areas,
+                          locationPolicyEdit: _prior,
+                          operatingPeriodEdit: _period,
+                          ...data
+                        }) => data,
                       )
+                    pendingAreas = result.areas
                     pendingContacts = result.contacts
                     draftReplacementLocationId = previousLocationId
                     // An explicit opt-out creates a private manual record with no provider identity.

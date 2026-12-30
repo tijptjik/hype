@@ -1,4 +1,6 @@
 <script lang="ts">
+// ICONS
+import BrandIcon from 'virtual:icons/lucide/tag'
 // COMPONENTS
 import LocationBrandName from '../localLocationAddress/LocationBrandName.svelte'
 // LOCATION EVIDENCE
@@ -11,12 +13,14 @@ import { locationNameRows } from '#lib/locations/canonicalNames.js'
 import type { LocationBrand } from '#lib/locations/model.js'
 
 let {
+  standalone = false,
   brands,
   originals,
   hideHeading = false,
   multilingual = false,
   location,
 }: {
+  standalone?: boolean
   originals?: LocationBrand[]
   brands: LocationBrand[]
   hideHeading?: boolean
@@ -39,19 +43,26 @@ const names = $derived(
     aria-label={m.location_brand_title()}
   >
     {#if !hideHeading}
-      <h2 class="flex min-h-10 items-center text-lg font-semibold">
+      <h2
+        class={standalone
+          ? 'flex min-h-10 items-center gap-2 text-lg font-semibold'
+          : 'flex min-h-10 items-center text-lg font-semibold'}
+      >
+        {#if standalone}
+          <BrandIcon class="text-primary size-5 shrink-0" aria-hidden="true" />
+        {/if}
         {m.location_brand_title()}
       </h2>
     {/if}
     <ul class="border-border/70 divide-border/60 divide-y rounded-xl border">
       {#each names as { row, brand, index }}
         <li class="p-4 break-words" lang={row.locale}>
-          {#if location}
+          {#if location || brand.identifiers.catalogueId}
             <LocationBrandName
               {brand}
               name={row.name}
-              organisationId={location.organisationId}
-              brandId={brands.length === 1 ? location.brandId : undefined}
+              organisationId={location?.organisationId}
+              brandId={brands.length === 1 ? location?.brandId : undefined}
             />
           {:else}
             {row.name}

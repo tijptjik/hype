@@ -4,6 +4,7 @@ import type { LocationFacts } from './model'
 
 /** Standalone Location projection; source payloads and Feature associations stay private. */
 export type LocationResource = {
+  placeCategory?: string | null
   buildingConstituents?: import('./physicalBuilding').PhysicalBuildingMember[]
   buildingRoles?: { physical: boolean; constituent: boolean }
   canEditBuildingStreets?: boolean

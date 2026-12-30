@@ -8,6 +8,7 @@ import {
 import { setOriginals } from '#lib/bits/patterns/forms/localLocationAddress/originals.js'
 // COMPONENTS
 import AddressDetails from '#lib/bits/patterns/forms/formFeatureAddress/AddressDetails.svelte'
+import LocationBrands from '#lib/bits/patterns/forms/featureLocation/LocationBrands.svelte'
 import LocationBrandEditor from '#lib/bits/patterns/forms/featureLocation/LocationBrandEditor.svelte'
 import LocationCommunications from '#lib/bits/patterns/forms/featureLocation/LocationCommunications.svelte'
 // DOMAIN
@@ -35,6 +36,7 @@ source.authored = {
   unit: null,
   unitI18n: {},
 }
+let selection = $state<LocationFacts['brands']>([])
 const localized = location.hash === '#localized'
 const facts: LocationFacts = {
   names: { en: 'Library' },
@@ -170,8 +172,13 @@ function save(): void {
         sharedBrands: facts.brands,
       }}
       isEditing
-      onChange={() => {}}
+      onChange={edit => {
+        selection = edit.choice.mode === 'override' ? edit.choice.value : []
+      }}
     />
+    {#if selection?.length}
+      <LocationBrands brands={selection} />
+    {/if}
     <LocationCommunications
       shared
       originals={{ phoneNumber: facts.phoneNumber, websites: facts.websites }}

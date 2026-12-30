@@ -301,7 +301,8 @@ test('390px link editor isolates source choices, saves sparse rules and resets t
   })
   await trigger.click()
   await expect(panel.getByText('Custom policy', { exact: true })).toBeVisible()
-  await expect(level).toHaveText('Hype default')
+  await expect(level).toHaveCount(0)
+  await expect(panel.locator('[data-policy-cell] [role=button]')).toHaveCount(0)
   expect(await panel.evaluate(node => node.scrollTop)).toBe(0)
   await edit.click()
   await address.click()
@@ -315,20 +316,11 @@ test('390px link editor isolates source choices, saves sparse rules and resets t
   ).toBeUndefined()
 
   await page.setViewportSize({ width: 1440, height: 1000 })
-  for (const [source, label] of [
-    ['organisation', 'Organisation default'],
-    ['project', 'Project default'],
-  ]) {
+  for (const source of ['organisation', 'project']) {
     await page.evaluate(value => (document.body.dataset.source = value), source)
     await trigger.click()
-    await expect(level).toHaveText(label)
-    await expect(level.locator('svg')).toHaveCount(1)
-    const title = panel.locator('h2')
-    await expect(title).toHaveText('Custom policy')
-    const box = await title.boundingBox()
-    const badge = await level.boundingBox()
-    expect(badge.x).toBeGreaterThan(box.x + box.width)
-    expect(badge.y).toBeLessThan(box.y + box.height)
+    await expect(level).toHaveCount(0)
+    await expect(panel.locator('h2')).toHaveText('Custom policy')
     await page.keyboard.press('Escape')
     await expect(panel).toBeHidden()
   }

@@ -24,6 +24,7 @@ type Origin = {
   shared: boolean
   position?: LocationPosition
   accessibility?: Accessibility | null
+  acceptedOnly?: boolean
   addressOwned?: boolean
   fields?: AddressOverrideFields
 }
@@ -39,6 +40,37 @@ export function setOriginals(source: Source): void {
  */
 export function getOriginals(): Source | undefined {
   return getContext(key)
+}
+
+/** Identify an explicit Feature field independently of its rendered value.
+ * @param source Accepted link evidence.
+ * @param current Active address.
+ * @param locale Display language.
+ * @param field Address component.
+ * @returns Whether the Feature owns this component.
+ */
+export function ownsAddressComponent(
+  source: Origin | undefined,
+  current: FeatureAddress,
+  locale: LocaleKey | undefined,
+  field: EditableAddressField,
+): boolean {
+  // The accepted link is authoritative even if a cached form still contains edits.
+  if (source?.acceptedOnly)
+    return Boolean(
+      source.shared &&
+        source.position &&
+        locale &&
+        source.fields?.[ADDRESS_LOCALES[locale]]?.includes(field),
+    )
+  return Boolean(
+    source?.shared &&
+      source.position &&
+      locale &&
+      showsAddressOverride(source.fields ?? {}, current, field, [
+        { tag: ADDRESS_LOCALES[locale] },
+      ]),
+  )
 }
 
 /** Compare only explicit display choices. A derived label changing with the street is not an independent edit.
@@ -62,8 +94,8 @@ export function addressOriginal(
   }
   if (
     source.shared &&
-    !source.addressOwned &&
-    !showsAddressOverride(source.fields ?? {}, current, field, [{ tag }])
+    (source.acceptedOnly || !source.addressOwned) &&
+    !ownsAddressComponent(source, current, locale, field)
   )
     return
   if (field === 'formattedAddress') {

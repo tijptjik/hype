@@ -272,25 +272,41 @@ it.each([false, true])(
         lookup: 'matched',
         names: { en: 'Test building' },
       }
-    const view = render(FormFixture, { displayAddressInToolbar: true, initialAddress })
+    const view = render(FormFixture, {
+      displayAddressInToolbar: true,
+      initialAddress,
+      show3dAddressOptions: false,
+    })
     const tray = view.container.querySelector('[data-address-additions]')!
     while (tray.querySelector('fieldset button'))
       await fireEvent.click(tray.querySelector('fieldset button')!)
     await waitFor(() =>
       expect(tray.parentElement).toHaveAttribute('aria-hidden', 'true'),
     )
-    const unit = view.container
-      .querySelector('#address-en-unitExpression')!
+    const block = view.container
+      .querySelector('#address-en-blockExpression')!
       .closest('fieldset')!
-    await fireEvent.click(within(unit).getByRole('button', { name: 'Remove: Unit' }))
+    await fireEvent.click(within(block).getByRole('button', { name: 'Remove: Block' }))
     await waitFor(() =>
       expect(tray.parentElement).toHaveAttribute('aria-hidden', 'false'),
     )
     expect(
-      within(tray as HTMLElement).getByRole('button', { name: 'Unit' }),
+      within(tray as HTMLElement).getByRole('button', { name: 'Block' }),
     ).toBeTruthy()
   },
 )
+
+it('keeps Add floor available when all one-time parts have been added', async () => {
+  const view = render(FormFixture, { displayAddressInToolbar: true })
+  const tray = view.container.querySelector<HTMLElement>('[data-address-additions]')!
+  // Visit each part once. The floor action remains available after every addition.
+  for (const button of tray.querySelectorAll('fieldset button'))
+    await fireEvent.click(button)
+  const add = within(tray).getByRole('button', { name: 'Add floor' })
+  expect(tray.parentElement).toHaveAttribute('aria-hidden', 'false')
+  await fireEvent.click(add)
+  expect(view.getByLabelText('Venue level 2')).toBeTruthy()
+})
 
 it('keeps a single block action beside the label and dismisses an empty reference', async () => {
   const view = render(FormFixture, { displayAddressInToolbar: true })
@@ -340,10 +356,10 @@ it('does not preselect a building for an establishment without structured addres
   expect(view.getByRole('button', { name: 'Building name' })).toBeTruthy()
 })
 
-it('extracts a typed floor term on blur and explains the selected type', async () => {
+it('extracts a typed floor term on blur and expands additional floors', async () => {
   const view = render(FormFixture, { displayAddressInToolbar: true })
-  await fireEvent.click(view.getByRole('button', { name: 'Level' }))
-  const input = view.getByRole('textbox', { name: 'Level' }) as HTMLInputElement
+  await fireEvent.click(view.getByRole('button', { name: 'Add floor' }))
+  const input = view.getByRole('textbox', { name: 'Venue level 1' }) as HTMLInputElement
   expect(input.placeholder).toBe('1, 88')
   await fireEvent.input(input, { target: { value: 'Basement 2' } })
   await fireEvent.blur(input)
@@ -354,6 +370,11 @@ it('extracts a typed floor term on blur and explains the selected type', async (
   expect(
     view.getByLabelText('Selected Basement and kept only the reference here.'),
   ).toBeTruthy()
+  await fireEvent.click(view.getByRole('button', { name: 'Add floor' }))
+  const next = view.getByLabelText('Venue level 2')
+  await fireEvent.input(next, { target: { value: 'GF, 13, 40-50' } })
+  await fireEvent.blur(next)
+  expect(view.getByLabelText('Venue level 14')).toHaveValue('50')
 })
 
 it('clears a populated street while keeping a replacement input available', async () => {
@@ -631,9 +652,11 @@ it.each(['', '71'])(
     })
     expect(view.queryByRole('button', { name: 'Lookup Address' })).toBeNull()
     expect(onLookup).not.toHaveBeenCalled()
-    expect(
-      (view.getByRole('textbox', { name: 'Complex name' }) as HTMLInputElement).value,
-    ).toBe('Pretty Garden')
+    const complex = view.getByRole('button', { name: 'Replace: Pretty Garden' })
+    expect(complex).toHaveTextContent('Pretty Garden')
+    await fireEvent.click(complex)
+    expect(view.getByRole('combobox', { name: 'Complex name' })).toBeTruthy()
+    expect(onLookup).not.toHaveBeenCalled()
   },
 )
 
@@ -937,7 +960,7 @@ it('shows translated display addresses with structured fields in the viewer', as
   const displays = view.container.querySelector('[data-address-display-values]')!
   expect(displays).toHaveTextContent('繁體完整地址')
   expect(displays).toHaveTextContent('简体完整地址')
-  expect(displays).not.toHaveTextContent('English display address')
+  expect(displays).toHaveTextContent('English display address')
   expect(view.container.querySelector('[data-address-parts]')).toHaveTextContent(
     'Test Building',
   )
@@ -996,7 +1019,7 @@ it('places discovery actions inside the empty address area instead of the toolba
   expect(actions[0].closest('[data-address-onboarding]')).not.toBeNull()
 })
 
-it('omits the header locale from display-only viewer addresses and marks the alternatives', () => {
+it('repeats the header address alongside all viewer languages', () => {
   const initialAddress = emptyFeatureAddress({
     en: '500 Castle Peak Road',
     'zh-hant': '青山道500號',
@@ -1012,10 +1035,10 @@ it('omits the header locale from display-only viewer addresses and marks the alt
     view.container.querySelector('[data-address-toolbar-display]'),
   ).toHaveTextContent('500 Castle Peak Road')
   const displays = view.container.querySelector('[data-address-display-values]')!
-  expect(displays).not.toHaveTextContent('500 Castle Peak Road')
+  expect(displays).toHaveTextContent('500 Castle Peak Road')
   expect(displays).toHaveTextContent('青山道500號')
   expect(displays).toHaveTextContent('青山道500号')
-  expect(displays.querySelectorAll('p')).toHaveLength(2)
+  expect(displays.querySelectorAll('p')).toHaveLength(3)
 })
 
 it('offers address matching from the empty viewer even when a display address exists', async () => {
@@ -1034,11 +1057,55 @@ it('offers address matching from the empty viewer even when a display address ex
   expect(onMatchLocation).toHaveBeenCalledOnce()
 })
 
-it('shows shared address components once and retains only distinct localized values', () => {
+it('keeps translation labels when the viewer lacks a current-language street', () => {
+  const initialAddress = emptyFeatureAddress()
+  initialAddress.overrides = {
+    'zh-hant': { streetName: '荷李活道' },
+    'zh-hans': { streetName: '荷李活道' },
+  }
+  const view = render(FormFixture, {
+    initialAddress,
+    isEditing: false,
+    translations: true,
+  })
+  const rows = view.container.querySelectorAll('[data-address-part=streetName] dd')
+  expect([...rows].map(row => row.textContent?.trim())).toEqual([
+    '繁中 荷李活道',
+    '简中 荷李活道',
+  ])
+})
+
+it('shows one number per building street and retains identical Chinese names', async () => {
+  const view = render(Fixture, {
+    initialAddress: emptyFeatureAddress(),
+    isEditing: false,
+    buildingStreets: ['197', '199'].map(number => ({
+      number,
+      head: null,
+      priority: null,
+      names: { en: 'Hollywood Road', 'zh-hant': '荷李活道', 'zh-hans': '荷李活道' },
+    })),
+  })
+  await fireEvent.click(view.getByRole('button', { name: 'Multilingual' }))
+  const rows = view.container.querySelectorAll('[data-address-parts] dl')
+  expect(rows).toHaveLength(2)
+  rows.forEach((row, index) => {
+    const numbers = row.querySelectorAll(
+      '[data-address-part=buildingNumberExpression] dd',
+    )
+    expect(numbers).toHaveLength(1)
+    expect(numbers[0].textContent?.trim()).toBe(index ? '199' : '197')
+    for (const tag of ['zh-Hant', 'zh-Hans'])
+      expect(row.querySelector(`dd[lang="${tag}"]`)).toHaveTextContent('荷李活道')
+  })
+})
+
+it('shows each distinct street number once and repeats other localized parts', () => {
   const initialAddress = emptyFeatureAddress()
   initialAddress.overrides = {
     en: {
       buildingNumberExpression: '500',
+      blockExpression: '12',
       buildingName: 'Por Mee Factory Building',
       streetName: 'Castle Peak Road',
       floorExpression: '3/F',
@@ -1046,7 +1113,6 @@ it('shows shared address components once and retains only distinct localized val
       premisesName: 'Shared Estate',
     },
     'zh-hant': {
-      buildingNumberExpression: '500',
       buildingName: '百美工業大廈',
       streetName: '青山道',
       floorExpression: '3樓',
@@ -1054,7 +1120,7 @@ it('shows shared address components once and retains only distinct localized val
       premisesName: 'Shared Estate',
     },
     'zh-hans': {
-      buildingNumberExpression: '500',
+      buildingNumberExpression: '502',
       buildingName: '百美工业大厦',
       streetName: '青山道',
       floorExpression: '3楼',
@@ -1069,14 +1135,15 @@ it('shows shared address components once and retains only distinct localized val
   })
   const values = (field: string): string[] =>
     [...view.container.querySelectorAll(`[data-address-part="${field}"] dd`)].map(row =>
-      row.textContent!.trim(),
+      row.textContent!.replace(/\s/g, ''),
     )
-  expect(values('buildingNumberExpression')).toEqual(['500'])
-  expect(values('floorExpression')).toHaveLength(1)
-  expect(values('unitExpression')).toHaveLength(1)
-  expect(values('premisesName')).toEqual(['Shared Estate'])
+  expect(values('buildingNumberExpression')).toEqual(['500', '简中502'])
+  expect(values('blockExpression')).toEqual(['12', '繁中12', '简中12'])
+  expect(values('floorExpression')).toEqual(['3/F', '繁中3樓', '简中3楼'])
+  expect(values('unitExpression')).toHaveLength(3)
+  expect(values('premisesName')).toHaveLength(3)
   expect(values('buildingName')).toHaveLength(3)
-  expect(values('streetName')).toHaveLength(2)
+  expect(values('streetName')).toEqual(['CastlePeakRoad', '繁中青山道', '简中青山道'])
 })
 
 it('offers remove instead of reset after explicitly clearing the source building name', async () => {
@@ -1199,4 +1266,79 @@ it('omits the header fallback and does not synthesize missing name rows', async 
   })
   await fireEvent.click(view.getByRole('button', { name: 'Multilingual' }))
   expect(view.container.querySelector('[data-location-name-summary]')).toBeNull()
+})
+
+it('fills complex translations without changing the building, block or street', async () => {
+  const address = emptyFeatureAddress()
+  address.overrides.en = {
+    premisesName: 'Old name',
+    buildingName: 'Hollywood',
+    blockExpression: 'Block B',
+    streetName: 'Aberdeen Street',
+  }
+  const next = setAddressName(address, 'premisesName', {
+    id: 'pmq',
+    names: { en: 'PMQ', 'zh-hant': '元創方', 'zh-hans': '元创方' },
+    divisionCodes: [],
+  })
+  expect(next.overrides.en).toEqual({ ...address.overrides.en, premisesName: 'PMQ' })
+  const view = render(FormFixture, { initialAddress: next, translations: true })
+  for (const name of ['PMQ', '元創方', '元创方']) {
+    expect(view.getByRole('button', { name: 'Replace: ' + name })).toBeTruthy()
+  }
+})
+
+it.each([false, true])(
+  'shows each selected Area and its own floor above the address (editing %s)',
+  async isEditing => {
+    const view = render(Fixture, {
+      initialAddress: emptyFeatureAddress(),
+      isEditing,
+      venueAreas: [
+        { id: 'hall', names: { en: 'Hall' }, level: { floorType: 'G', floorRef: '' } },
+        {
+          id: 'studio',
+          names: { en: 'Studio' },
+          level: { floorType: 'F', floorRef: '27' },
+        },
+      ],
+    })
+    const section = view.getByRole('region', { name: 'Area' })
+    expect(within(section).getByRole('heading', { name: 'Area' })).toBeTruthy()
+    expect(section.querySelector('[data-area-id=hall]')?.textContent).toMatch(
+      /Hall\s*· G\/F/,
+    )
+    expect(section.querySelector('[data-area-id=studio]')?.textContent).toMatch(
+      /Studio\s*· 27\/F/,
+    )
+    const address = isEditing
+      ? view.container.querySelector('[data-address-section]')
+      : view.getByRole('heading', { name: 'Address' })
+    if (!address) throw new Error('Address section missing')
+    expect(
+      section.compareDocumentPosition(address) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    await view.rerender({ venueAreas: [] })
+    expect(view.queryByRole('region', { name: 'Area' })).toBeNull()
+  },
+)
+
+it('puts operational floors inside the read-only Unit details even without a unit', () => {
+  const view = render(Fixture, {
+    isEditing: false,
+    establishmentIdentity: true,
+    initialAddress: emptyFeatureAddress(),
+    venueLevels: [
+      { floorType: 'G', floorRef: '' },
+      { floorType: 'F', floorRef: '27' },
+    ],
+  })
+  const units = view.container.querySelector(
+    '[data-address-parts] [data-address-block=unitPortion]',
+  )
+  expect(units?.querySelector('h3')).toHaveTextContent('Unit details')
+  expect(
+    units?.querySelector('[data-address-part=floorExpression] dd'),
+  ).toHaveTextContent('G/F & 27/F')
+  expect(view.container.querySelectorAll('[data-venue-levels]')).toHaveLength(1)
 })

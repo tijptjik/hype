@@ -273,20 +273,22 @@ function describeChoice(
                   <h2 class="text-primary text-lg font-semibold uppercase">
                     {custom ? m.link_policy_custom() : m.link_policy_default()}
                   </h2>
-                  <span
-                    class="text-muted-foreground inline-flex items-center gap-1 text-xs font-medium"
-                    data-sync-policy-source={value.source}
-                  >
-                    {#if value.source === 'project'}
-                      <ProjectIcon class="size-4 shrink-0" aria-hidden="true" />
-                      {m.location_sync_policy_project()}
-                    {:else if value.source === 'organisation'}
-                      <OrganisationIcon class="size-4 shrink-0" aria-hidden="true" />
-                      {m.location_sync_policy_organisation()}
-                    {:else}
-                      {m.location_sync_policy_hype_defaults()}
-                    {/if}
-                  </span>
+                  {#if !custom}
+                    <span
+                      class="text-muted-foreground inline-flex items-center gap-1 text-xs font-medium"
+                      data-sync-policy-source={value.source}
+                    >
+                      {#if value.source === 'project'}
+                        <ProjectIcon class="size-4 shrink-0" aria-hidden="true" />
+                        {m.location_sync_policy_project()}
+                      {:else if value.source === 'organisation'}
+                        <OrganisationIcon class="size-4 shrink-0" aria-hidden="true" />
+                        {m.location_sync_policy_organisation()}
+                      {:else}
+                        {m.location_sync_policy_hype_defaults()}
+                      {/if}
+                    </span>
+                  {/if}
                 </div>
                 {#if value.definition}
                   <a
@@ -531,29 +533,17 @@ function describeChoice(
                         {:else}
                           <PolicyAction {mode} label={describeChoice(key, effective)} />
                         {/if}
-                        {#if choice !== undefined}
-                          {#if editing}
-                            <button
-                              type="button"
-                              class="text-primary rounded p-1"
-                              title={original}
-                              aria-label={m.forms__reset() + ' · ' + label}
-                              disabled={saving}
-                              onclick={() => setCell(origin, key, undefined)}
-                            >
-                              <ResetIcon class="size-4" />
-                            </button>
-                          {:else}
-                            <SimpleTooltip
-                              triggerProps={{ 'aria-label': original, role: 'button' }}
-                              triggerClass="inline-grid size-5 shrink-0 place-items-center"
-                            >
-                              {#snippet trigger()}
-                                <span class="bg-primary size-1.5 rounded-full"></span>
-                              {/snippet}
-                              {original}
-                            </SimpleTooltip>
-                          {/if}
+                        {#if editing && choice !== undefined}
+                          <button
+                            type="button"
+                            class="text-primary rounded p-1"
+                            title={original}
+                            aria-label={m.forms__reset() + ' · ' + label}
+                            disabled={saving}
+                            onclick={() => setCell(origin, key, undefined)}
+                          >
+                            <ResetIcon class="size-4" />
+                          </button>
                         {/if}
                       </div>
                       {#if editing}

@@ -1,3 +1,14 @@
+// DOMAIN
+import {
+  periodAddress,
+  type OperatingPeriodEdit,
+} from '#lib/locations/operatingPeriod.js'
+// SERVICES
+import { venueAreas } from './venueArea'
+import { commonLevel } from '#lib/locations/venueLevel.js'
+import { setFeatureLevels } from '#lib/addresses/addressExpressions.js'
+import { operatingPeriods } from './operatingPeriods'
+import { readFeatureLocationRevisionMemberships } from './featureLocationRevision'
 import { canonicalLocationNames } from '#lib/locations/canonicalNames.js'
 import { automaticDivisions } from './automaticAddress'
 // DRIZZLE
@@ -36,6 +47,7 @@ import {
   readOrganisationLocation,
 } from './organisationLocation'
 // TYPES
+import type { FeatureLocationOverrides } from '#lib/locations/model.js'
 import type { Database } from '#lib/types.js'
 import type { BatchItem } from 'drizzle-orm/batch'
 import type { FeatureRevisionContent } from '#lib/revisions/featureContent.js'
@@ -45,6 +57,17 @@ import {
   type LocationProfileEdit,
 } from '#lib/locations/profileEdit.js'
 import type { LocationBrandEdit } from '#lib/locations/brandEdit.js'
+
+/** Normalize empty division metadata only for the position conflict check.
+ * @param choice Stored or accepted position choice.
+ * @returns Comparable choice, preserving every populated override and scope.
+ */
+function comparablePosition(choice: FeatureLocationOverrides['location']) {
+  if (choice?.mode !== 'override') return choice ?? null
+  const { divisionOverrides, ...address } = choice.value.address
+  if (divisionOverrides && Object.keys(divisionOverrides).length) return choice
+  return { ...choice, value: { ...choice.value, address } }
+}
 
 /** Route direct staff form changes by field ownership and prepare one atomic history write.
  * @param db Database. @param input Server-owned ancestry, accepted content and authorized form candidate.
@@ -61,6 +84,8 @@ export async function prepareFeatureLocationFormCorrection(
     previous: FeatureRevisionContent
     content: FeatureRevisionContent
     policyEdit?: LinkPolicyEdit
+    areaEdit?: { expectedRevision: string; areaIds: string[] }
+    periodEdit?: OperatingPeriodEdit
     reset?: LocationReset
     names?: Record<string, string>
     fieldModes?: Partial<
@@ -96,12 +121,19 @@ export async function prepareFeatureLocationFormCorrection(
   const queries: BatchItem<'sqlite'>[] = []
   const preparedSharedCorrections: PreparedSharedCorrection[] = []
   if (!association) {
-    if (input.profileEdit || input.policyEdit) throw new Error('LOCATION_REQUIRED')
+    if (input.areaEdit || input.periodEdit || input.profileEdit || input.policyEdit)
+      throw new Error('LOCATION_REQUIRED')
     return { queries, comparison, authorized: false }
   }
   const original = input.previous.placement.location
   if (!original) throw new Error('LOCATION_CHANGED')
   if (
+    (input.areaEdit &&
+      (input.areaEdit.expectedRevision !== original.associationVersion ||
+        association.locationId !== original.locationId)) ||
+    (input.periodEdit &&
+      (input.periodEdit.expectedRevision !== original.associationVersion ||
+        association.locationId !== original.locationId)) ||
     (input.policyEdit &&
       (input.policyEdit.expectedRevision !== original.associationVersion ||
         association.locationId !== original.locationId)) ||
@@ -326,6 +358,65 @@ export async function prepareFeatureLocationFormCorrection(
     addressChanged && parsedAddress.success && !parsedAddress.data.association
       ? parsedAddress.data
       : null
+  // A switch replaces placement only. Never turn its destination into a shared correction.
+  if (input.periodEdit) {
+    if (
+      moved ||
+      addressChanged ||
+      resetAddress ||
+      resetMarker ||
+      promotion ||
+      (Array.isArray(association.acceptancePolicy?.areaIds) &&
+        association.acceptancePolicy.areaIds.length)
+    )
+      throw new Error(
+        'Save or discard other placement changes before switching operating periods.',
+      )
+    if (!input.authorizeOrganisation)
+      throw new Error('ORGANISATION_LOCATION_EDIT_FORBIDDEN')
+    await input.authorizeOrganisation()
+    const { choices, guard } = await operatingPeriods(
+      db,
+      association.locationId,
+      input.organisationId,
+    )
+    const period = choices.find(row => row.id === input.periodEdit?.occupancyRevisionId)
+    if (!period || choices.length < 2) throw new Error('LOCATION_CHANGED')
+    queries.push(prepareRevisionCheck(db, guard))
+    // Replace only the accepted Feature placement. Organisation and community records remain untouched.
+    const address = periodAddress(period.canonical, parsedAddress.data)
+    association.occupancyRevisionId = period.id
+    association.addressRevisionId = period.canonical.revisionId
+    association.acceptedGeometry = period.geometry
+    association.acceptanceProposalId = null
+    association.membershipRevisionIds = []
+    input.content.placement.geometry = period.geometry
+    input.content.placement.addressMeta = {
+      address,
+    } as typeof input.content.placement.addressMeta
+    const divisions = await automaticDivisions(db, address, period.geometry)
+    for (const [locale, tag] of Object.entries(ADDRESS_LOCALES)) {
+      const key = Object.keys(input.content.translations).find(
+        key => canonicalContentTag(key) === canonicalContentTag(tag),
+      )
+      if (!key) continue
+      const row = input.content.translations[key]
+      row.address = {
+        value: getAddressDisplay(
+          address,
+          locale as keyof typeof ADDRESS_LOCALES,
+          divisions,
+          'establishment',
+          period.geometry.coordinates,
+        ),
+        generated: true,
+        properties: {},
+      }
+      if (comparison.translations[key])
+        comparison.translations[key].address = structuredClone(row.address)
+    }
+    comparison.placement = structuredClone(input.content.placement)
+  }
   if (editedAddress || markerChanged || resetAddress || resetMarker) {
     if (!input.authorizeOrganisation)
       throw new Error('ORGANISATION_LOCATION_EDIT_FORBIDDEN')
@@ -419,8 +510,8 @@ export async function prepareFeatureLocationFormCorrection(
       input.reset.socials ||
       input.reset.phoneNumber)
   ) {
-    overrides.names ??= {}
     for (const locale of input.reset.names) {
+      overrides.names ??= {}
       for (const tag of Object.keys(overrides.names))
         if (canonicalContentTag(tag) === canonicalContentTag(locale))
           overrides.names[tag] = { mode: 'inherit' }
@@ -628,6 +719,31 @@ export async function prepareFeatureLocationFormCorrection(
         },
       }
     }
+    // Rebase the form on the contributed address so a reload cannot replay draft overrides.
+    if (shareAddress && editedAddress && overrides.location?.mode === 'override') {
+      const source = overrides.location.value.address
+      const address = FeatureAddressSchema.parse({
+        version: 1,
+        // Explicit undefined values fail JSON validation when saving the revision.
+        ...(editedAddress.locationDisplayMode !== undefined && {
+          locationDisplayMode: editedAddress.locationDisplayMode,
+        }),
+        ...(editedAddress.accessHints !== undefined && {
+          accessHints: editedAddress.accessHints,
+        }),
+        source,
+        coordinates: editedAddress.coordinates,
+        matchStatus: source.status,
+        overrides: {},
+      })
+      input.content.placement.addressMeta = {
+        ...input.content.placement.addressMeta,
+        address,
+      } as typeof input.content.placement.addressMeta
+      comparison.placement.addressMeta = structuredClone(
+        input.content.placement.addressMeta,
+      )
+    }
     // A shared edit follows that component going forward. Keep the other private choice intact.
     if ((shareAddress || shareMarker) && overrides.location?.mode === 'override') {
       const old = overrides.location
@@ -740,6 +856,15 @@ export async function prepareFeatureLocationFormCorrection(
       'location',
       'accessibility',
     ] as const) {
+      // Reusing this Location releases the Feature's copies without changing Organisation defaults.
+      if (
+        input.reset?.associationOnly &&
+        field !== 'names' &&
+        (field === 'location'
+          ? (resetAddress || resetMarker) && !editedAddress && !markerChanged
+          : input.reset[field] && overrides[field]?.mode === 'inherit')
+      )
+        continue
       // An accepted Feature can suppress contacts even when its pinned Organisation
       // already inherits. Release only this link; keep newer heads conflict-checked.
       if (
@@ -784,8 +909,8 @@ export async function prepareFeatureLocationFormCorrection(
         field === 'location' &&
         current &&
         !equalLocationValue(
-          current.overrides.location ?? null,
-          beforeOverrides.location ?? null,
+          comparablePosition(current.overrides.location),
+          comparablePosition(beforeOverrides.location),
         )
       )
         throw new Error('LOCATION_CHANGED')
@@ -808,28 +933,50 @@ export async function prepareFeatureLocationFormCorrection(
         ? overrides
         : merged,
     )
-    overrides = FeatureLocationOverridesSchema.parse(merged)
-    queries.push(
-      prepareRevisionCheck(
-        db,
-        current
-          ? sql`(SELECT revision FROM organisationLocationHead WHERE organisationId=${input.organisationId} AND locationId=${association.locationId})=${current.revision}`
-          : sql`NOT EXISTS(SELECT 1 FROM organisationLocationHead WHERE organisationId=${input.organisationId} AND locationId=${association.locationId})`,
-      ),
-    )
-    const write = await prepareOrganisationLocationWrite(db, {
-      organisationId: input.organisationId,
-      locationId: association.locationId,
-      actorId: input.actorId,
-      overrides,
-      guard: input.guard,
-      provenance: { kind: 'feature-staff-edit', featureId: input.featureId },
-    })
-    queries.push(...write.queries, prepareRevisionCheck(db, write.guard))
+    // Later edits to another field must not revive a correction this Feature explicitly released.
+    for (const field of [
+      'phoneNumber',
+      'emails',
+      'websites',
+      'socials',
+      'brands',
+      'accessibility',
+      'location',
+    ] as const) {
+      if (
+        beforeOverrides[field]?.mode === 'inherit' &&
+        overrides[field]?.mode === 'inherit'
+      )
+        accepted[field] = { mode: 'inherit' }
+    }
+    // A link-only reset needs no Organisation revision. Keep normal guards for unrelated edits.
+    if (
+      !input.reset?.associationOnly ||
+      !equalLocationValue(merged, current?.overrides ?? beforeOverrides)
+    ) {
+      overrides = FeatureLocationOverridesSchema.parse(merged)
+      queries.push(
+        prepareRevisionCheck(
+          db,
+          current
+            ? sql`(SELECT revision FROM organisationLocationHead WHERE organisationId=${input.organisationId} AND locationId=${association.locationId})=${current.revision}`
+            : sql`NOT EXISTS(SELECT 1 FROM organisationLocationHead WHERE organisationId=${input.organisationId} AND locationId=${association.locationId})`,
+        ),
+      )
+      const write = await prepareOrganisationLocationWrite(db, {
+        organisationId: input.organisationId,
+        locationId: association.locationId,
+        actorId: input.actorId,
+        overrides,
+        guard: input.guard,
+        provenance: { kind: 'feature-staff-edit', featureId: input.featureId },
+      })
+      queries.push(...write.queries, prepareRevisionCheck(db, write.guard))
+      association.factsOrganisationRevision = write.revision
+      association.locationOrganisationRevision = write.revision
+    }
     association.acceptedOverrides = accepted as typeof association.acceptedOverrides
     overrides = accepted
-    association.factsOrganisationRevision = write.revision
-    association.locationOrganisationRevision = write.revision
     authorized = true
   }
   if (
@@ -951,6 +1098,64 @@ export async function prepareFeatureLocationFormCorrection(
       comparison.placement = structuredClone(input.content.placement)
     }
   }
+  // Retire only the superseded placement after unrelated Organisation edits have merged.
+  if (input.periodEdit) {
+    delete association.acceptedOverrides.location
+    delete association.acceptedOverrides.address
+    if (association.acceptancePolicy) delete association.acceptancePolicy.locationMode
+  }
+  // Change only this Feature's targets after processing genuine address edits.
+  if (input.areaEdit) {
+    if (!input.authorizeOrganisation)
+      throw new Error('ORGANISATION_LOCATION_EDIT_FORBIDDEN')
+    await input.authorizeOrganisation()
+    const ids = input.areaEdit.areaIds
+    const choices = (
+      await venueAreas(db, [association.locationId], input.organisationId)
+    ).filter(area => !area.expired)
+    if (
+      !choices.length ||
+      choices.filter(area => ids.includes(area.id)).length !== ids.length
+    )
+      throw new Error('LOCATION_CHANGED')
+    const policy = { ...association.acceptancePolicy }
+    if (ids.length) policy.areaIds = ids
+    else delete policy.areaIds
+    association.acceptancePolicy = policy
+
+    // Project the selected floor locally without sending it to Organisation or shared facts.
+    const meta = input.content.placement.addressMeta
+    const parsed = FeatureAddressSchema.safeParse(meta?.address)
+    if (parsed.success && meta) {
+      const level = commonLevel(choices, ids)
+      const address = setFeatureLevels(parsed.data, level ? [level] : [])
+      meta.address = JSON.parse(JSON.stringify(address))
+      const geometry = input.content.placement.geometry
+      const divisions = await automaticDivisions(db, address, geometry)
+      for (const [locale, tag] of Object.entries(ADDRESS_LOCALES)) {
+        const key = Object.keys(input.content.translations).find(
+          key => canonicalContentTag(key) === canonicalContentTag(tag),
+        )
+        if (!key) continue
+        const row = input.content.translations[key]
+        // A location-only submission can omit generation flags. Preserve manual labels
+        // and keep generated rows refreshable when the next choice clears a floor.
+        const prior = input.previous.translations[key]?.address
+        if (!prior?.generated && !row.address.generated) continue
+        row.address.generated = true
+        row.address.value = getAddressDisplay(
+          address,
+          locale as keyof typeof ADDRESS_LOCALES,
+          divisions,
+          'establishment',
+          geometry?.type === 'Point' ? geometry.coordinates : null,
+        )
+        if (comparison.translations[key])
+          comparison.translations[key].address = structuredClone(row.address)
+      }
+      comparison.placement.addressMeta = structuredClone(meta)
+    }
+  }
   // Apply future consent after resolving current edits, sharing the same version rotation.
   if (input.policyEdit) {
     const custom = linkPolicy(input.policyEdit.custom)
@@ -963,6 +1168,11 @@ export async function prepareFeatureLocationFormCorrection(
   // Changed association evidence requires a fresh token and matching membership versions.
   if (!equalRevisionValue(original, association)) {
     association.associationVersion = crypto.randomUUID()
+    if (input.periodEdit)
+      association.memberships = await readFeatureLocationRevisionMemberships(
+        db,
+        association,
+      )
     for (const membership of association.memberships)
       membership.bindingVersion = association.associationVersion
   }

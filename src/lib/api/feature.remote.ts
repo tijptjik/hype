@@ -630,7 +630,9 @@ export const featureForm = guardedForm('unchecked', async (input, ctx) => {
 
   if (
     mode === 'create' &&
-    (data.locationPolicyEdit ||
+    (data.venueAreaEdit ||
+      data.operatingPeriodEdit ||
+      data.locationPolicyEdit ||
       data.locationProfileEdit ||
       data.locationBrandEdit ||
       data.locationReset ||
@@ -912,7 +914,7 @@ export const featureForm = guardedForm('unchecked', async (input, ctx) => {
   )
     submittedDataBeforeHydration.addressMeta = data.addressMeta
   // Match standalone policy permissions even when no other fields changed.
-  if (data.locationPolicyEdit)
+  if (data.venueAreaEdit || data.operatingPeriodEdit || data.locationPolicyEdit)
     Object.assign(submittedDataBeforeHydration, {
       i18n: true,
       properties: true,
@@ -1122,7 +1124,7 @@ export const featureForm = guardedForm('unchecked', async (input, ctx) => {
 
   if (data.peopleDraft) submittedDataForUpdate.properties = submittedProperties
   // Match standalone policy permissions even when no other fields changed.
-  if (data.locationPolicyEdit)
+  if (data.venueAreaEdit || data.operatingPeriodEdit || data.locationPolicyEdit)
     Object.assign(submittedDataForUpdate, {
       i18n: true,
       properties: true,
@@ -1190,7 +1192,10 @@ export const featureForm = guardedForm('unchecked', async (input, ctx) => {
   )
     invalid(issue('HISTORICAL_LAYER_MEMBERSHIP_AUTOMATIC'))
 
-  if (data.locationPolicyEdit && (currentWithRelations.isDraft || destinationScope))
+  if (
+    (data.venueAreaEdit || data.operatingPeriodEdit || data.locationPolicyEdit) &&
+    (currentWithRelations.isDraft || destinationScope)
+  )
     invalid(issue('LOCATION_LINK_CHANGED'))
   const saveInput = {
     featureId: current.id,
@@ -1242,7 +1247,9 @@ export const featureForm = guardedForm('unchecked', async (input, ctx) => {
       expectedScope: current,
       guard: buildFeatureCommandScopeGuard(db, current.id, current),
       destinationScope,
-      revisionBoundary: Boolean(destinationScope),
+      revisionBoundary: Boolean(
+        destinationScope || data.venueAreaEdit || data.operatingPeriodEdit,
+      ),
       reason: destinationScope
         ? `Feature transferred from ${current.organisationId}/${current.projectId}/${current.layerId} to ${resolvedOrganisationId}/${resolvedProjectId}/${data.layerId}`
         : undefined,
@@ -1259,6 +1266,7 @@ export const featureForm = guardedForm('unchecked', async (input, ctx) => {
         recordContribution(ctx.event.locals, 'contribution.edit', current.id)
       if (
         geometryChanged ||
+        data.operatingPeriodEdit ||
         data.locationReset?.geometry ||
         data.locationReset?.location
       )
@@ -1278,6 +1286,8 @@ export const featureForm = guardedForm('unchecked', async (input, ctx) => {
     )
   }
   if (
+    data.venueAreaEdit ||
+    data.operatingPeriodEdit ||
     data.locationPolicyEdit ||
     data.locationReset?.propagate ||
     data.locationReset?.brands ||

@@ -51,11 +51,8 @@ try {
     steps: 20,
   })
   await page.mouse.up()
-  await expect(
-    page.getByText(
-      'The marker moved. Look up the address again or keep your local corrections.',
-    ),
-  ).toBeVisible()
+  await expect.poll(async () => (await marker.boundingBox())?.x).not.toBe(box.x)
+  await expect(page.getByText(/The marker moved/)).toHaveCount(0)
   await writeFile(
     `${artifacts}/form-fields.json`,
     JSON.stringify(

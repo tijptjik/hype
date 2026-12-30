@@ -559,6 +559,58 @@ it('keeps unchanged cached matches from republishing markers and cancels filteri
   expect(onMapCandidates.mock.lastCall?.[0]).toEqual([])
 })
 
+it('finds a local establishment without a provider ID or saved target context', async () => {
+  vi.useRealTimers()
+  mocks.targetLocations.mockResolvedValue({
+    data: [
+      {
+        id: 'local-room',
+        kind: 'establishment',
+        state: 'unresolved',
+        revisionId: 'revision',
+        facts: {
+          names: { en: 'Community Living Room' },
+          location: {
+            geometry: { type: 'Point', coordinates: [114.15, 22.28] },
+            address: emptyFeatureAddress().source,
+          },
+        },
+      },
+    ],
+  })
+  mocks.nearby.mockResolvedValue({ rows: [], partial: false })
+  mocks.places.mockResolvedValue({ rows: [], partial: false })
+  mocks.addresses.mockResolvedValue([])
+  render(DraftSearch, {
+    active: true,
+    focusRequest: 0,
+    projectId: 'project',
+    onSelect: vi.fn(),
+    hasPin: true,
+    onDropPin: vi.fn(),
+    coordinates: [114.15, 22.28],
+  })
+  await fireEvent.input(screen.getByRole('textbox'), { target: { value: 'Habyt' } })
+  await screen.findByRole('button', { name: /Community Living Room/ })
+  expect(mocks.targetLocations).toHaveBeenCalledWith({
+    projectId: 'project',
+    kind: 'establishment',
+    q: 'Habyt',
+  })
+  await fireEvent.click(screen.getByRole('button', { name: 'Map pin' }))
+  await fireEvent.click(screen.getByRole('button', { name: 'Search Nearby' }))
+  await waitFor(() =>
+    expect(mocks.targetLocations).toHaveBeenCalledWith({
+      projectId: 'project',
+      kind: 'establishment',
+      q: '',
+      near: expect.objectContaining({ coordinates: [114.15, 22.28], radius: 300 }),
+    }),
+  )
+  await screen.findByRole('button', { name: /Community Living Room/ })
+  mocks.targetLocations.mockResolvedValue({ data: [] })
+})
+
 it('offers the local physical target separately from establishment evidence and clears local matches', async () => {
   vi.useRealTimers()
   const facts = {
@@ -1986,7 +2038,8 @@ it('previews on repeated Enter and requires the explicit location action', async
   for (const text of ['+85223456789', 'https://social.example.org/gallery'])
     expect(screen.queryByText(text)).toBeNull()
   for (const text of ['gallery@example.org', 'https://example.org'])
-    expect(screen.getByText(text)).toBeTruthy()
+    expect(screen.queryByText(text)).toBeNull()
+  expect(mocks.contacts).not.toHaveBeenCalled()
   expect(onSelect).not.toHaveBeenCalled()
   await fireEvent.keyDown(result, { key: 'Enter', repeat: true })
   expect(onSelect).not.toHaveBeenCalled()
@@ -3719,4 +3772,72 @@ it('refreshes the nearby text circle when a radius adjustment finishes', async (
       }),
     ),
   )
+})
+
+it('keeps one local library with its shared complex, block and provider category', async () => {
+  vi.useRealTimers()
+  const source = emptyFeatureAddress().source
+  source.authored = {
+    scope: 'unknown',
+    i18n: {
+      en: {
+        formattedAddress: 'PMQ - Hollywood',
+        buildingName: 'Hollywood',
+        premisesName: 'PMQ',
+        blockExpression: 'Block B',
+      },
+    },
+    unit: null,
+    unitI18n: {},
+  }
+  const facts = {
+    names: { en: 'La Biblioteca' },
+    location: {
+      geometry: { type: 'Point', coordinates: [114.15, 22.28] },
+      address: source,
+    },
+  }
+  mocks.targetLocations.mockResolvedValue({
+    data: [
+      {
+        id: 'library',
+        ssId: 'verified',
+        kind: 'establishment',
+        revisionId: 'revision',
+        state: 'linked',
+        facts,
+      },
+    ],
+  })
+  mocks.places.mockResolvedValue({
+    partial: false,
+    rows: [
+      {
+        id: 'verified',
+        resourceReleaseId: 'release',
+        facts: {
+          ...facts,
+          classification: {
+            taxonomy: { primary: 'library', hierarchy: ['education', 'library'] },
+          },
+        },
+      },
+    ],
+  })
+  mocks.addresses.mockResolvedValue([])
+  render(DraftSearch, {
+    active: true,
+    focusRequest: 0,
+    projectId: 'project',
+    onSelect: vi.fn(),
+  })
+  await fireEvent.input(screen.getByRole('textbox'), { target: { value: 'Bibli' } })
+  await screen.findByText('Education › Library')
+  expect(screen.getByText('PMQ')).toBeTruthy()
+  expect(screen.getByText('Block B')).toBeTruthy()
+  expect(document.querySelectorAll('[data-result-kind="establishment"]')).toHaveLength(
+    1,
+  )
+  expect(document.querySelector('[data-result-id="location:library"]')).toBeTruthy()
+  mocks.targetLocations.mockResolvedValue({ data: [] })
 })
