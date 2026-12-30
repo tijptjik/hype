@@ -68,7 +68,7 @@ def upgrade(db, actor):
         (PROJECT,),
     ).fetchone()
     db.execute(
-        "insert into revisionChangeSet(id,actorId,origin,reason,createdAt) values(?,?,'migration','ELN Reading and Books template',datetime('now'))",
+        "insert into revisionChangeSet(id,actorId,origin,reason,createdAt) values(?,?,'migration','ELN Reading and Books template',strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
         (TOKEN, actor),
     )
     defaults = json.loads((ROOT / "reading-types.json").read_text())

@@ -80,7 +80,7 @@ def associate(db, rows, actor, namespace, verified):
         if profile.get("portrait"):
             continue
         db.execute(
-            "INSERT INTO revisionChangeSet(id,actorId,origin,reason,createdAt) SELECT ?,?,'migration','ELN private profile images',datetime('now') WHERE NOT EXISTS(SELECT 1 FROM revisionChangeSet WHERE id=?)",
+            "INSERT INTO revisionChangeSet(id,actorId,origin,reason,createdAt) SELECT ?,?,'migration','ELN private profile images',strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE NOT EXISTS(SELECT 1 FROM revisionChangeSet WHERE id=?)",
             (TOKEN, actor, TOKEN),
         )
         iid, asset, rev = secrets.token_urlsafe(9), str(uuid.uuid4()), str(uuid.uuid4())

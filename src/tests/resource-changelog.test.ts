@@ -576,3 +576,20 @@ it('orders a coalesced revision by its latest edit even after its window closes'
   const page = await read()
   expect(page.entries[0].createdAt).toBe(editedAt)
 })
+
+it('orders mixed UTC receipts across page boundaries and accepts legacy cursors', async () => {
+  for (let i = 0; i < 25; i++) profile('project', 'p', String(i))
+  profile('project', 'p', 'older')
+  fixture.sqlite.exec(`
+    UPDATE revisionChangeSet SET createdAt='2026-11-06 13:00:00' WHERE id!='older';
+  `)
+  const first = await read()
+  expect(first.entries).toHaveLength(25)
+  expect(first.nextCursor?.createdAt).toBe('2026-11-06T13:00:00.000Z')
+  const second = await read(scopes.organisation, {
+    before: { key: first.nextCursor!.key, createdAt: '2026-11-06 13:00:00' },
+  })
+  expect(second.entries.map(entry => entry.createdAt)).toEqual([
+    '2026-11-06T12:00:00.000Z',
+  ])
+})

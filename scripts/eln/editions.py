@@ -90,7 +90,7 @@ def migrate(db, apply=False):
         prefix = "upgrade-" if previous else "import-"
         changes.append((key, kind))
         db.execute(
-            "INSERT INTO revisionChangeSet(id,actorId,origin,reason,createdAt) VALUES(?, 'eln-import','migration','ELN edition import',datetime('now'))",
+            "INSERT INTO revisionChangeSet(id,actorId,origin,reason,createdAt) VALUES(?, 'eln-import','migration','ELN edition import',strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
             (prefix + key,),
         )
         db.execute(
@@ -233,7 +233,7 @@ def migrate(db, apply=False):
                 (layer,),
             ).fetchone()
             db.execute(
-                "INSERT INTO revisionChangeSet(id,actorId,origin,reason,createdAt) VALUES(?,'eln-import','migration','Enable edition timetable',datetime('now'))",
+                "INSERT INTO revisionChangeSet(id,actorId,origin,reason,createdAt) VALUES(?,'eln-import','migration','Enable edition timetable',strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
                 (revision,),
             )
             db.execute(

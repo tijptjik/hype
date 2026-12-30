@@ -94,7 +94,7 @@ export const saveProgrammeTemplate = guardedCommand(
     await db.batch([
       db
         .prepare(
-          "INSERT INTO revisionChangeSet(id,actorId,origin,reason,createdAt) VALUES(?,?,'user','Change programme microsite template',datetime('now'))",
+          "INSERT INTO revisionChangeSet(id,actorId,origin,reason,createdAt) VALUES(?,?,'user','Change programme microsite template',strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
         )
         .bind(change, ctx.userId),
       db

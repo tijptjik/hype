@@ -79,7 +79,7 @@ def install(db, rows):
         )
         if not count:
             db.execute(
-                "INSERT INTO revisionChangeSet(id,actorId,origin,reason,createdAt) VALUES(?,?,'migration','Local ELN book covers',datetime('now'))",
+                "INSERT INTO revisionChangeSet(id,actorId,origin,reason,createdAt) VALUES(?,?,'migration','Local ELN book covers',strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
                 (TOKEN, actor),
             )
         iid, asset, rev = secrets.token_urlsafe(9), str(uuid.uuid4()), str(uuid.uuid4())

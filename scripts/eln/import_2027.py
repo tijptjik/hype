@@ -521,7 +521,7 @@ def timetable(db, actor, rows, day):
             "Existing programme",
         )
         db.execute(
-            "INSERT INTO revisionChangeSet(id,actorId,origin,reason,createdAt) VALUES(?,?,'migration','ELN 2027 readings',datetime('now'))",
+            "INSERT INTO revisionChangeSet(id,actorId,origin,reason,createdAt) VALUES(?,?,'migration','ELN 2027 readings',strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
             (token, actor),
         )
     slots = token + "-slots"
@@ -536,7 +536,7 @@ def timetable(db, actor, rows, day):
         )
         return
     db.execute(
-        "INSERT INTO revisionChangeSet(id,actorId,origin,reason,createdAt) VALUES(?,?,'migration','ELN 2027 durations',datetime('now'))",
+        "INSERT INTO revisionChangeSet(id,actorId,origin,reason,createdAt) VALUES(?,?,'migration','ELN 2027 durations',strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
         (slots, actor),
     )
 
@@ -728,7 +728,7 @@ def migrate(db, actor, day=EDITION_DAY):
             "SELECT 1 FROM revisionChangeSet WHERE id=?", (TOKEN,)
         ).fetchone():
             db.execute(
-                "INSERT INTO revisionChangeSet(id,actorId,origin,reason,createdAt) VALUES(?,?,'migration','ELN 2027 source reconciliation',datetime('now'))",
+                "INSERT INTO revisionChangeSet(id,actorId,origin,reason,createdAt) VALUES(?,?,'migration','ELN 2027 source reconciliation',strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
                 (TOKEN, actor),
             )
             fields = catalogue(db)

@@ -371,10 +371,13 @@ export async function listResourceChangelog(
     )
   }
   const predicates: SQL[] = []
-  if (cursor)
+  if (cursor) {
+    // Older clients may still hold a SQLite UTC timestamp from the previous page.
+    const cutoff = sql`strftime('%Y-%m-%dT%H:%M:%fZ',${cursor.createdAt})`
     predicates.push(
-      sql`(createdAt<${cursor.createdAt} OR (createdAt=${cursor.createdAt} AND key<${cursor.key}))`,
+      sql`(createdAt<${cutoff} OR (createdAt=${cutoff} AND key<${cursor.key}))`,
     )
+  }
   if (filters.resourceType) predicates.push(sql`resourceType=${filters.resourceType}`)
   if (filters.category) predicates.push(sql`category=${filters.category}`)
   if (filters.origin) predicates.push(sql`origin=${filters.origin}`)
