@@ -88,6 +88,7 @@
   "address_divisions_hide": "隐藏区划",
   "project_show_historical_layers": "在独立图层显示历史记录",
   "project_show_historical_layers_description": "自动将历史记录归入可设置的图层。关闭后仍保留图层设置。",
+  "new_feature__nearby_choices": "楼宇范围内没有地址。请只选择与标记位置相符的附近地址。",
   "new_feature__approximate_address": "大致地址 · 最近的地址点",
   "$schema": "https://inlang.com/schema/inlang-message-format",
   "lang__en": "英语",

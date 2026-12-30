@@ -2,6 +2,7 @@ import { emptyFeatureAddress } from '#lib/addresses/featureAddress.js'
 // SERVICES
 import {
   geocodeAddress,
+  geocodeAddressCandidates,
   geocodeFootprintChoices,
   type GeocodeOptions,
 } from './geocoding.js'
@@ -82,6 +83,24 @@ export async function geocodeBuilding(
       footprint: building.geometry,
     })
     for (const row of rows) row.addressMeta = { ...row.addressMeta, ...identity }
+    // A small footprint may exclude the entrance. Nearby points require explicit
+    // confirmation and must never inherit the selected building's identity.
+    if (!rows.length) {
+      const nearby = await geocodeAddressCandidates(pin, {
+        ...options,
+        footprint: undefined,
+        candidateCoordinates: false,
+        maxDistance: 75,
+      })
+      options.onChoices(
+        nearby.filter(
+          row =>
+            row.addressMeta.addressMatch === 'nearest' &&
+            (row.addressMeta.distanceFromPoint ?? Infinity) <= 75,
+        ),
+      )
+      return null
+    }
     if (!needsSelection) return rows[0] ?? null
     options.onChoices(rows)
     return null

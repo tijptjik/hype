@@ -411,7 +411,9 @@ function handleKeydown(event: KeyboardEvent): void {
           {#if choices.length}
             <div class="bg-panel w-full rounded-2xl p-3">
               <p class="px-2 pb-2 text-sm font-semibold">
-                {m.feature_address_choose_result()}
+                {choices[0].addressMeta.addressMatch === 'nearest'
+                  ? m.new_feature__nearby_choices()
+                  : m.feature_address_choose_result()}
               </p>
               <div class="divide-border max-h-32 divide-y overflow-y-auto">
                 {#each choices as choice}
@@ -420,6 +422,12 @@ function handleKeydown(event: KeyboardEvent): void {
                     class="hover:bg-raised block min-h-11 w-full px-2 py-2 text-left text-sm break-words whitespace-normal"
                     onclick={() => chooseAddress(choice)}
                   >
+                    {#if choice.addressMeta.addressMatch === 'nearest' &&
+                      choice.addressMeta.distanceFromPoint != null}
+                      <strong
+                        >{Math.round(choice.addressMeta.distanceFromPoint)} m ·
+                      </strong>
+                    {/if}
                     {choice.i18n[currentLocaleKey].displayAddress ||
                       Object.values(choice.i18n).find(value => value.displayAddress)
                         ?.displayAddress}
