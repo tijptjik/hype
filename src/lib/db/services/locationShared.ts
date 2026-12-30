@@ -149,6 +149,8 @@ export async function prepareSharedLocationCorrection(
     actorId: string
     /** Directory draft validation, or catalogue retention within an atomic identity promotion. */
     draftWorkingCopy?: boolean
+    /** Catalogue publication must not replace an independently selected group. */
+    preserveGroup?: boolean
     patch: SharedCorrectionPatch
     guard: SQL
     rights: { canEdit: boolean; superAdmin: boolean }
@@ -174,7 +176,7 @@ export async function prepareSharedLocationCorrection(
     )
       throw new Error('CATALOGUE_IDENTITY_UNAVAILABLE')
     // Selecting a brand also proposes its corporate group through the same policy-governed curation.
-    if (field === 'brandId' && record.groupId && !patch.groupId)
+    if (field === 'brandId' && record.groupId && !patch.groupId && !input.preserveGroup)
       patch.groupId = { mode: 'override', value: record.groupId }
     cataloguePins[field] = record
     if (field === 'brandId')
@@ -224,7 +226,7 @@ export async function prepareSharedLocationCorrection(
     patch.brandId = { mode: 'inherit' }
   // Release the old catalogue group on unlink or a move to an independent brand.
   // A separately curated group is not evidence of membership in the old brand.
-  if (patch.brandId && !patch.groupId && previous) {
+  if (patch.brandId && !patch.groupId && previous && !input.preserveGroup) {
     const prior: SharedCorrections = JSON.parse(previous.corrections)
     const oldGroup = prior.brandId?.catalogue?.groupId
     if (

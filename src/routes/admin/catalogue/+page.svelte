@@ -847,6 +847,8 @@ async function save(): Promise<void> {
       organisationId,
       newGroup: newGroup ? $state.snapshot(newGroup) : undefined,
     })
+    // Publish before optional view refreshes so a failed list request cannot strand the new version.
+    if (!formatOnly) await publishLinks(record.id)
     newGroup = null
     await findIdentityCatalogue({ kind: 'group', search: groupSearch }).refresh()
     await getIdentityCatalogue({ id: record.id }).refresh()
@@ -875,7 +877,6 @@ async function save(): Promise<void> {
     })
     baseline = JSON.stringify(content)
     header.setEditing(false)
-    if (!formatOnly) await publishLinks(record.id)
     // Finish pending links before navigation reloads the record, then refresh the new route.
     if (page.url.searchParams.has('new') || (record.code ?? undefined) !== routeCode)
       await goto(catalogueHref(record), { replaceState: true })
@@ -932,6 +933,11 @@ async function publishLinks(id: string): Promise<void> {
         after,
         organisationId,
       })
+    if (result.linked && typeof BroadcastChannel !== 'undefined') {
+      const channel = new BroadcastChannel('hype:location-saved')
+      for (const locationId of result.locationIds) channel.postMessage(locationId)
+      channel.close()
+    }
     changed += result.linked
     failures += result.failed.length
     after = result.next
@@ -939,6 +945,7 @@ async function publishLinks(id: string): Promise<void> {
       ? `Updated ${changed} locations. ${failures} could not be updated; try again.`
       : ''
   } while (after)
+  if (changed) await admin.view.cacheCtx.reconcile('feature').catch(() => undefined)
 }
 /** Import existing source-brand evidence without inventing groups, formats or branches.
  * @returns Completion after the last bounded Location page.

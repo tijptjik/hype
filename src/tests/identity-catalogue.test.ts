@@ -223,25 +223,43 @@ it('publishes catalogue changes as new community evidence while keeping accepted
   await linkImportedLocationBrands(f.db, 'place', 'import')
   const before = await sharedLocationFacts(f.db, 'place', f.facts)
   const record = (await searchIdentityCatalogue(f.db, 'brand', ''))[0]
+  const groupId = crypto.randomUUID()
   await saveIdentityCatalogue(f.db, {
     id: record.id,
     kind: 'brand',
     expectedVersion: 1,
-    content: seedIdentityCatalogue({ en: 'Updated brand' }),
+    content: {
+      ...seedIdentityCatalogue({ en: 'Updated brand', 'zh-Hant': '測試' }),
+      logo: '/api/identity-catalogue/logos/abcdef',
+      groupId,
+    },
+    newGroup: { id: groupId, i18n: seedIdentityCatalogue({ en: 'Parent' }).i18n },
     actorId: 'editor',
     guard: sql`1`,
   })
+  f.sqlite.exec(`CREATE TABLE feature(id TEXT,projectId TEXT,isDraft INTEGER);
+    CREATE TABLE featureLocation(featureId TEXT,locationId TEXT,version TEXT,acceptancePolicy TEXT);
+    CREATE TABLE project(id TEXT,organisationId TEXT,locationPolicy TEXT);
+    CREATE TABLE organisation(id TEXT,settings TEXT);
+    CREATE TABLE locationRefreshItem(runId TEXT,locationId TEXT,origin TEXT,status TEXT);`)
   const { publishCatalogueLocationPage } = await import(
     '../lib/db/services/identityCatalogueImport'
   )
   expect(await publishCatalogueLocationPage(f.db, record.id, null, 'editor')).toEqual({
     linked: 1,
+    locationIds: ['place'],
     failed: [],
     next: null,
   })
+  const updated = await sharedLocationFacts(f.db, 'place', f.facts)
+  expect(updated.facts.brands[0]).toMatchObject({
+    names: { en: 'Updated brand', 'zh-Hant': '測試' },
+    logo: '/api/identity-catalogue/logos/abcdef',
+  })
+  expect(updated.facts.groupId).toBe(groupId)
   expect(
-    (await sharedLocationFacts(f.db, 'place', f.facts)).facts.brands[0].names.en,
-  ).toBe('Updated brand')
+    await publishCatalogueLocationPage(f.db, record.id, null, 'editor'),
+  ).toMatchObject({ linked: 0, failed: [] })
   expect(
     (await sharedLocationFacts(f.db, 'place', f.facts, before.revision)).facts.brands[0]
       .names.en,

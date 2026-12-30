@@ -95,13 +95,29 @@ export async function publishCatalogueLocationPage(
   id: string,
   after: string | null,
   actorId: string,
-): Promise<{ linked: number; failed: string[]; next: string | null }> {
+): Promise<{
+  linked: number
+  locationIds: string[]
+  failed: string[]
+  next: string | null
+}> {
   const { readIdentityCatalogue } = await import('./identityCatalogue')
   const record = await readIdentityCatalogue(db, id)
   if (!record) throw new Error('CATALOGUE_IDENTITY_UNAVAILABLE')
   const field = record.kind === 'brand' ? 'brandId' : 'groupId'
-  const rows = await db.all<{ id: string; revision: string; sourceRevisionId: string }>(
-    sql`SELECT h.locationId id,h.id revision,(SELECT id FROM locationRevisionContent AS locationRevision WHERE locationId=h.locationId ORDER BY version DESC LIMIT 1) sourceRevisionId FROM locationSharedHead h JOIN location l ON l.id=h.locationId WHERE l.state IN ('linked','unresolved') AND json_extract(h.corrections,${`$.${field}.choice.value`})=${id} AND json_extract(h.corrections,${`$.${field}.choice.mode`})='override' AND coalesce(json_extract(h.corrections,${`$.${field}.catalogue.version`}),0)<${record.version} AND (${after} IS NULL OR h.locationId>${after}) ORDER BY h.locationId LIMIT 21`,
+  const { prepareStaffLocationPropagation } = await import('./locationStaffPropagation')
+  const locationIds: string[] = []
+  const rows = await db.all<{
+    id: string
+    revision: string
+    sourceRevisionId: string
+    preserveGroup: number
+  }>(
+    sql`SELECT h.locationId id,h.id revision,
+    (json_extract(h.corrections,'$.groupId.choice.mode')='clear' OR
+      (json_extract(h.corrections,'$.groupId.choice.mode')='override' AND
+       json_extract(h.corrections,'$.groupId.choice.value') IS NOT json_extract(h.corrections,'$.brandId.catalogue.groupId'))) preserveGroup,
+    (SELECT id FROM locationRevisionContent AS locationRevision WHERE locationId=h.locationId ORDER BY version DESC LIMIT 1) sourceRevisionId FROM locationSharedHead h JOIN location l ON l.id=h.locationId WHERE l.state IN ('linked','unresolved') AND json_extract(h.corrections,${`$.${field}.supersededBy`}) IS NULL AND json_extract(h.corrections,${`$.${field}.choice.value`})=${id} AND json_extract(h.corrections,${`$.${field}.choice.mode`})='override' AND coalesce(json_extract(h.corrections,${`$.${field}.catalogue.version`}),0)<${record.version} AND (${after} IS NULL OR h.locationId>${after}) ORDER BY h.locationId LIMIT 21`,
   )
   let linked = 0
   const failed: string[] = []
@@ -113,7 +129,8 @@ export async function publishCatalogueLocationPage(
         expectedRevision: row.revision,
         actorId,
         rights: { canEdit: true, superAdmin: false },
-        guard: sql`1`,
+        preserveGroup: field === 'brandId' && Boolean(row.preserveGroup),
+        guard: sql`EXISTS(SELECT 1 FROM identityCatalogue WHERE id=${id} AND version=${record.version}) AND EXISTS(SELECT 1 FROM location WHERE id=${row.id} AND state IN ('linked','unresolved'))`,
         patch: { [field]: { mode: 'override', value: id } },
         provenance: {
           kind: 'catalogue-publication',
@@ -121,12 +138,28 @@ export async function publishCatalogueLocationPage(
           version: record.version,
         },
       })
-      if (!(await executeRevisionBatch(db, change.guard, change.queries)))
+      // Publish each Location and its policy-selected Feature revisions together, or retry that Location.
+      const consumers = await prepareStaffLocationPropagation(db, {
+        locationId: row.id,
+        sourceRevisionId: row.sourceRevisionId,
+        sharedRevisionId: change.id,
+        actorId,
+        facts: change.facts,
+        fields: change.fields,
+      })
+      if (
+        !(await executeRevisionBatch(
+          db,
+          sql`(${change.guard}) AND (${consumers.guard})`,
+          [...change.queries, ...consumers.statements],
+        ))
+      )
         throw new Error('CATALOGUE_CONSUMER_CHANGED')
+      locationIds.push(row.id)
       linked++
     } catch {
       failed.push(row.id)
     }
   }
-  return { linked, failed, next: rows.length > 20 ? rows[19].id : null }
+  return { linked, locationIds, failed, next: rows.length > 20 ? rows[19].id : null }
 }
