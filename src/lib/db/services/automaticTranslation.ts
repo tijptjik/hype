@@ -91,6 +91,21 @@ export async function prepareAutomaticTranslationSubmission(options: {
   const previous = new Map(
     existing.map(row => [contentFormKey(row.locale), row as unknown as Row]),
   )
+  await validateTranslationRows(resource, rows, previous, actorId, secret)
+}
+
+/** Validate signed candidates with the stored rows for this exact owner.
+ * @param resource Form kind. @param rows Submitted text and review decisions.
+ * @param previous Persisted locale rows. @param actorId Authorized editor.
+ * @param secret Receipt key. @returns Updates submitted metadata in place.
+ */
+export async function validateTranslationRows(
+  resource: Resource,
+  rows: Record<string, unknown>,
+  previous: Map<string, Row>,
+  actorId: string,
+  secret?: string,
+): Promise<void> {
   // Keep cache-only languages that were generated after the editor loaded its controls.
   for (const [locale, row] of previous) {
     if (row.isAutomaticOnly === true && !Object.hasOwn(rows, locale))
