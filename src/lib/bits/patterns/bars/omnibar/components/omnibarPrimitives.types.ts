@@ -101,5 +101,6 @@ export type OmnibarNavigationArrowProps = {
 }
 
 export type OmnibarNewFeatureProps = {
+  onSearch: () => void
   onCreateFeature: (event: Event) => void
 }

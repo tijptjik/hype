@@ -55,6 +55,7 @@ export const DEFAULT_NEW_FEATURE_COORDINATES: [number, number] = [
   114.1693671540923, 22.319307515052614,
 ]
 type InitAddNewFeatureOptions = {
+  place?: import('#lib/context/featureDraft.svelte.js').PlaceSelection
   navigateToRoute?: boolean
   getMapCenter?: () => [number, number] | null
 }
@@ -140,6 +141,8 @@ export const initAddNewFeature = async (
 
   omniCtx.setMode(OmniMode.newFeature)
 
+  // Let the existing map chooser persist the selected place with its target layer.
+  if (options.place && !appCtx.draft.current) appCtx.draft.startFromPlace(options.place)
   if (appCtx.draft.current) {
     if (!appCtx.draft.mode) {
       appCtx.draft.setMode(getNewFeatureEntryMode(appCtx.draft.current))

@@ -12,6 +12,7 @@ import {
 // BITS
 import Icon from '#lib/bits/custom/icon/Icon.svelte'
 // COMPONENTS
+import OmnibarPlaceResults from './OmnibarPlaceResults.svelte'
 import OmnibarNewFeature from './OmnibarNewFeature.svelte'
 import OmnibarResults from './OmnibarResults.svelte'
 // I18N
@@ -29,8 +30,26 @@ import type { OmnibarSearchBarProps } from './omnibarPrimitives.types'
 
 let { search, hasElevatedChrome, effectiveAppMainWidth }: OmnibarSearchBarProps =
   $props()
+let placeTerm = $state<string | null>(null)
+let inputElement: HTMLInputElement
+
+function exitPlaceSearch(): void {
+  placeTerm = null
+  inputElement.focus()
+}
+
+function escapeSearch(): void {
+  if (placeTerm !== null) exitPlaceSearch()
+  else search.onClearSearchOrCloseTray()
+}
+
+$effect(() => {
+  if (!search.isTrayOpen) placeTerm = null
+})
+
 const updating = $derived(
-  search.isTrayOpen &&
+  placeTerm === null &&
+    search.isTrayOpen &&
     (search.updating ?? search.sections.some(section => section.loading)),
 )
 const searchBarClasses = $derived(
@@ -56,7 +75,7 @@ function navigateResults(node: HTMLElement): { destroy: () => void } {
       event.preventDefault()
       event.stopPropagation()
       input?.focus()
-      search.onClearSearchOrCloseTray()
+      escapeSearch()
       return
     }
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
@@ -86,6 +105,7 @@ function navigateResults(node: HTMLElement): { destroy: () => void } {
 
 <div
   class="relative flex min-h-0 flex-col"
+  data-omni-search
   use:navigateResults
   use:clickOutside={() => {
     if (search.isTrayOpen) {
@@ -98,15 +118,28 @@ function navigateResults(node: HTMLElement): { destroy: () => void } {
       <input
         id="omni-search-bar"
         type="text"
-        value={search.term}
-        placeholder={m.omni__placeholder()}
-        oninput={event =>
-          search.onSearchTermChange((event.currentTarget as HTMLInputElement).value)}
+        bind:this={inputElement}
+        value={placeTerm ?? search.term}
+        maxlength={placeTerm === null ? undefined : 200}
+        placeholder={placeTerm === null
+          ? m.omni__placeholder()
+          : m.new_place__placeholder()}
+        oninput={event => {
+          if (placeTerm !== null) placeTerm = event.currentTarget.value
+          else search.onSearchTermChange(event.currentTarget.value)
+        }}
         onfocus={search.onOpenTray}
         class="bg-panel text-base-content placeholder:text-muted-foreground h-12 w-full min-w-0 appearance-none rounded-lg border-0 pr-20 pl-6 text-sm caret-current focus:outline-none"
         use:focusOnSlash={() => void null}
-        use:selectOnEnter={search.onSelectFirstResult}
-        use:handleEscape={search.onClearSearchOrCloseTray}
+        use:selectOnEnter={() => {
+          if (placeTerm === null) search.onSelectFirstResult()
+          else
+            inputElement
+              .closest('[data-omni-search]')
+              ?.querySelector<HTMLButtonElement>('[data-place-result]')
+              ?.click()
+        }}
+        use:handleEscape={escapeSearch}
       >
       <div
         class="pointer-events-none absolute inset-y-0 right-2 flex items-center gap-3 pr-3"
@@ -130,25 +163,46 @@ function navigateResults(node: HTMLElement): { destroy: () => void } {
 
   {#if search.isTrayOpen}
     <div class="pointer-events-none absolute inset-x-0 top-full z-40">
-      <div
-        class={resultsClasses}
-        data-omni-tray
-        use:fitSearchTray={{
-          viewport: search.viewport,
-          expanded: search.expanded,
-          sections: search.sections,
-        }}
-        style="max-height: calc(var(--omni-available-height, 100dvh) - 4rem);"
-        in:slide={{ duration: 200 }}
-        out:slide={{ duration: 160 }}
-      >
-        <div data-omni-scroll class="min-h-0 flex-1 overflow-y-auto">
-          <OmnibarResults sections={search.sections} {updating} />
+      {#if placeTerm !== null}
+        <div
+          class={resultsClasses}
+          data-omni-tray
+          style="max-height: calc(var(--omni-available-height, 100dvh) - 4rem);"
+        >
+          <OmnibarPlaceResults
+            term={placeTerm}
+            onExit={exitPlaceSearch}
+            onSelect={search.onCreateFeature}
+          />
         </div>
-        <div data-omni-footer class="shrink-0">
-          <OmnibarNewFeature onCreateFeature={search.onCreateFeature} />
+      {:else}
+        <div
+          class={resultsClasses}
+          data-omni-tray
+          use:fitSearchTray={{
+            viewport: search.viewport,
+            expanded: search.expanded,
+            sections: search.sections,
+          }}
+          style="max-height: calc(var(--omni-available-height, 100dvh) - 4rem);"
+          in:slide={{ duration: 200 }}
+          out:slide={{ duration: 160 }}
+        >
+          <div data-omni-scroll class="min-h-0 flex-1 overflow-y-auto">
+            <OmnibarResults sections={search.sections} {updating} />
+          </div>
+          <div data-omni-footer class="shrink-0">
+            <OmnibarNewFeature
+              onCreateFeature={search.onCreateFeature}
+              onSearch={() => {
+                placeTerm = search.term
+                inputElement.focus()
+                inputElement.select()
+              }}
+            />
+          </div>
         </div>
-      </div>
+      {/if}
     </div>
   {/if}
 </div>

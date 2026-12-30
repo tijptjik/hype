@@ -534,8 +534,11 @@ export function useOmnibarModel(
             if (section) section.onSelection(section.results[0].ref)
           },
           onClearSearchOrCloseTray: () => omniCtx.clearSearchOrCloseTray(),
-          onCreateFeature: event =>
-            void initAddNewFeature(appCtx.view, omniCtx, event, { getMapCenter }),
+          onCreateFeature: (event, place) => {
+            if (place && !appCtx.view.draft.current)
+              appCtx.mapController?.jumpTo({ center: place.coordinates, zoom: 17 })
+            void initAddNewFeature(appCtx.view, omniCtx, event, { getMapCenter, place })
+          },
         },
         navigation: {
           isTrayOpen: omniCtx.state.isTrayOpen,
