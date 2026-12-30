@@ -34,6 +34,7 @@ export type OmnibarSearchProps = {
   onCloseTray: () => void
   onSelectFirstResult: () => void
   onClearSearchOrCloseTray: () => void
+  onPreviewPlace?: (coordinates: [number, number]) => (() => void) | undefined
   onCreateFeature: (
     event: Event,
     place?: import('#lib/context/featureDraft.svelte.js').PlaceSelection,

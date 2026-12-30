@@ -534,6 +534,17 @@ export function useOmnibarModel(
             if (section) section.onSelection(section.results[0].ref)
           },
           onClearSearchOrCloseTray: () => omniCtx.clearSearchOrCloseTray(),
+          onPreviewPlace: coordinates => {
+            const map = appCtx.mapController
+            if (!map) return
+            map.easeTo({ center: coordinates, zoom: 17, duration: 300 })
+            const marker = document.createElement('div')
+            marker.setAttribute('aria-hidden', 'true')
+            marker.dataset.placePreview = ''
+            marker.className =
+              'bg-primary pointer-events-none absolute size-5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-lg'
+            return map.showReferencePoint?.(coordinates, marker)
+          },
           onCreateFeature: (event, place) => {
             if (place && !appCtx.view.draft.current)
               appCtx.mapController?.jumpTo({ center: place.coordinates, zoom: 17 })

@@ -1,27 +1,31 @@
 <script lang="ts">
-// ICONS
-import Settings from 'virtual:icons/proicons/settings'
+// COMPONENTS
+import PlaceResultIcon from './PlaceResultIcon.svelte'
 // I18N
 import { getLocale, getLocaleKey, m } from '#lib/i18n.js'
 // TYPES
 import type { PlaceSelection } from '#lib/context/featureDraft.svelte.js'
-import type { OmnibarSearchProps } from '../omnibar.types'
 
 let {
   term,
   onSelect,
-  onExit,
+  onPreview,
+  settings,
 }: {
   term: string
-  onSelect: OmnibarSearchProps['onCreateFeature']
-  onExit: () => void
+  onPreview: (row: PlaceSelection | null) => void
+  onSelect: (rows: PlaceSelection[], index: number) => void
+  settings: boolean
 } = $props()
 
-let settings = $state(false)
 let establishments = $state(true)
 let buildings = $state(true)
-let places = $state.raw<PlaceSelection[]>([])
-let sites = $state.raw<PlaceSelection[]>([])
+type SearchRow = PlaceSelection & { categories?: string[] }
+let places = $state.raw<SearchRow[]>([])
+let sites = $state.raw<SearchRow[]>([])
+const rows = $derived([...places, ...sites])
+let start = $state(0)
+const visible = $derived(rows.slice(start, start + 6))
 let pending = $state(0)
 let partial = $state(false)
 const query = $derived(term.trim())
@@ -42,6 +46,8 @@ $effect(() => {
   const includeBuildings = buildings
   const locale = getLocaleKey()
   let current = true
+  start = 0
+  onPreview(null)
   places = []
   sites = []
   partial = false
@@ -62,6 +68,11 @@ $effect(() => {
       partial ||= page.partial
       places = page.rows.map(({ facts }) => ({
         names: facts.names,
+        categories: [
+          facts.searchClassification?.taxonomyPrimary,
+          ...(facts.classification?.taxonomy?.hierarchy ?? []).slice().reverse(),
+          facts.searchClassification?.basicCategory,
+        ].filter((name): name is string => Boolean(name)),
         addresses: facts.location.address.fallbackDisplay,
         coordinates: facts.location.geometry.coordinates,
       }))
@@ -111,27 +122,6 @@ $effect(() => {
 })
 </script>
 
-<div
-  class="border-border flex shrink-0 items-center justify-between gap-2 border-b px-4 py-2"
->
-  <span class="text-base-content text-sm font-semibold"
-    >{m.whole_house_cougar_hurl()}</span
-  >
-  <div class="flex items-center gap-2">
-    <button
-      type="button"
-      class="hover:bg-raised grid size-10 place-items-center rounded-full"
-      aria-expanded={settings}
-      aria-label={m.feature_location_settings()}
-      onclick={() => (settings = !settings)}
-    >
-      <Settings class="size-5" />
-    </button>
-    <button type="button" class="text-primary min-h-10 px-2 text-sm" onclick={onExit}>
-      {m.cancel()}
-    </button>
-  </div>
-</div>
 {#if settings}
   <div class="flex shrink-0 flex-wrap gap-4 px-5 py-3 text-sm">
     <label class="flex items-center gap-2"
@@ -152,8 +142,14 @@ $effect(() => {
 {/if}
 <div class="min-h-0 overflow-y-auto overscroll-contain" aria-busy={pending > 0}>
   {#each [
-    { label: m.location_type_establishments(), rows: places },
-    { label: m.location_type_buildings(), rows: sites },
+    {
+      label: m.location_type_establishments(),
+      rows: visible.filter(row => places.includes(row)),
+    },
+    {
+      label: m.location_type_buildings(),
+      rows: visible.filter(row => sites.includes(row)),
+    },
   ] as section}
     {#if section.rows.length}
       <h3 class="text-muted-foreground px-5 pt-3 text-xs font-semibold uppercase">
@@ -164,9 +160,16 @@ $effect(() => {
           type="button"
           data-omni-result
           data-place-result
-          class="hover:bg-raised focus:bg-raised grid w-full grid-cols-[minmax(0,1fr)] gap-1 px-5 py-3 text-left"
-          onclick={event => onSelect(event, row)}
+          class="hover:bg-raised focus:bg-raised grid w-full grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1 px-5 py-3 text-left"
+          onfocus={() => onPreview(row)}
+          onclick={event => {
+            event.stopPropagation()
+            onSelect(rows, rows.indexOf(row))
+          }}
         >
+          <span class="text-muted-foreground row-span-2">
+            <PlaceResultIcon categories={row.categories} />
+          </span>
           <span class="min-w-0 text-sm font-semibold break-words whitespace-normal"
             >{display(row.names)}</span
           >
@@ -193,3 +196,32 @@ $effect(() => {
     </p>
   {/if}
 </div>
+{#if rows.length > 6}
+  <div
+    class="border-border flex shrink-0 items-center justify-between border-t px-4 text-sm"
+  >
+    <button
+      type="button"
+      class="min-h-11 px-2 disabled:opacity-40"
+      disabled={!start}
+      onclick={() => {
+        start -= 6
+        onPreview(null)
+      }}
+    >
+      {m.linked_events_previous()}
+    </button>
+    <span>{start + 1}–{start + visible.length} / {rows.length}</span>
+    <button
+      type="button"
+      class="min-h-11 px-2 disabled:opacity-40"
+      disabled={start + 6 >= rows.length}
+      onclick={() => {
+        start += 6
+        onPreview(null)
+      }}
+    >
+      {m.linked_events_next()}
+    </button>
+  </div>
+{/if}

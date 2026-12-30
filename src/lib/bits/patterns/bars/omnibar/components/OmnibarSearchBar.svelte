@@ -1,5 +1,5 @@
 <script lang="ts">
-import { tick } from 'svelte'
+import { tick, onDestroy, untrack } from 'svelte'
 import { slide } from 'svelte/transition'
 // ACTIONS
 import { fitSearchTray } from '../fitSearchTray'
@@ -12,12 +12,16 @@ import {
 // BITS
 import Icon from '#lib/bits/custom/icon/Icon.svelte'
 // COMPONENTS
+import OmnibarNavigationArrow from './OmnibarNavigationArrow.svelte'
+import type { PlaceSelection } from '#lib/context/featureDraft.svelte.js'
 import OmnibarPlaceResults from './OmnibarPlaceResults.svelte'
 import OmnibarNewFeature from './OmnibarNewFeature.svelte'
 import OmnibarResults from './OmnibarResults.svelte'
 // I18N
-import { m } from '#lib/i18n.js'
+import { getLocale, getLocaleKey, m } from '#lib/i18n.js'
 // ICONS
+import Sliders from 'virtual:icons/lucide/sliders-horizontal'
+import Close from 'virtual:icons/proicons/cancel'
 import MagnifyingGlass from 'virtual:icons/proicons/search'
 // STYLES
 import {
@@ -31,20 +35,65 @@ import type { OmnibarSearchBarProps } from './omnibarPrimitives.types'
 let { search, hasElevatedChrome, effectiveAppMainWidth }: OmnibarSearchBarProps =
   $props()
 let placeTerm = $state<string | null>(null)
-let inputElement: HTMLInputElement
+let settings = $state(false)
+let inputElement = $state<HTMLInputElement>()
+
+let preview = $state.raw<{ rows: PlaceSelection[]; index: number } | null>(null)
+const list = $derived(preview?.rows ?? [])
+const position = $derived(preview?.index ?? 0)
+const candidate = $derived(preview?.rows[preview.index])
+let releaseMarker: (() => void) | undefined
+let backButton = $state<HTMLButtonElement>()
+
+function previewPoint(row: PlaceSelection | null): void {
+  releaseMarker?.()
+  releaseMarker = row
+    ? untrack(() => search.onPreviewPlace?.(row.coordinates))
+    : undefined
+}
+
+onDestroy(() => releaseMarker?.())
+
+function showCandidate(rows: PlaceSelection[], index: number): void {
+  preview = { rows, index }
+  previewPoint(rows[index])
+  void tick().then(() => backButton?.focus())
+}
+
+function display(values: Record<string, string>): string {
+  return (
+    values[getLocale()] ||
+    values[getLocaleKey()] ||
+    Object.values(values).find(Boolean) ||
+    ''
+  )
+}
+
+function backToResults(): void {
+  preview = null
+  previewPoint(null)
+  void tick().then(() => inputElement?.focus())
+}
 
 function exitPlaceSearch(): void {
+  previewPoint(null)
   placeTerm = null
-  inputElement.focus()
+  inputElement?.focus()
 }
 
 function escapeSearch(): void {
-  if (placeTerm !== null) exitPlaceSearch()
+  if (preview) backToResults()
+  else if (placeTerm !== null) exitPlaceSearch()
   else search.onClearSearchOrCloseTray()
 }
 
 $effect(() => {
   if (!search.isTrayOpen) placeTerm = null
+  if (placeTerm === null) {
+    settings = false
+    preview = null
+    previewPoint(null)
+  }
 })
 
 const updating = $derived(
@@ -67,9 +116,20 @@ function navigateResults(node: HTMLElement): { destroy: () => void } {
   async function onKeyDown(event: KeyboardEvent): Promise<void> {
     const target = event.target
     if (!(target instanceof HTMLElement)) return
+    if (preview && event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      backToResults()
+      return
+    }
     const input = node.querySelector<HTMLInputElement>('#omni-search-bar')
     const isInput = target === input
-    if (!isInput && !target.matches('[data-omni-result]')) return
+    if (
+      !isInput &&
+      !target.matches('[data-omni-result]') &&
+      !(placeTerm !== null && event.key === 'Escape')
+    )
+      return
 
     if (event.key === 'Escape' && !isInput) {
       event.preventDefault()
@@ -114,65 +174,149 @@ function navigateResults(node: HTMLElement): { destroy: () => void } {
   }}
 >
   <div class={surfaceClasses}>
-    <div class={searchBarClasses}>
-      <input
-        id="omni-search-bar"
-        type="text"
-        bind:this={inputElement}
-        value={placeTerm ?? search.term}
-        maxlength={placeTerm === null ? undefined : 200}
-        placeholder={placeTerm === null
-          ? m.omni__placeholder()
-          : m.new_place__placeholder()}
-        oninput={event => {
-          if (placeTerm !== null) placeTerm = event.currentTarget.value
-          else search.onSearchTermChange(event.currentTarget.value)
-        }}
-        onfocus={search.onOpenTray}
-        class="bg-panel text-base-content placeholder:text-muted-foreground h-12 w-full min-w-0 appearance-none rounded-lg border-0 pr-20 pl-6 text-sm caret-current focus:outline-none"
-        use:focusOnSlash={() => void null}
-        use:selectOnEnter={() => {
-          if (placeTerm === null) search.onSelectFirstResult()
-          else
-            inputElement
-              .closest('[data-omni-search]')
-              ?.querySelector<HTMLButtonElement>('[data-place-result]')
-              ?.click()
-        }}
-        use:handleEscape={escapeSearch}
-      >
-      <div
-        class="pointer-events-none absolute inset-y-0 right-2 flex items-center gap-3 pr-3"
-      >
-        <span
-          role="status"
-          class="flex size-4 items-center justify-center transition-opacity duration-150 motion-reduce:transition-none {updating
-            ? 'opacity-100'
-            : 'opacity-0'}"
+    {#if preview && candidate}
+      <div class={searchBarClasses} data-place-candidate>
+        <OmnibarNavigationArrow
+          direction="left"
+          disabled={position === 0}
+          onClick={() => showCandidate(list, position - 1)}
+        />
+        <button
+          type="button"
+          bind:this={backButton}
+          class="text-primary min-h-11 shrink-0 px-1 text-sm"
+          onclick={event => {
+            event.stopPropagation()
+            backToResults()
+          }}
         >
-          <span
-            aria-hidden="true"
-            class="border-primary/20 border-t-primary size-3 rounded-full border-2 motion-safe:animate-spin"
-          ></span>
-          <span class="sr-only">{updating ? m.resource_loading() : ''}</span>
-        </span>
-        <Icon src={MagnifyingGlass} tone="base" class="h-6 w-6" />
+          {m.admin__project_license_back()}
+        </button>
+        <div class="min-w-0 flex-1 px-2 py-2 text-sm break-words" aria-live="polite">
+          <strong>{display(candidate.names)}</strong>
+          <div class="text-muted-foreground text-xs">
+            {display(candidate.addresses)}
+          </div>
+        </div>
+        <OmnibarNavigationArrow
+          direction="right"
+          disabled={position + 1 === list.length}
+          onClick={() => showCandidate(list, position + 1)}
+        />
       </div>
-    </div>
+    {:else}
+      <div class={searchBarClasses}>
+        {#if placeTerm !== null}
+          <span class="border-border ml-4 shrink-0 border-r pr-3 text-sm font-semibold"
+            >{m.whole_house_cougar_hurl_menu()}</span
+          >
+        {/if}
+        <input
+          aria-label={placeTerm === null
+            ? m.omni__placeholder()
+            : m.new_place__placeholder()}
+          id="omni-search-bar"
+          type="text"
+          bind:this={inputElement}
+          value={placeTerm ?? search.term}
+          maxlength={placeTerm === null ? undefined : 200}
+          placeholder={placeTerm === null
+            ? m.omni__placeholder()
+            : m.new_place__placeholder()}
+          oninput={event => {
+            if (placeTerm !== null) placeTerm = event.currentTarget.value
+            else search.onSearchTermChange(event.currentTarget.value)
+          }}
+          onfocus={search.onOpenTray}
+          class="bg-panel text-base-content placeholder:text-muted-foreground h-12 w-full min-w-0 appearance-none rounded-lg border-0 text-sm caret-current focus:outline-none {placeTerm ===
+          null
+            ? 'pr-20 pl-6'
+            : 'px-3'}"
+          use:focusOnSlash={() => void null}
+          use:selectOnEnter={() => {
+            if (placeTerm === null) search.onSelectFirstResult()
+            else
+              inputElement
+                ?.closest('[data-omni-search]')
+                ?.querySelector<HTMLButtonElement>('[data-place-result]')
+                ?.click()
+          }}
+          use:handleEscape={escapeSearch}
+        >
+        {#if placeTerm !== null}
+          <div class="mr-2 flex shrink-0 items-center">
+            <button
+              type="button"
+              class="hover:bg-raised grid size-10 place-items-center rounded-full"
+              aria-expanded={settings}
+              aria-label={m.feature_location_settings()}
+              onclick={() => (settings = !settings)}
+            >
+              <Sliders class="size-5" />
+            </button>
+            <button
+              type="button"
+              class="hover:bg-raised grid size-10 place-items-center rounded-full"
+              aria-label={m.cancel()}
+              onclick={event => {
+                event.stopPropagation()
+                exitPlaceSearch()
+              }}
+            >
+              <Close class="size-5" />
+            </button>
+          </div>
+        {:else}
+          <div
+            class="pointer-events-none absolute inset-y-0 right-2 flex items-center gap-3 pr-3"
+          >
+            <span
+              role="status"
+              class="flex size-4 items-center justify-center transition-opacity duration-150 motion-reduce:transition-none {updating
+                ? 'opacity-100'
+                : 'opacity-0'}"
+            >
+              <span
+                aria-hidden="true"
+                class="border-primary/20 border-t-primary size-3 rounded-full border-2 motion-safe:animate-spin"
+              ></span>
+              <span class="sr-only">{updating ? m.resource_loading() : ''}</span>
+            </span>
+            <Icon src={MagnifyingGlass} tone="base" class="h-6 w-6" />
+          </div>
+        {/if}
+      </div>
+    {/if}
   </div>
+
+  {#if candidate}
+    <button
+      type="button"
+      data-place-accept
+      class="bg-primary text-primary-content pointer-events-auto absolute left-1/2 min-h-12 -translate-x-1/2 rounded-full px-12 font-semibold shadow-lg"
+      style="top: calc(var(--omni-available-height, 100dvh) - 7rem - env(safe-area-inset-bottom));"
+      onclick={event => search.onCreateFeature(event, candidate)}
+    >
+      {m.accept()}
+    </button>
+  {/if}
 
   {#if search.isTrayOpen}
     <div class="pointer-events-none absolute inset-x-0 top-full z-40">
       {#if placeTerm !== null}
         <div
           class={resultsClasses}
+          style:display={preview || (!settings && !placeTerm.trim())
+            ? 'none'
+            : undefined}
           data-omni-tray
           style="max-height: calc(var(--omni-available-height, 100dvh) - 4rem);"
         >
           <OmnibarPlaceResults
             term={placeTerm}
-            onExit={exitPlaceSearch}
-            onSelect={search.onCreateFeature}
+            {settings}
+            onSelect={showCandidate}
+            onPreview={previewPoint}
           />
         </div>
       {:else}
@@ -196,8 +340,8 @@ function navigateResults(node: HTMLElement): { destroy: () => void } {
               onCreateFeature={search.onCreateFeature}
               onSearch={() => {
                 placeTerm = search.term
-                inputElement.focus()
-                inputElement.select()
+                inputElement?.focus()
+                inputElement?.select()
               }}
             />
           </div>
