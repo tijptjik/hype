@@ -81,6 +81,24 @@ describe('address division relationships', () => {
       },
     ])
   })
+  it('connects marker memberships across a missing neighbourhood only on an evidenced branch', () => {
+    const macro = division('Sheung Wan', 'macrohood', 'hood')
+    const micro = division('Thirty Houses', 'microhood', 'hood')
+    const other = division('Central', 'macrohood', 'hood')
+    const hood = division('SoHo', 'neighbourhood', 'hood')
+    micro.hierarchies = {
+      locality: [
+        [ancestor(macro, false)],
+        [ancestor(other, false), ancestor(hood, false)],
+      ],
+    }
+    expect(ids([micro, macro, other])).toEqual([
+      { key: 'locality', paths: [[macro.id, micro.id], [other.id]] },
+    ])
+    expect(ids([micro, other, hood])).toEqual([
+      { key: 'locality', paths: [[other.id, hood.id, micro.id]] },
+    ])
+  })
   it.each([false, null, undefined])(
     'does not draw a containment link for %s evidence',
     fullContainment => {
