@@ -3,6 +3,7 @@
 import ProviderOriginalDot from '#lib/bits/patterns/forms/localLocationAddress/ProviderOriginalDot.svelte'
 import {
   getOriginals,
+  ownsAddressComponent,
   addressOriginal,
 } from '#lib/bits/patterns/forms/localLocationAddress/originals.js'
 const originalSource = getOriginals()
@@ -73,6 +74,8 @@ import {
 import { parseStreetNumber, streetNumberIssue } from '#lib/addresses/streetNumber.js'
 import { loadAddressNames, setAddressName } from '#lib/addresses/nameCatalogue.js'
 import { normalizeNameSearch } from '#lib/addresses/nameSearch.js'
+import FloorStack from './FloorStack.svelte'
+import FloorTypeSelect from './FloorTypeSelect.svelte'
 import AddressDisplayField from './AddressDisplayField.svelte'
 import { ADDRESS_BLOCK_TYPES } from '@saanseoi/address/content'
 import AddressReadOnly from './AddressReadOnly.svelte'
@@ -92,7 +95,10 @@ import WarningIcon from 'virtual:icons/lucide/triangle-alert'
 import SimpleTooltip from '#lib/bits/core/tooltip/SimpleTooltip.svelte'
 import PanelLeftIcon from 'virtual:icons/lucide/panel-left'
 // ADDRESS
-import { fillBuildingDetails } from '#lib/addresses/buildingSelection.js'
+import {
+  buildingSelectionMode,
+  fillBuildingDetails,
+} from '#lib/addresses/buildingSelection.js'
 import {
   loadBuildingDetails,
   type BuildingDetails,
@@ -124,13 +130,15 @@ import {
   getStructuredAddressType,
   addressUnitReference,
   addressFloorReference,
+  featureLevels,
+  setFeatureLevels,
   setAddressFloorReference,
   customAddressType,
   setCustomAddressUnit,
 } from '#lib/addresses/addressExpressions.js'
 import {
-  FLOOR_TYPES,
   UNIT_TYPES,
+  formatFloor,
   parseUnitReference,
   parseFloorReference,
   FloorTypeSchema,
@@ -168,9 +176,13 @@ let {
   locationKind,
   recordPanel,
   locationParts,
-  venueLevelFields,
-  onAddVenueLevel,
+  venueLevels = [],
+  featureFloors = false,
+  venueLevelFields: locationFields,
+  onAddVenueLevel: addLocationLevel,
+  venueAreas,
   identityFields,
+  operatingPeriod,
   afterAccessibility,
   addressOverrideFields,
   displayAddressActions,
@@ -221,10 +233,14 @@ let {
   locationKind?: string
   recordPanel?: Snippet<['details' | 'identifiers']>
   locationParts?: Snippet<['brand' | 'lifecycle']>
+  venueLevels?: import('#lib/locations/venueLevel.js').Level[]
+  featureFloors?: boolean
   venueLevelFields?: Snippet
   onAddVenueLevel?: () => void
+  venueAreas?: import('#lib/locations/venueLevel.js').AreaTarget[]
   identityFields?: Snippet<[boolean]>
   addressOverrideFields?: AddressOverrideFields
+  operatingPeriod?: Snippet
   afterAccessibility?: Snippet<[boolean]>
   displayAddressActions?: Snippet
   streetAddresses?: Snippet<[string[]]>
@@ -575,7 +591,8 @@ async function selectBuilding(
   selectedBuilding = null
   buildingFailed = false
   const release = record?.release
-  buildingLoading = Boolean(release)
+  const mode = buildingSelectionMode(address, locationKind)
+  buildingLoading = Boolean(release && mode !== 'name')
   const previous = address
   const selectedAddress = setAddressName(address, 'buildingName', record)
   const selectionSignature = (draft: FeatureAddress): string =>
@@ -586,7 +603,7 @@ async function selectBuilding(
     )
   const expectedSelection = selectionSignature(selectedAddress)
   onChange(selectedAddress)
-  if (!record || !release) return
+  if (!record || !release || mode === 'name') return
   try {
     const [details, streets] = await Promise.all([
       loadBuildingDetails(record.id, release),
@@ -597,7 +614,10 @@ async function selectBuilding(
       selectionSignature(address) !== expectedSelection
     )
       return
-    const mismatch = buildingDiffersFromLocation(record, details, previous)
+    // Address enrichment never proposes replacing an establishment with its building.
+    const mismatch =
+      buildingSelectionMode(address, locationKind) === 'association' &&
+      buildingDiffersFromLocation(record, details, previous)
     const currentName = currentBuildingLabel(previous)
     const names = {
       ...record.names,
@@ -849,17 +869,23 @@ function normalizeFloorInput(locale: LocaleKey): void {
   explicitFloorType = parsed.floorType
   floorDraft = parsed.floorRef
   onChange(setAddressFloorReference(address, parsed.floorRef, parsed.floorType))
-  if (parsed.extracted) {
-    floorNotice = m.address_floor_type_inferred({
-      type: addressTerm(floorTerms[parsed.floorType], locale),
-    })
-    floorNoticeOpen = true
-    clearTimeout(floorNoticeTimer)
-    floorNoticeTimer = setTimeout(() => {
-      floorNoticeOpen = false
-      floorNotice = ''
-    }, 5000)
-  }
+  if (parsed.extracted) explainFloor(parsed.floorType, locale)
+}
+
+/** Explain the type extracted from a pasted floor expression.
+ * @param type Inferred type. @param locale Active display language.
+ * @returns Nothing.
+ */
+function explainFloor(type: FloorType, locale: LocaleKey): void {
+  floorNotice = m.address_floor_type_inferred({
+    type: addressTerm(floorTerms[type], locale),
+  })
+  floorNoticeOpen = true
+  clearTimeout(floorNoticeTimer)
+  floorNoticeTimer = setTimeout(() => {
+    floorNoticeOpen = false
+    floorNotice = ''
+  }, 5000)
 }
 let referenceDrafts = $state<Record<string, string | undefined>>({})
 let referenceNotice = $state<Record<string, string>>({})
@@ -949,6 +975,31 @@ const labels = $derived<Record<EditableAddressField, string>>({
 const hasStructuredAddress = $derived(
   buildingStreets.length > 0 || hasStructuredAddressComponents(address),
 )
+let floorRoot = $state<HTMLFieldSetElement>()
+const featureRows = $derived(featureFloors && isEditing ? featureLevels(address) : [])
+const venueLevelFields = $derived(
+  featureFloors &&
+    isEditing &&
+    (featureRows.length || address.unitDetails?.floorRef === null)
+    ? featureFloorFields
+    : locationFields,
+)
+const onAddVenueLevel = $derived(featureFloors ? addFeatureLevel : addLocationLevel)
+
+/** Append a blank row without reordering the input before blur.
+ * @returns Completion after focusing the new reference.
+ */
+async function addFeatureLevel(): Promise<void> {
+  if (featureRows.length >= 100) return
+  onChange(
+    setFeatureLevels(address, [...featureRows, { floorType: 'F', floorRef: '' }]),
+  )
+  await tick()
+  floorRoot
+    ?.querySelectorAll<HTMLInputElement>('input[aria-label]')
+    .item(featureRows.length - 1)
+    ?.focus()
+}
 const availableFields = $derived(
   EDITABLE_ADDRESS_FIELDS.filter(
     field =>
@@ -976,11 +1027,12 @@ const visibleFields = $derived(
         Object.values(address.accessHints ?? {}).some(value => value?.trim())) ||
       locales.some(
         locale =>
+          ownsAddressComponent(originalSource?.(), address, locale, field) ||
           Boolean(addressComponentValue(address, locale, field)) ||
           (sharedAddress &&
             Boolean(addressOriginal(originalSource?.(), address, locale, field))) ||
           (!dismissedFields[field] &&
-            !['buildingName', 'streetName'].includes(field) &&
+            !['buildingName', 'streetName', 'premisesName'].includes(field) &&
             Object.hasOwn(address.overrides[ADDRESS_LOCALES[locale]] ?? {}, field) &&
             address.overrides[ADDRESS_LOCALES[locale]]?.[field] !== null),
       ),
@@ -989,13 +1041,18 @@ const visibleFields = $derived(
 $effect(() => {
   hasAvailableParts =
     Boolean(locationParts) ||
-    visibleFields.length < availableFields.length ||
+    addableAddressParts.length > 0 ||
+    canAddAccessHint ||
     canAddAccessibility ||
     Boolean(contactOptions.length || offerBrand)
 })
 const addableAddressParts = $derived(
   availableFields.filter(
-    field => field !== 'accessHint' && !visibleFields.includes(field),
+    field =>
+      field !== 'accessHint' &&
+      (field === 'floorExpression' && (venueLevelFields || onAddVenueLevel)
+        ? Boolean(onAddVenueLevel)
+        : !visibleFields.includes(field)),
   ),
 )
 const canAddAccessHint = $derived(
@@ -1069,31 +1126,41 @@ const primaryFirstLocales = $derived(
     ? nameLocales(shownLocales, currentNameLocale)
     : nameLocales(selectedLocales, currentNameLocale).slice(0, 1),
 )
+// Order visible viewer rows without reselecting languages hidden in the toolbar.
+const viewerLocales = $derived(translations ? primaryFirstLocales : shownLocales)
+const viewerPrimary = $derived(translations ? currentNameLocale : selectedLocales[0])
 // Only omit the locale used by the linked header. Equal spellings across recorded locales are intentional.
 const viewerNameRows = $derived.by(() => {
   if (isEditing || !translations || !identityFields) return []
   const headerLocale = locationNames[currentNameLocale]
     ? currentNameLocale
     : Object.keys(locationNames)[0]
-  return shownLocales.flatMap(tag => {
+  return viewerLocales.flatMap(tag => {
     const value = locationNames[tag]?.trim()
     return value && tag !== headerLocale ? [{ tag, value }] : []
   })
 })
-// Show translated display text alongside structured parts; retain the primary only when no header displays it.
+// Show all display languages together. In single-language mode the header can carry the primary.
 const displayAddressRows = $derived(
-  shownLocales.flatMap(tag => {
+  viewerLocales.flatMap(tag => {
     const locale = addressLocaleKey(tag)
     const value =
       primaryDisplay?.(tag) ??
       (locale
-        ? getAddressDisplay(address, locale, divisions, locationKind)
+        ? getAddressDisplay(
+            address,
+            locale,
+            divisions,
+            locationKind,
+            coordinates,
+            venueLevels,
+          )
         : additionalLocaleValue(tag, 'formattedAddress'))
     return value.trim() ? [{ tag, value }] : []
   }),
 )
 const viewerDisplayAddressRows = $derived(
-  hideDisplayAddress || hasStructuredAddress
+  !translations && (hideDisplayAddress || hasStructuredAddress)
     ? displayAddressRows.filter(({ tag }) => tag !== selectedLocales[0])
     : displayAddressRows,
 )
@@ -1248,7 +1315,11 @@ const visibleGroups = $derived(
     .map(group => ({
       ...group,
       streetSection: group.fields.includes('streetName'),
-      fields: group.fields.filter(field => visibleFields.includes(field)),
+      fields: group.fields.filter(
+        field =>
+          visibleFields.includes(field) ||
+          (field === 'floorExpression' && isEditing && venueLevelFields),
+      ),
     }))
     .filter(
       group =>
@@ -1482,6 +1553,7 @@ function blockTypeFirst(locale: LocaleKey): boolean {
   {/if}
   {#if field === 'buildingName' ||
     field === 'streetName' ||
+    field === 'premisesName' ||
     !replacingNames[`${locale}-${field}`] ||
     !addressComponentValue(address, locale, field)}
     {#if field !== 'formattedAddress'}
@@ -1552,6 +1624,19 @@ function blockTypeFirst(locale: LocaleKey): boolean {
   {/if}
 {/snippet}
 
+{#snippet featureFloorFields()}
+  <FloorStack
+    bind:root={floorRoot}
+    levels={featureRows}
+    onInfer={type => explainFloor(type, getLocaleKey())}
+    onChange={rows => onChange(setFeatureLevels(address, rows))}
+  >
+    {#snippet actions()}
+      {@render fieldAction('floorExpression', getLocaleKey())}
+    {/snippet}
+  </FloorStack>
+{/snippet}
+
 {#snippet addDetails()}
   {#if addableAddressParts.length}
     <fieldset class="min-w-0">
@@ -1561,7 +1646,9 @@ function blockTypeFirst(locale: LocaleKey): boolean {
       <div class="flex flex-wrap gap-2">
         {#each addableAddressParts as field}
           <Button
-            text={labels[field]}
+            text={field === 'floorExpression' && onAddVenueLevel
+              ? m.address_add_floor()
+              : labels[field]}
             type="button"
             size="sm"
             style="outline"
@@ -1758,14 +1845,53 @@ function blockTypeFirst(locale: LocaleKey): boolean {
   bind:this={editorRoot}
 >
   <MultilingualReviewPanel review={accessReview} />
+  {#snippet areaSection()}
+    {#if venueAreas?.length}
+      <section
+        class="col-span-6 min-w-0 space-y-1"
+        aria-label={m.address_division_area()}
+        data-venue-areas
+      >
+        <h2 class="flex min-h-10 items-center text-lg font-semibold">
+          {m.address_division_area()}
+        </h2>
+        <ul class="border-border/70 divide-border/60 divide-y rounded-xl border">
+          {#each venueAreas as area (area.id)}
+            <li
+              class="min-w-0 px-4 py-4 break-words whitespace-normal"
+              data-area-id={area.id}
+            >
+              {area.names[viewerPrimary] ||
+                area.names.en ||
+                Object.values(area.names).find(Boolean)}
+              {#if area.level}
+                <span class="text-muted-foreground">
+                  · {formatFloor(area.level, getLocaleKey())}</span
+                >
+              {/if}
+            </li>
+          {/each}
+        </ul>
+      </section>
+    {/if}
+  {/snippet}
+  {#if !isEditing}
+    {@render areaSection()}
+  {/if}
   <div
     class="flex min-h-10 flex-wrap items-center justify-between gap-2 {splitColumns &&
     isEditing
       ? 'mb-2!'
       : ''}"
   >
-    <h2 class="shrink-0 text-lg font-semibold">
-      {splitColumns ? m.feature_location_title() : m.feature_address_title()}
+    <h2
+      class={recordPanel
+        ? 'flex min-h-10 shrink-0 items-center gap-2 text-lg font-semibold'
+        : 'shrink-0 text-lg font-semibold'}
+    >
+      {#if recordPanel}
+        <AddressIcon class="text-primary size-5 shrink-0" aria-hidden="true" />
+      {/if}{splitColumns ? m.feature_location_title() : m.feature_address_title()}
     </h2>
     <div class="flex min-w-0 flex-[1_1_30rem] items-center gap-2 overflow-x-auto">
       {@render identityControls?.()}
@@ -1851,14 +1977,16 @@ function blockTypeFirst(locale: LocaleKey): boolean {
   {/snippet}
   {#if !isEditing}
     <AddressReadOnly
+      {venueLevels}
+      multilingual={translations}
       nameRows={viewerNameRows}
       {animateLocales}
       {divisions}
       {locationKind}
       {addressOverrideFields}
       {address}
-      locales={shownLocales.map(tag => ({ tag, key: addressLocaleKey(tag) }))}
-      primaryLocale={selectedLocales[0]}
+      locales={viewerLocales.map(tag => ({ tag, key: addressLocaleKey(tag) }))}
+      primaryLocale={viewerPrimary}
       additionalValue={additionalLocaleValue}
       groups={fieldGroups}
       {buildingStreets}
@@ -1866,10 +1994,9 @@ function blockTypeFirst(locale: LocaleKey): boolean {
       {displayStale}
       {labels}
     />
-    {@render venueLevelFields?.()}
     {@render emptyAddressHelp()}
     {#if showAccessHints && locationKind !== 'address'}
-      {#each shownLocales as tag (tag)}
+      {#each viewerLocales as tag (tag)}
         {@const hint = accessHintValue(tag)}
         {#if hint}
           <p
@@ -1879,7 +2006,7 @@ function blockTypeFirst(locale: LocaleKey): boolean {
             lang={tag}
             class="text-muted-foreground flex items-baseline gap-2 text-sm"
           >
-            {#if tag !== selectedLocales[0]}
+            {#if tag !== viewerPrimary}
               <span class="shrink-0 font-mono text-xs">{shortLocaleLabel(tag)}</span>
             {/if}
             <span class="min-w-0 break-words whitespace-normal">{hint}</span>
@@ -1954,6 +2081,7 @@ function blockTypeFirst(locale: LocaleKey): boolean {
         {/if}
       {/snippet}
       {@render positionHeading('geometry')}
+      {@render areaSection()}
       <!-- A single grid owns the entire Address hit area, including margins and gaps. -->
       <div
         data-address-section
@@ -1988,6 +2116,7 @@ function blockTypeFirst(locale: LocaleKey): boolean {
                   >
                   {#if locale}
                     <AddressDisplayField
+                      {venueLevels}
                       {coordinates}
                       stale={displayStale}
                       {locationKind}
@@ -2026,7 +2155,6 @@ function blockTypeFirst(locale: LocaleKey): boolean {
             {@render emptyAddressHelp()}
           </div>
         {/if}
-        {@render venueLevelFields?.()}
         {#each visibleGroups as {
           fields: group,
           title,
@@ -2117,12 +2245,14 @@ function blockTypeFirst(locale: LocaleKey): boolean {
                     >
                       {#if !rowLocale && group[0] !== 'accessHint'}
                         {#if rowIndex === 0}
-                          {#each group.filter(field =>
-                            [
-                              'floorExpression',
-                              'unitExpression',
-                              'buildingNumberExpression',
-                            ].includes(field),
+                          {#each group.filter(
+                            field =>
+                              !(field === 'floorExpression' && venueLevelFields) &&
+                              [
+                                'floorExpression',
+                                'unitExpression',
+                                'buildingNumberExpression',
+                              ].includes(field),
                           ) as field (field)}
                             <label class="flex min-w-0 flex-col gap-2"
                               ><span class="text-sm font-medium">{labels[field]}</span>
@@ -2193,7 +2323,11 @@ function blockTypeFirst(locale: LocaleKey): boolean {
                             field === 'floorExpression' || field === 'unitExpression'}
                           {@const shared =
                             structured || field === 'buildingNumberExpression'}
-                          {#if field === 'accessHint'}
+                          {#if field === 'floorExpression' && venueLevelFields}
+                            {#if rowIndex === 0}
+                              {@render venueLevelFields()}
+                            {/if}
+                          {:else if field === 'accessHint'}
                             <fieldset
                               class="w-full min-w-0 @min-[500px]:w-[calc(50%-0.5rem)]"
                             >
@@ -2444,6 +2578,7 @@ function blockTypeFirst(locale: LocaleKey): boolean {
                                   >
                                     {#if field === 'formattedAddress'}
                                       <AddressDisplayField
+                                        {venueLevels}
                                         scrollWhenConstrained={Boolean(
                                           showDisplayActions,
                                         )}
@@ -2463,7 +2598,8 @@ function blockTypeFirst(locale: LocaleKey): boolean {
                                         {onChange}
                                       />
                                     {:else if field === 'streetName' ||
-                                      field === 'buildingName'}
+                                      field === 'buildingName' ||
+                                      field === 'premisesName'}
                                       {@const sourceLocales = locales.filter(
                                         source =>
                                           source !== locale &&
@@ -2546,13 +2682,16 @@ function blockTypeFirst(locale: LocaleKey): boolean {
                                             ? onBuildingNameBlur
                                             : undefined}
                                           {locale}
-                                          detached={address.detachedNames?.[field]?.[
-                                            ADDRESS_LOCALES[locale]
-                                          ] === value}
+                                          detached={field !== 'premisesName' &&
+                                            address.detachedNames?.[field]?.[
+                                              ADDRESS_LOCALES[locale]
+                                            ] === value}
                                           showLocale={false}
                                           family={field === 'streetName'
                                             ? 'streets'
-                                            : 'buildings'}
+                                            : field === 'premisesName'
+                                              ? 'complexes'
+                                              : 'buildings'}
                                           {value}
                                           label={labels[field]}
                                           onCustom={text => {
@@ -2629,32 +2768,16 @@ function blockTypeFirst(locale: LocaleKey): boolean {
                                         />
                                       {/if}
                                       {#if field === 'floorExpression'}
-                                        <SelectField
-                                          contentClass={addressSelectContentClass}
+                                        <FloorTypeSelect
                                           id="address-floorExpression-type"
-                                          triggerAttrs={{
-                                            id: 'address-floorExpression-type',
-                                            'aria-label':
-                                              m.feature_address_floor_type(),
-                                          }}
-                                          triggerClass="h-12 min-h-12 w-auto! gap-2 rounded-md bg-panel! text-foreground! [&_*]:text-foreground! px-2"
-                                          class={String.raw`w-max shrink-0 gap-0! [&_.bits-form\_\_label]:hidden`}
-                                          isEditing={true}
-                                          items={FLOOR_TYPES.map(code => ({
-                                            value: code,
-                                            label: addressTerm(
-                                              floorTerms[code],
-                                              locale,
-                                            ),
-                                          }))}
+                                          {locale}
                                           value={getStructuredAddressType(
                                             address,
                                             field,
                                           )}
-                                          onValueChange={code => {
+                                          onChange={code => {
                                             clearTimeout(floorInputTimer)
-                                            explicitFloorType =
-                                              FloorTypeSchema.parse(code)
+                                            explicitFloorType = code
                                             const reference =
                                               floorDraft ??
                                               addressFloorReference(address, locale)
@@ -3010,6 +3133,12 @@ function blockTypeFirst(locale: LocaleKey): boolean {
                                     {#if field !== 'formattedAddress'}
                                       <ProviderOriginalDot
                                         {field}
+                                        compareAddress={ownsAddressComponent(
+                                          originalSource?.(),
+                                          address,
+                                          locale,
+                                          field,
+                                        )}
                                         shared={originalSource?.()?.shared}
                                         original={addressOriginal(
                                           originalSource?.(),
@@ -3033,6 +3162,11 @@ function blockTypeFirst(locale: LocaleKey): boolean {
                             </fieldset>
                           {/if}
                         {/each}
+                      {/if}
+                      {#if !rowLocale &&
+                        rowIndex === 0 &&
+                        group.includes('floorExpression')}
+                        {@render venueLevelFields?.()}
                       {/if}
                     </div>
                     {#if showDisplayActions}
@@ -3062,7 +3196,9 @@ function blockTypeFirst(locale: LocaleKey): boolean {
                 />
               {/if}
             {/if}
-            {#if group.includes('buildingName') && selectedBuilding?.mismatch}
+            {#if group.includes('buildingName') &&
+              selectedBuilding?.mismatch &&
+              (locationKind ?? address.association?.kind) !== 'establishment'}
               <div
                 role="status"
                 aria-live="polite"
@@ -3109,6 +3245,7 @@ function blockTypeFirst(locale: LocaleKey): boolean {
       {@render addDetails()}
     {/if}
   {/if}
+  {@render operatingPeriod?.()}
   <div class="group/transfer contents">
     {#if isEditing && showAccessibility && ownsAccessibility}
       <LocationTransfer field="accessibility" label={m.accessibility_title()} />
@@ -3132,9 +3269,13 @@ function blockTypeFirst(locale: LocaleKey): boolean {
         {/key}
       </div>
     {:else if accessibilityVisible && accessibilityLocationId}
-      <div id={`${uid}-accessibility`}>
+      <div
+        id={`${uid}-accessibility`}
+        class={recordPanel && !isEditing ? 'has-[section]:pt-5' : ''}
+      >
         {#key accessibilityLocationId}
           <LocationAccessibility
+            standalone={Boolean(recordPanel)}
             readOnly={true}
             onRemove={isEditing
               ? () => {
@@ -3151,7 +3292,11 @@ function blockTypeFirst(locale: LocaleKey): boolean {
     {/if}
   </div>
   {#if afterAccessibility}
-    <div class="grid grid-cols-6 items-start gap-x-4 gap-y-6">
+    <div
+      class="grid grid-cols-6 items-start gap-x-4 gap-y-6 {recordPanel && !isEditing
+        ? 'has-[section]:pt-5'
+        : ''}"
+    >
       {@render afterAccessibility(translations)}
     </div>
   {/if}

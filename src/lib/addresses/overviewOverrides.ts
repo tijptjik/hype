@@ -47,6 +47,9 @@ export function acceptedAddressOverrides(
     effective === source
   )
     return fields
+  // A structured type can be overridden even when both rendered references are blank.
+  const local = effective.authored?.unit ?? effective.canonical?.content.unit
+  const shared = source.authored?.unit ?? source.canonical?.content.unit
   const before = { ...emptyFeatureAddress(), source }
   const after = { ...emptyFeatureAddress(), source: effective }
   for (const key of Object.keys(ADDRESS_LOCALES) as LocaleKey[]) {
@@ -57,8 +60,20 @@ export function acceptedAddressOverrides(
           Boolean(effective.displayOverrides?.[tag]) &&
           effective.displayOverrides?.[tag] !== source.displayOverrides?.[tag]
         )
+      if (
+        field === 'unitExpression' &&
+        (local?.unitType !== shared?.unitType || local?.unitRef !== shared?.unitRef)
+      )
+        return true
+      if (
+        field === 'floorExpression' &&
+        (local?.floorType !== shared?.floorType || local?.floorRef !== shared?.floorRef)
+      )
+        return true
+      if (field === 'unitPortion' && local?.unitPortion !== shared?.unitPortion)
+        return true
       const value = addressComponentValue(after, key, field)
-      return value && value !== addressComponentValue(before, key, field)
+      return value !== addressComponentValue(before, key, field)
     })
     if (changed.length) fields[tag] = [...new Set([...(fields[tag] ?? []), ...changed])]
   }
@@ -86,15 +101,8 @@ export function showsAddressOverride(
   return rows.some(({ tag }) => {
     const locale = tag.toLowerCase()
     if (linked[locale]?.includes(field)) return true
-    if (address.overrides[locale]?.[field] == null) return false
-    const key = (Object.keys(ADDRESS_LOCALES) as LocaleKey[]).find(
-      key => ADDRESS_LOCALES[key] === locale,
-    )
-    return (
-      !key ||
-      field === 'formattedAddress' ||
-      componentDiffers(address, resetAddressComponent(address, field), key, field)
-    )
+    // Explicit edits retain ownership even when the linked text catches up.
+    return address.overrides[locale]?.[field] != null
   })
 }
 

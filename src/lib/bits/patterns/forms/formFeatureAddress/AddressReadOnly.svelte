@@ -3,6 +3,7 @@
 import ProviderOriginalDot from '#lib/bits/patterns/forms/localLocationAddress/ProviderOriginalDot.svelte'
 import {
   getOriginals,
+  ownsAddressComponent,
   addressOriginal,
 } from '#lib/bits/patterns/forms/localLocationAddress/originals.js'
 const originalSource = getOriginals()
@@ -35,6 +36,7 @@ import {
   primaryBuildingStreet,
   type BuildingStreet,
 } from '#lib/locations/buildingStreetAddresses.js'
+import { displayFloors, type Level } from '#lib/addresses/levels.js'
 import { formatFloor } from '#lib/addresses/address3d.js'
 // TYPES
 import type { AddressOverrideFields } from '#lib/addresses/overviewOverrides.js'
@@ -43,6 +45,7 @@ import type { EditableAddressField } from '#lib/addresses/addressExpressions.js'
 import type { LocaleKey } from '#lib/types.js'
 
 let {
+  multilingual = false,
   animateLocales = true,
   divisions = [],
   locationKind,
@@ -52,13 +55,16 @@ let {
   additionalValue,
   groups,
   labels,
+  venueLevels = [],
   buildingStreets = [],
   nameRows = [],
   displayRows = [],
   displayStale = false,
   addressOverrideFields,
 }: {
+  multilingual?: boolean
   animateLocales?: boolean
+  venueLevels?: readonly Level[]
   buildingStreets?: BuildingStreet[]
   nameRows?: { tag: string; value: string }[]
   displayRows?: { tag: string; value: string }[]
@@ -123,10 +129,13 @@ const sections = $derived(
                 {
                   field: 'streetName' as const,
                   shared: false,
-                  values: names.filter(
-                    (name, index) =>
-                      names.findIndex(other => other.value === name.value) === index,
-                  ),
+                  values: multilingual
+                    ? names
+                    : names.filter(
+                        (name, index) =>
+                          names.findIndex(other => other.value === name.value) ===
+                          index,
+                      ),
                 },
               ],
             }
@@ -135,25 +144,47 @@ const sections = $derived(
       ]
     }
     const fields = group.fields.flatMap(field => {
-      // Match the editor's shared fields; localized names retain only distinct values.
+      // Keep the editor preview compact while showing each language in the viewer.
       const shared =
         field === 'buildingNumberExpression' ||
         field === 'floorExpression' ||
         field === 'unitExpression'
-      const seen = new Set<string>()
-      const values = locales.flatMap(({ tag, key }) => {
-        const value = key
-          ? field === 'floorExpression' &&
+      const rows = locales.map(({ tag, key }) => {
+        let value = key
+          ? addressComponentValue(address, key, field)
+          : additionalValue(tag, field)
+        // Reuse the Unit details slot for operational floors, including levels-only addresses.
+        if (key && field === 'floorExpression') {
+          if (address.unitDetails?.levels)
+            value = displayFloors(address.unitDetails.levels, key)
+          else if (
             address.unitDetails &&
             Object.hasOwn(address.unitDetails, 'floorRef')
-            ? formatFloor(address.unitDetails, key)
-            : addressComponentValue(address, key, field)
-          : additionalValue(tag, field)
-        const normalized = value.trim()
-        if (!normalized || seen.has(normalized) || (shared && seen.size)) return []
-        seen.add(normalized)
-        return [{ tag, value }]
+          )
+            value = formatFloor(address.unitDetails, key)
+          if (venueLevels.length) value = displayFloors(venueLevels, key, value)
+        }
+        return { tag, value }
       })
+      // Prefer each localized expression. Only reuse shared parts or a bare block identifier.
+      const fallback = multilingual
+        ? rows.find(({ value }) =>
+            shared
+              ? value.trim()
+              : field === 'blockExpression' && /^[A-Z0-9-]+$/i.test(value),
+          )?.value
+        : undefined
+      const values = rows.flatMap(({ tag, value }) => {
+        if (value.trim()) return [{ tag, value }]
+        return fallback ? [{ tag, value: fallback }] : []
+      })
+      // Keep a cleared or blank owned component reachable for comparison.
+      if (!values.length) {
+        const owned = locales.find(({ key }) =>
+          ownsAddressComponent(originalSource?.(), address, key, field),
+        )
+        if (owned) values.push({ tag: owned.tag, value: '' })
+      }
       return values.length ? [{ field, values, shared }] : []
     })
     return fields.length
@@ -223,7 +254,7 @@ const sections = $derived(
               lang={tag}
               class="flex min-w-0 items-baseline gap-2 text-sm leading-relaxed font-medium"
             >
-              {#if names || tag !== primaryLocale}
+              {#if tag !== primaryLocale}
                 <span class="text-muted-foreground shrink-0 font-mono text-xs"
                   >{shortLocaleLabel(tag)}</span
                 >
@@ -234,8 +265,14 @@ const sections = $derived(
                 >
               {:else}
                 <span class="min-w-0 break-words whitespace-normal"
-                  >{value}<ProviderOriginalDot
+                  >{value || m.feature_title_no_value()}<ProviderOriginalDot
                     field="formattedAddress"
+                    compareAddress={ownsAddressComponent(
+                      originalSource?.(),
+                      address,
+                      locales.find(item => item.tag === tag)?.key,
+                      'formattedAddress',
+                    )}
                     shared={originalSource?.()?.shared}
                     original={addressOriginal(
                       originalSource?.(),
@@ -285,7 +322,24 @@ const sections = $derived(
               class="grid min-w-0 grid-cols-1 gap-x-6 gap-y-3 @min-[24rem]:grid-cols-2"
             >
               {#each row.fields as { field, values, shared } (field)}
-                <div class="min-w-0" data-address-part={field}>
+                <!-- Keep all locale evidence for the override indicator, even for shared numbers. -->
+                {@const visibleValues =
+                  multilingual && field === 'buildingNumberExpression'
+                    ? values.filter(
+                        ({ value }, index) =>
+                          values.findIndex(row => row.value.trim() === value.trim()) ===
+                          index,
+                      )
+                    : values}
+                {@const singleNumber =
+                  field === 'buildingNumberExpression' && visibleValues.length === 1}
+                <div
+                  class="min-w-0"
+                  data-address-part={field}
+                  data-venue-levels={field === 'floorExpression' && venueLevels.length
+                    ? ''
+                    : undefined}
+                >
                   <dt class="text-muted-foreground mb-1 text-xs">
                     {labels[field]}{@render overrideDot(field, values)}
                     {#if row.primary && field === 'buildingNumberExpression'}
@@ -294,7 +348,7 @@ const sections = $derived(
                       >
                     {/if}
                   </dt>
-                  {#each values as { tag, value } (tag)}
+                  {#each visibleValues as { tag, value } (tag)}
                     <dd
                       animate:flip={{ duration }}
                       transition:slide={{
@@ -304,14 +358,22 @@ const sections = $derived(
                       lang={tag}
                       class="text-foreground flex min-w-0 items-baseline gap-2 text-base leading-relaxed font-medium"
                     >
-                      {#if !shared && tag !== primaryLocale}
+                      {#if tag !== primaryLocale &&
+                        !singleNumber &&
+                        (multilingual || !shared)}
                         <span class="text-muted-foreground shrink-0 font-mono text-xs"
                           >{shortLocaleLabel(tag)}</span
                         >
                       {/if}
                       <span class="min-w-0 break-words whitespace-normal"
-                        >{value}<ProviderOriginalDot
+                        >{value || m.feature_title_no_value()}<ProviderOriginalDot
                           {field}
+                          compareAddress={ownsAddressComponent(
+                            originalSource?.(),
+                            address,
+                            locales.find(item => item.tag === tag)?.key,
+                            field,
+                          )}
                           shared={originalSource?.()?.shared}
                           original={addressOriginal(
                             originalSource?.(),

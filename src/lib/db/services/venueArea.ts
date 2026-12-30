@@ -1,7 +1,7 @@
 // DRIZZLE
 import { sql } from 'drizzle-orm'
 // ADDRESS
-import { areaAddress, VenueLevel } from '#lib/locations/venueLevel.js'
+import { areaAddress, VenueLevel, VenueLevelEdits } from '#lib/locations/venueLevel.js'
 // IDENTITY
 import { nanoid } from 'nanoid'
 // VALIDATION
@@ -253,10 +253,7 @@ export async function saveArea(
 
 export const VenueLevelsInput = VenueScope.extend({
   version: z.number().int().nonnegative(),
-  levels: z
-    .array(VenueLevel)
-    .max(100)
-    .refine(rows => new Set(rows.map(row => JSON.stringify(row))).size === rows.length),
+  levels: VenueLevelEdits,
 })
 
 /** Append a scoped list of discrete levels under the same authority as Area editing.

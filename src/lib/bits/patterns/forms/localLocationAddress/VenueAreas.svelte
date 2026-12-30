@@ -1,6 +1,12 @@
 <script lang="ts">
+// ICONS
+import PlusIcon from 'virtual:icons/lucide/plus'
 // SVELTE
 import { tick } from 'svelte'
+// I18N
+import { getLocaleKey, m } from '#lib/i18n.js'
+// COMPONENTS
+import LocationIcon from '#lib/bits/custom/locationIcon/LocationIcon.svelte'
 // API
 import { getVenueAreas, saveVenueArea } from '#lib/api/venueArea.remote.js'
 // DOMAIN
@@ -11,11 +17,13 @@ import { recordedBuildingName } from '#lib/locations/kinds.i18n.js'
 let {
   venueId,
   organisationId,
+  disabled = false,
   editing = false,
   areaId,
 }: {
   venueId: string
   organisationId: string | null
+  disabled?: boolean
   editing?: boolean
   areaId?: string
 } = $props()
@@ -29,22 +37,22 @@ let failure = $state('')
 
 let newName = $state<HTMLInputElement>()
 
-/** Expose the authorized Fields actions only after the scoped query completes.
+/** Show creation only after the scoped query completes.
  * @returns Whether this editor can manage the establishment.
  */
-export function canManage(): boolean {
-  return editing && Boolean(query.current?.canEdit)
+function canManage(): boolean {
+  return editing && !areaId && Boolean(query.current?.canEdit)
 }
-/** Prevent an active child edit from being discarded by another Fields action.
+/** Prevent an active child edit from being discarded by another creation action.
  * @returns Whether creation is unavailable.
  */
-export function isBusy(): boolean {
-  return busy || Boolean(draft)
+function isBusy(): boolean {
+  return disabled || busy || Boolean(draft)
 }
-/** Start an independent Area draft from the Location Fields rail.
+/** Start an independent Area draft beside the Areas heading.
  * @returns Completion once the first name is focused.
  */
-export async function addArea(): Promise<void> {
+async function addArea(): Promise<void> {
   if (!canManage() || isBusy()) return
   edit()
   await tick()
@@ -110,55 +118,92 @@ async function save(): Promise<void> {
 }
 </script>
 {#await query}
-  <div class="bg-muted h-16 animate-pulse rounded-lg" aria-busy="true"></div>
+  <div
+    class="col-span-full grid grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))] gap-3"
+    aria-busy="true"
+  >
+    {#each [1, 2, 3] as placeholder (placeholder)}
+      <div class="bg-muted h-32 animate-pulse rounded-xl"></div>
+    {/each}
+  </div>
 {:then data}
-  {#if data.areas.length || (editing && draft)}
-    <section class="col-span-full min-w-0 space-y-3" data-venue-areas>
-      <div class="flex items-center justify-between gap-3">
-        <h3 class="text-lg font-semibold">{areaId ? 'Area' : 'Areas'}</h3>
+  {#if data.areas.length || canManage()}
+    <section class="col-span-full min-w-0 space-y-2" data-venue-areas>
+      <div class="flex min-h-10 items-center gap-2">
+        <h3 class="flex min-h-10 items-center gap-2 text-lg font-semibold">
+          <LocationIcon kind="area" class="text-primary size-5" aria-hidden="true" />
+          {areaId ? 'Area' : 'Areas'}
+        </h3>
+        {#if canManage()}
+          <button
+            type="button"
+            class="text-primary hover:bg-muted inline-flex min-h-8 items-center gap-1 rounded px-1.5 text-xs font-medium disabled:opacity-40"
+            disabled={isBusy()}
+            onclick={addArea}
+          >
+            <PlusIcon class="size-3.5" aria-hidden="true" />{m.location_contact_new()}
+          </button>
+        {/if}
       </div>
-
-      {#each data.areas.filter(a => !areaId || a.id === areaId) as area (area.id)}
-        <div
-          class="border-border flex items-start justify-between gap-3 rounded-lg border p-4"
-        >
-          <div class="min-w-0 space-y-1 break-words">
-            <a
-              class="font-medium hover:underline"
-              href={`/admin/locations/${area.id}${area.organisationId ? `?organisation=${encodeURIComponent(area.organisationId)}` : ''}`}
-              >{recordedBuildingName(area.names)}</a
-            >
-            <p class="text-muted-foreground text-sm">
-              {area.expired
-                ? 'Placement ended'
-                : `Area address · ${recordedBuildingName(area.address)}`}
-            </p>
+      <div class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))] gap-3">
+        {#each data.areas.filter(a => !areaId || a.id === areaId) as area (area.id)}
+          <!-- The venue supplies the postal address. An Area selects one level, even in a multi-level venue. -->
+          {@const level = area.level && formatFloor(area.level, getLocaleKey())}
+          <article
+            class="border-border bg-panel min-w-0 space-y-2 rounded-xl border p-4"
+          >
+            <div class="flex items-start justify-between gap-2">
+              <a
+                class="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-2 font-medium hover:underline"
+                href={`/admin/locations/${area.id}${area.organisationId ? `?organisation=${encodeURIComponent(area.organisationId)}` : ''}`}
+              >
+                <LocationIcon
+                  kind="area"
+                  class="text-muted-foreground mt-1 size-4"
+                  aria-hidden="true"
+                />
+                <span class="min-w-0 break-words whitespace-normal"
+                  >{recordedBuildingName(area.names)}</span
+                >
+              </a>
+              {#if editing &&
+                data.canEdit &&
+                area.organisationId === organisationId &&
+                !area.expired &&
+                !draft}
+                <button
+                  type="button"
+                  class="text-primary shrink-0 rounded-md px-1 text-sm leading-6 hover:underline"
+                  aria-label={`Edit ${recordedBuildingName(area.names)}`}
+                  onclick={() => edit(area)}
+                >
+                  Edit
+                </button>
+              {/if}
+            </div>
+            {#if area.expired}
+              <p class="text-muted-foreground text-sm">Placement ended</p>
+            {:else if level &&
+              (data.levels.length !== 1 ||
+                formatFloor(data.levels[0], getLocaleKey()) !== level)}
+              <p class="text-primary text-sm font-semibold break-words">{level}</p>
+            {/if}
             {#if area.description}
-              <p class="text-sm whitespace-pre-wrap">{area.description}</p>
+              <p
+                class="text-muted-foreground text-[0.8125rem] leading-5 break-words whitespace-pre-wrap"
+              >
+                {area.description}
+              </p>
             {/if}
             {#if area.geometry}
-              <p class="text-muted-foreground text-xs">
+              <p class="text-muted-foreground text-xs break-words">
                 {area.geometry.type} ·
                 {data.occupancies.find(o => o.id === area.occupancyId)?.label}
               </p>
             {/if}
-          </div>
-          {#if editing &&
-            data.canEdit &&
-            area.organisationId === organisationId &&
-            !area.expired &&
-            !draft}
-            <button
-              type="button"
-              class="text-primary shrink-0 rounded-md px-2 py-1 text-sm"
-              aria-label={`Edit ${recordedBuildingName(area.names)}`}
-              onclick={() => edit(area)}
-            >
-              Edit
-            </button>
-          {/if}
-        </div>
-      {/each}
+          </article>
+        {/each}
+      </div>
       {#if editing && draft}
         <fieldset
           disabled={busy}

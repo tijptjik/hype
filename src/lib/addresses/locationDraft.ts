@@ -182,6 +182,13 @@ export function localAddressContent(draft: FeatureAddress): LocalLocationAddress
         ? (draft.unitDetails.unitPortion ?? null)
         : (content.unit?.unitPortion ?? null),
     }
+    // The shared contract has one scalar slot. Project a localized list as an explicit expression.
+    if (draft.unitDetails.levels) {
+      content.unit.floorType = 'X'
+      content.unit.floorRef = String(
+        getAddressLocale(draft, 'en').floorExpression ?? '',
+      )
+    }
     content.unitI18n = {}
     for (const [tag, corrections] of Object.entries(draft.overrides)) {
       if (

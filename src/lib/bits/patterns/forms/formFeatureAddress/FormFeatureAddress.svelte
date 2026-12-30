@@ -47,7 +47,6 @@ let {
   activeBuildingSource,
   activeLocationNames,
   isLocationReplacementDraft = false,
-  retainedSharedVenue = false,
   onMakeBuildingActive,
   localeState,
   onLocaleStateChange,
@@ -55,7 +54,9 @@ let {
   onBuildingNameBlur,
   onSuggestStreetNumber,
   locationKind,
+  venueAreas,
   identityFields,
+  operatingPeriod,
   afterAccessibility,
   addressOverrideFields,
   identityControls,
@@ -108,7 +109,6 @@ let {
   activeBuildingSource?: BuildingSource
   activeLocationNames?: Record<string, string>
   isLocationReplacementDraft?: boolean
-  retainedSharedVenue?: boolean
   onMakeBuildingActive?: (selection: {
     source: BuildingSource
     address: FeatureAddress
@@ -120,8 +120,10 @@ let {
   onBuildingNameBlur?: () => void
   onSuggestStreetNumber?: () => Promise<string | null>
   locationKind?: string
+  venueAreas?: import('#lib/locations/venueLevel.js').AreaTarget[]
   identityFields?: Snippet<[boolean]>
   addressOverrideFields?: AddressOverrideFields
+  operatingPeriod?: Snippet
   afterAccessibility?: Snippet<[boolean]>
   identityControls?: Snippet
   identityInfo?: Snippet
@@ -300,11 +302,6 @@ $effect(() => {
   coordinateError = ''
 })
 const units = $derived(getAddressUnits(divisionAddress, getLocaleKey()))
-// A pin refinement keeps the accepted venue. Leave stale evidence intact for lookup and save.
-const showStaleNotice = $derived(
-  address.matchStatus === 'stale' &&
-    !(retainedSharedVenue && !isLocationReplacementDraft),
-)
 
 /** Formats the idle field without rounding its editable or stored value.
  * @param value Full-precision coordinate text. @returns A compact coordinate label.
@@ -657,14 +654,15 @@ const markerDiffers = $derived.by(() => {
     {@render locationContent()}
   {/if}
   {#if !hideDetails}
-    {#if coordinateError || message || showStaleNotice}
+    <!-- Keep stale pin evidence for lookup and save. Only show active feedback here. -->
+    {#if coordinateError || message}
       <div class="px-6 py-3">
         {#if coordinateError}
           <p role="alert" class="text-error text-sm">{coordinateError}</p>
         {/if}
-        {#if message || showStaleNotice}
+        {#if message}
           <p role="status" class="text-muted-foreground text-sm">
-            {message || m.feature_address_stale()}
+            {message}
           </p>
         {/if}
       </div>
@@ -818,6 +816,7 @@ const markerDiffers = $derived.by(() => {
       </div>
     {/if}
     <AddressEditorLayout
+      featureFloors={show3dAddressOptions}
       {coordinates}
       {showAddressDetails}
       {showDivisions}
@@ -843,7 +842,9 @@ const markerDiffers = $derived.by(() => {
       ])}
       {identityControls}
       {identityInfo}
+      {venueAreas}
       {identityFields}
+      {operatingPeriod}
       {afterAccessibility}
       {addressOverrideFields}
       {accessibilityDraft}

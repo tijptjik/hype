@@ -1,4 +1,6 @@
 <script lang="ts">
+// ICONS
+import DivisionsIcon from 'virtual:icons/lucide/layers'
 // LOCATION EVIDENCE
 import ProviderOriginalDot from '#lib/bits/patterns/forms/localLocationAddress/ProviderOriginalDot.svelte'
 import { getOriginals } from '#lib/bits/patterns/forms/localLocationAddress/originals.js'
@@ -42,6 +44,7 @@ import type {
 } from '#lib/addresses/divisions.js'
 
 let {
+  standalone = false,
   address,
   coordinates,
   isEditing = false,
@@ -53,6 +56,7 @@ let {
   onToggle,
   class: className = '',
 }: {
+  standalone?: boolean
   class?: string
   stacked?: boolean
   compact?: boolean
@@ -242,7 +246,15 @@ let localityEditor: AddressLocalityEditor | undefined = $state()
   aria-busy={loading}
 >
   <div class="flex min-h-10 items-center justify-between gap-3">
-    <h2 class="text-lg font-semibold">{m.feature_address_divisions()}</h2>
+    <h2
+      class={standalone
+        ? 'flex min-h-10 items-center gap-2 text-lg font-semibold'
+        : 'text-lg font-semibold'}
+    >
+      {#if standalone}
+        <DivisionsIcon class="text-primary size-5 shrink-0" aria-hidden="true" />
+      {/if}{m.feature_address_divisions()}
+    </h2>
     <div class="flex items-center gap-1">
       <SimpleTooltip contentProps={{ role: 'tooltip' }}>
         {#snippet trigger()}

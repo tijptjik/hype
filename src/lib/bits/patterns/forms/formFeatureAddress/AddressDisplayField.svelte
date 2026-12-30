@@ -3,6 +3,7 @@
 import ProviderOriginalDot from '#lib/bits/patterns/forms/localLocationAddress/ProviderOriginalDot.svelte'
 import {
   getOriginals,
+  ownsAddressComponent,
   addressOriginal,
 } from '#lib/bits/patterns/forms/localLocationAddress/originals.js'
 const originalSource = getOriginals()
@@ -41,6 +42,7 @@ import type { LocaleKey } from '#lib/types.js'
 let {
   address,
   displayText,
+  venueLevels,
   locationKind,
   coordinates,
   divisions = [],
@@ -59,6 +61,7 @@ let {
   onChange,
 }: {
   address: FeatureAddress
+  venueLevels?: import('#lib/locations/venueLevel.js').Level[]
   displayText?: string
   coordinates?: readonly number[] | null
   locationKind?: string
@@ -89,7 +92,14 @@ $effect(() => {
 const uid = $props.id()
 const value = $derived(
   displayText ??
-    getAddressDisplay(address, locale, divisions, locationKind, coordinates),
+    getAddressDisplay(
+      address,
+      locale,
+      divisions,
+      locationKind,
+      coordinates,
+      venueLevels,
+    ),
 )
 let copied = $state(false)
 let copyTimer: ReturnType<typeof setTimeout> | undefined
@@ -131,6 +141,7 @@ const custom = $derived(
         divisions,
         locationKind,
         coordinates,
+        venueLevels,
       ),
 )
 let groupWidth = $state(0)
@@ -303,6 +314,12 @@ let input = $state<HTMLTextAreaElement>()
         {#if !showDisplayChoice}
           <ProviderOriginalDot
             field="formattedAddress"
+            compareAddress={ownsAddressComponent(
+              originalSource?.(),
+              address,
+              locale,
+              'formattedAddress',
+            )}
             shared={originalSource?.()?.shared}
             original={addressOriginal(
               originalSource?.(),
@@ -366,7 +383,14 @@ let input = $state<HTMLTextAreaElement>()
     {@const sources = (Object.keys(ADDRESS_LOCALES) as LocaleKey[]).filter(
       source =>
         source !== locale &&
-        getAddressDisplay(address, source, divisions, locationKind, coordinates).trim(),
+        getAddressDisplay(
+          address,
+          source,
+          divisions,
+          locationKind,
+          coordinates,
+          venueLevels,
+        ).trim(),
     )}
     {#if sources.length}
       <div class="pl-20">
@@ -386,6 +410,7 @@ let input = $state<HTMLTextAreaElement>()
               divisions,
               locationKind,
               coordinates,
+              venueLevels,
             )
             const [translated] = await translateText(source, target, [original])
             // A changed address or manual input invalidates this pending translation.
@@ -402,6 +427,7 @@ let input = $state<HTMLTextAreaElement>()
                 divisions,
                 locationKind,
                 coordinates,
+                venueLevels,
               ).trim()
             )
               onChange(

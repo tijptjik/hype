@@ -1,24 +1,13 @@
-// VALIDATION
-import { z } from 'zod'
 // ADDRESS
-import {
-  formatFloor,
-  parseFloorReference,
-  FloorTypeSchema,
-} from '#lib/addresses/address3d.js'
+import { formatFloor, parseFloorReference } from '#lib/addresses/address3d.js'
+import { VenueLevel, type Level } from '#lib/addresses/levels.js'
+export { VenueLevel, VenueLevelEdits, type Level } from '#lib/addresses/levels.js'
 import {
   emptyFeatureAddress,
   type FeatureAddress,
 } from '#lib/addresses/featureAddress.js'
 import { localAddressContent } from '#lib/addresses/locationDraft.js'
 
-export const VenueLevel = z
-  .strictObject({
-    floorType: FloorTypeSchema,
-    floorRef: z.string().trim().max(100),
-  })
-  .refine(v => !!formatFloor(v, 'en'))
-export type Level = z.infer<typeof VenueLevel>
 export type AreaTarget = {
   id: string
   names: Record<string, string>

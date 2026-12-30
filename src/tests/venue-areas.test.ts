@@ -5,9 +5,20 @@ import { DatabaseSync } from 'node:sqlite'
 // TESTS
 import { expect, it } from 'vitest'
 // DOMAIN
-import { areaAddress, commonLevel, parseVenueLevel } from '#lib/locations/venueLevel.js'
+import {
+  featureLevels,
+  setFeatureLevels,
+  resetAddressComponent,
+} from '#lib/addresses/addressExpressions.js'
+import {
+  areaAddress,
+  commonLevel,
+  parseVenueLevel,
+  VenueLevelEdits,
+} from '#lib/locations/venueLevel.js'
 import {
   emptyFeatureAddress,
+  FeatureAddressSchema,
   getAddressDisplay,
 } from '#lib/addresses/featureAddress.js'
 import { locationTaxonomy } from '#lib/locations/taxonomy.js'
@@ -138,4 +149,128 @@ it('stores versioned venue levels separately from Area placement', () => {
   } finally {
     db.close()
   }
+})
+
+it('keeps named floors, ranges and ordered lists distinct through validation and localization', () => {
+  const levels = VenueLevelEdits.parse([
+    { floorType: 'F', floorRef: '３５，GF, ２７ — ２９，31,33' },
+  ])
+  expect(levels.map(level => level.floorRef)).toEqual([
+    '',
+    '27',
+    '28',
+    '29',
+    '31',
+    '33',
+    '35',
+  ])
+  const address = emptyFeatureAddress({
+    en: '33 Wyndham St',
+    'zh-hant': '雲咸街33號',
+    'zh-hans': '云咸街33号',
+  })
+  expect(getAddressDisplay(address, 'en', [], 'establishment', null, levels)).toBe(
+    'G/F, 27-29/F, 31/F, 33/F & 35/F, 33 Wyndham St',
+  )
+  expect(getAddressDisplay(address, 'zhHant', [], 'establishment', null, levels)).toBe(
+    '雲咸街33號地下、27至29樓、31樓、33樓及35樓',
+  )
+  expect(getAddressDisplay(address, 'zhHans', [], 'establishment', null, levels)).toBe(
+    '云咸街33号地下、27至29楼、31楼、33楼及35楼',
+  )
+  address.overrides.en = { formattedAddress: 'Custom' }
+  expect(getAddressDisplay(address, 'en', [], 'establishment', null, levels)).toBe(
+    'Custom',
+  )
+  for (const floorRef of [
+    '5-3',
+    '2,,5',
+    '3-',
+    '3,3',
+    '1-5,5',
+    '1-2-3',
+    '27, GF, G',
+    '1-101',
+    '999999999999999999-9999999999999999999',
+  ]) {
+    expect(VenueLevelEdits.safeParse([{ floorType: 'F', floorRef }]).success).toBe(
+      false,
+    )
+  }
+  expect(
+    VenueLevelEdits.safeParse([...levels, { floorType: 'F', floorRef: '31' }]).success,
+  ).toBe(false)
+})
+
+it('expands mixed floor input and sorts named types before numeric references', () => {
+  const levels = VenueLevelEdits.parse([
+    { floorType: 'F', floorRef: '40-50, GF, 13, LG, UG, M, B, C, P, R, 2' },
+    { floorType: 'X', floorRef: 'Custom' },
+  ])
+  expect(levels.slice(0, 7).map(level => level.floorType)).toEqual([
+    'B',
+    'C',
+    'G',
+    'LG',
+    'UG',
+    'M',
+    'P',
+  ])
+  expect(levels.slice(7, -2).map(level => level.floorRef)).toEqual([
+    '2',
+    '13',
+    ...Array.from({ length: 11 }, (_, i) => String(i + 40)),
+  ])
+  expect(levels.slice(-2).map(level => level.floorType)).toEqual(['R', 'X'])
+})
+
+it('round trips Feature levels and restores the inherited floor on reset', () => {
+  const source = emptyFeatureAddress({ en: 'Main Street' })
+  source.source.authored = {
+    scope: 'unit',
+    i18n: {},
+    unit: {
+      floorType: 'G',
+      floorRef: '',
+      unitType: 'U',
+      unitRef: '',
+      unitPortion: null,
+    },
+    unitI18n: {},
+  }
+  const edited = setFeatureLevels(source, [
+    { floorType: 'F', floorRef: 'GF, 13, 40-50' },
+  ])
+  const saved = FeatureAddressSchema.parse(JSON.parse(JSON.stringify(edited)))
+  expect(featureLevels(saved)).toHaveLength(13)
+  expect(featureLevels(saved)[12]).toEqual({ floorType: 'F', floorRef: '50' })
+  expect(getAddressDisplay(saved, 'en')).toContain('G/F, 13/F & 40-50/F')
+  expect(featureLevels(resetAddressComponent(saved, 'floorExpression'))).toEqual([
+    { floorType: 'G', floorRef: '' },
+  ])
+  expect(
+    FeatureAddressSchema.safeParse(
+      setFeatureLevels(saved, [{ floorType: 'F', floorRef: '50-40' }]),
+    ).success,
+  ).toBe(false)
+})
+
+it.each([
+  ['1,2', '1/F & 2/F'],
+  ['1,2,3,4,27', '1-4/F & 27/F'],
+  ['GF,1,2,3,4,27', 'G/F, 1-4/F & 27/F'],
+  ['GF,1,2,4,5,6,9,10,11', 'G/F, 1/F, 2/F, 4-6/F & 9-11/F'],
+  ['1,2,2A,3', '1/F, 2/F, 2A/F & 3/F'],
+])('formats %s consistently on Features and Locations', (input, expected) => {
+  const address = emptyFeatureAddress({ en: '33 Wyndham St' })
+  const levels = VenueLevelEdits.parse([{ floorType: 'F', floorRef: input }])
+  const feature = setFeatureLevels(address, levels)
+  const display = expected + ', 33 Wyndham St'
+  expect(getAddressDisplay(feature, 'en')).toBe(display)
+  expect(getAddressDisplay(address, 'en', [], 'establishment', null, levels)).toBe(
+    display,
+  )
+  expect(featureLevels(feature)).toEqual(levels)
+  feature.overrides.en.formattedAddress = 'Exact label'
+  expect(getAddressDisplay(feature, 'en')).toBe('Exact label')
 })

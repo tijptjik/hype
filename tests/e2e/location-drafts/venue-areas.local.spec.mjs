@@ -16,16 +16,12 @@ test('Wyndham Social shows three independent areas and supports multi-area Featu
     waitUntil: 'domcontentloaded',
   })
   const panel = page.locator('[data-location-panel]:visible')
-  const fields = panel.locator('[data-venue-area-fields]')
-  const add = fields.getByRole('button', { name: 'Area', exact: true })
+  const add = page
+    .locator('[data-venue-areas]')
+    .getByRole('button', { name: 'New', exact: true })
   await expect(add).toBeVisible({ timeout: 45000 })
-  await expect(page.locator('[data-venue-areas]')).toHaveCount(0)
-  await expect(page.getByText('No areas recorded.')).toHaveCount(0)
-  await expect(fields.getByText('Venue areas')).toBeVisible()
-  await expect(fields.getByRole('button')).toHaveCount(1)
-  await expect(
-    page.getByRole('button', { name: /^(Add area|Edit venue levels)$/ }),
-  ).toHaveCount(0)
+  await expect(panel.getByRole('button', { name: 'Area', exact: true })).toHaveCount(0)
+  await expect(page.locator('[data-venue-areas] article')).toHaveCount(0)
   await add.click()
   await expect(page.getByLabel('Area name · en')).toBeVisible()
   await page
@@ -33,14 +29,17 @@ test('Wyndham Social shows three independent areas and supports multi-area Featu
     .getByRole('button', { name: 'Cancel' })
     .click()
   await expect(add).toBeVisible()
-  await expect(page.locator('[data-venue-areas]')).toHaveCount(0)
+  await expect(add).toBeEnabled()
   const venueUrl =
     '/admin/locations/fH_D5BSkcrYj?mapPrisms=1&prismOrganisation=KpeoIsOhgyP-&prismProject=vGBvWfSZNELM'
   await page.goto(venueUrl, { waitUntil: 'domcontentloaded' })
-  await expect(page.locator('[data-venue-levels]:visible')).toContainText('G/F, 27/F', {
-    timeout: 45000,
-  })
-  await expect(page.locator('body')).toContainText(/G\/F, 27\/F, 33 Wyndham/i)
+  await expect(page.locator('[data-venue-levels]:visible')).toContainText(
+    'G/F & 27/F',
+    {
+      timeout: 45000,
+    },
+  )
+  await expect(page.locator('body')).toContainText(/G\/F & 27\/F, 33 Wyndham/i)
   await page.goto(venueUrl + '&edit=true', {
     waitUntil: 'domcontentloaded',
   })
@@ -49,21 +48,54 @@ test('Wyndham Social shows three independent areas and supports multi-area Featu
   for (const name of ['Social Gallery', 'Social Hall', 'Social Studio'])
     await expect(areas.getByRole('link', { name })).toBeVisible()
   const levels = page.locator('[data-venue-levels]:visible')
-  await expect(levels.getByText('G/F', { exact: true })).toBeVisible()
+  await expect(levels).toContainText('Ground floor')
+  const display = page
+    .locator('[data-display-locale]:visible [data-address-display-text]')
+    .first()
+  await expect(display).toContainText('G/F & 27/F, 33 Wyndham')
   await expect(levels.getByLabel('Venue level 2', { exact: true })).toHaveValue('27')
-  await panel.getByRole('button', { name: 'Level', exact: true }).click()
-  await levels.getByLabel('Venue level 3', { exact: true }).fill('3')
-  await expect(levels.getByText('3/F', { exact: true })).toBeVisible()
-  await levels.getByText('Reset levels').click()
+  await panel.getByRole('button', { name: 'Add floor', exact: true }).click()
+  await levels.getByLabel('Venue level 3', { exact: true }).fill('30-32, 35, 37, 39')
+  await levels.getByLabel('Venue level 3', { exact: true }).blur()
+  await expect(display).toContainText('G/F, 27/F, 30-32/F, 35/F, 37/F & 39/F')
+  await levels.getByRole('button', { name: 'Reset levels' }).click()
   await expect(levels.getByLabel('Venue level 3', { exact: true })).toHaveCount(0)
-  await expect(areas.getByText(/Area address · G\/F, 33 Wyndham/)).toHaveCount(2)
-  await expect(areas.getByText(/Area address · 27\/F, 33 Wyndham/)).toHaveCount(1)
+  const cards = areas.getByRole('article')
+  await expect(cards).toHaveCount(3)
+  await expect(
+    areas.getByRole('heading', { name: 'Areas' }).locator('svg'),
+  ).toHaveCount(1)
+  await expect(cards.locator('a svg')).toHaveCount(3)
+  await expect(areas).not.toContainText(/Area address|Wyndham Street/)
+  await expect(areas.getByText('G/F', { exact: true })).toHaveCount(2)
+  await expect(cards.filter({ hasText: 'Social Studio' })).toContainText('27/F')
+  const columns = () =>
+    cards.evaluateAll(
+      nodes => new Set(nodes.map(node => node.getBoundingClientRect().left)).size,
+    )
+  await expect.poll(columns).toBeGreaterThan(1)
+  // The admin viewport has a 1200px minimum. Constrain just the Areas panel.
+  await page.setViewportSize({ width: 1200, height: 900 })
+  await areas.evaluate(node => {
+    node.style.maxWidth = '390px'
+  })
+  await expect.poll(columns).toBe(1)
+  await expect(areas.getByRole('link', { name: 'Social Studio' })).toBeVisible()
+  expect(
+    await cards.evaluateAll(nodes =>
+      nodes.every(node => node.scrollWidth <= node.clientWidth),
+    ),
+  ).toBe(true)
   await areas.getByRole('button', { name: 'Edit Social Studio' }).click()
   const level = areas.getByLabel('Level (optional)')
   await expect(level).toHaveValue('27/F')
   await level.clear()
   await expect(level).toHaveValue('')
   await areas.getByText('Cancel').click()
+  await areas.evaluate(node => {
+    node.style.removeProperty('max-width')
+  })
+  await page.setViewportSize({ width: 1800, height: 1050 })
   await areas.getByRole('button', { name: 'Edit Social Hall' }).click()
   await expect(level).toHaveValue('G/F')
   await expect(areas.getByLabel('Area name · en')).toHaveValue('Social Hall')

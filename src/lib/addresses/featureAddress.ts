@@ -26,6 +26,12 @@ import { z } from 'zod'
 import { AddressAssociationSchema } from '#lib/locations/association.js'
 import { LocationFactsSchema } from '#lib/locations/validation.js'
 // TYPES
+import {
+  VenueLevelEdits,
+  expandVenueLevels,
+  displayFloors,
+  type Level,
+} from './levels.js'
 import type { AddressMeta } from '#lib/utils/address.types.js'
 import type { AddressDivision } from './divisions.js'
 import type { LocaleKey } from '#lib/types.js'
@@ -114,7 +120,9 @@ const featureAddressBase = z.strictObject({
   // Subjective geography is shared across locales; factual geography always follows the marker.
   divisionOverrides: AddressDivisionOverridesSchema.optional(),
   // Feature-local semantics follow SaanSeoi unit fields without inventing inventory IDs.
-  unitDetails: UnitDetailsSchema.optional(),
+  unitDetails: UnitDetailsSchema.extend({
+    levels: VenueLevelEdits.optional(),
+  }).optional(),
   // Location-level directions are separate from canonical building/unit evidence.
   accessHints: z.record(z.string(), z.string().max(4000).nullable()).optional(),
   legacy: z.record(z.string(), z.unknown()).optional(),
@@ -281,6 +289,13 @@ export function getAddressLocale(
     address.unitDetails?.unitPortion ?? localUnit?.unitPortion ?? unit?.unitPortion
   result.accessHint = address.accessHints?.[ADDRESS_LOCALES[locale]]
   const values = { ...result, ...address.overrides[ADDRESS_LOCALES[locale]] }
+  if (address.unitDetails?.levels)
+    values.floorExpression = (
+      expandVenueLevels(address.unitDetails.levels) ?? address.unitDetails.levels
+    )
+      .map(level => formatFloor(level, locale))
+      .filter(Boolean)
+      .join(locale === 'en' ? ', ' : '、')
   // Keep floor abbreviations uppercase even when stored expressions use title case.
   if (locale === 'en' && typeof values.floorExpression === 'string')
     values.floorExpression = values.floorExpression.replace(
@@ -357,6 +372,7 @@ export function getAddressPresentationLocale(
  * @param divisions Geography resolved from the Feature marker.
  * @param locationKind Associated entity kind.
  * @param markerCoordinates Actual Feature geometry, supplied separately from address evidence.
+ * @param venueLevels Discrete operational floors in display order.
  * @returns Address, full Plus Code or HKGeocode with available locality context.
  */
 export function getAddressDisplay(
@@ -365,11 +381,24 @@ export function getAddressDisplay(
   divisions: AddressDivision[] = [],
   locationKind?: string,
   markerCoordinates?: readonly number[] | null,
+  venueLevels?: readonly Level[],
 ): string {
   const mode = address.locationDisplayMode ?? 'automatic'
-  const structured = getStructuredAddressDisplay(address, locale, [], locationKind)
+  const structured = getStructuredAddressDisplay(
+    address,
+    locale,
+    [],
+    locationKind,
+    venueLevels,
+  )
   if (mode === 'address' || (mode === 'automatic' && structured.trim()))
-    return getStructuredAddressDisplay(address, locale, divisions, locationKind)
+    return getStructuredAddressDisplay(
+      address,
+      locale,
+      divisions,
+      locationKind,
+      venueLevels,
+    )
   const code =
     mode === 'hkgcode'
       ? featureHkgcode(markerCoordinates)
@@ -377,7 +406,13 @@ export function getAddressDisplay(
   if (!code)
     return mode === 'plus_code' || mode === 'hkgcode'
       ? ''
-      : getStructuredAddressDisplay(address, locale, divisions, locationKind)
+      : getStructuredAddressDisplay(
+          address,
+          locale,
+          divisions,
+          locationKind,
+          venueLevels,
+        )
   const locality = divisions
     .filter(division => addressLocalityLevel(division) !== null)
     .sort(
@@ -411,12 +446,13 @@ function streetNumberText(
     : expression || range
 }
 
-/** Resolves display text without rewriting canonical evidence. @param address Address and corrections. @param locale HYPE locale. @param divisions Resolved effective marker geography, when available. @param locationKind Entity displayed above this supporting address; buildings omit their building component. @returns Effective display label, including explicit clearing. @remarks Structured corrections compose a local label; an explicit formattedAddress override is the complete user-authored label, including any unit text. */
+/** Resolves display text without rewriting canonical evidence. @param address Address and corrections. @param locale HYPE locale. @param divisions Resolved effective marker geography, when available. @param locationKind Entity displayed above this supporting address; buildings omit their building component. @param venueLevels Additional operational floors. @returns Effective display label, including explicit clearing. @remarks Structured corrections compose a local label; an explicit formattedAddress override is the complete user-authored label, including any unit text. */
 function getStructuredAddressDisplay(
   address: FeatureAddress,
   locale: LocaleKey,
   divisions: AddressDivision[] = [],
   locationKind?: string,
+  venueLevels?: readonly Level[],
 ): string {
   const tag = ADDRESS_LOCALES[locale]
   const overrides = address.overrides[tag] ?? {}
@@ -549,16 +585,32 @@ function getStructuredAddressDisplay(
   const details = address.unitDetails ?? content?.unit ?? unit
   const sourceFloor = String(value.floorExpression ?? '')
   const parsedFloor = parseFloor(sourceFloor)
-  const floor =
-    details &&
-    Object.hasOwn(details, 'floorRef') &&
-    (address.unitDetails || !Object.hasOwn(overrides, 'floorExpression'))
+  const baseFloor = address.unitDetails?.levels
+    ? sourceFloor
+    : details &&
+        Object.hasOwn(details, 'floorRef') &&
+        (address.unitDetails || !Object.hasOwn(overrides, 'floorExpression'))
       ? formatFloor(details, locale)
       : !Object.hasOwn(overrides, 'floorExpression') &&
           parsedFloor.floorType &&
           parsedFloor.floorType !== 'X'
         ? formatFloor(parsedFloor, locale)
         : sourceFloor
+  // Compose floors inside the unit so localized ordering and complete overrides survive.
+  const featureFloors = address.unitDetails?.levels
+  const floor =
+    featureFloors || venueLevels?.length
+      ? displayFloors(
+          [
+            ...(featureFloors
+              ? (expandVenueLevels(featureFloors) ?? featureFloors)
+              : []),
+            ...(venueLevels ?? []),
+          ],
+          locale,
+          featureFloors ? '' : baseFloor,
+        )
+      : baseFloor
   const flat =
     details?.unitType === 'X' && value.unitExpression
       ? String(value.unitExpression)

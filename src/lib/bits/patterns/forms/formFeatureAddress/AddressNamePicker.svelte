@@ -9,6 +9,7 @@ import { m } from '#lib/i18n.js'
 import XIcon from 'virtual:icons/lucide/x'
 import WarningIcon from 'virtual:icons/lucide/triangle-alert'
 import SimpleTooltip from '#lib/bits/core/tooltip/SimpleTooltip.svelte'
+import ComplexIcon from 'virtual:icons/lucide/blocks'
 import BuildingIcon from 'virtual:icons/lucide/building-2'
 import StreetIcon from 'virtual:icons/lucide/road'
 // COMPONENTS
@@ -36,7 +37,7 @@ let {
   onReplacingChange,
   onBlur,
 }: {
-  family: 'streets' | 'buildings'
+  family: 'streets' | 'buildings' | 'complexes'
   value: string
   label: string
   locale: LocaleKey
@@ -64,7 +65,11 @@ let loading = $state(false)
 let retry = $state(0)
 let active = $state(-1)
 const loadingMessage = $derived(
-  family === 'streets' ? m.address_streets_loading() : m.address_buildings_loading(),
+  family === 'complexes'
+    ? label
+    : family === 'streets'
+      ? m.address_streets_loading()
+      : m.address_buildings_loading(),
 )
 const displayValue = $derived(
   family === 'streets' ? streetDisplayName(value, locale) : value,
@@ -294,7 +299,13 @@ function revealMenu(node: HTMLElement): { destroy: () => void } {
               : 'grid-cols-[1rem_minmax(0,1fr)]'} items-center gap-x-2 rounded-md px-2 py-1.5 text-left focus-visible:outline-none"
           onclick={() => void replace()}
         >
-          {#if family === 'buildings'}
+          {#if family === 'complexes'}
+            <ComplexIcon
+              class="text-muted-foreground col-start-1 row-start-1 {prominent
+                ? 'size-7'
+                : 'size-4'}"
+            />
+          {:else if family === 'buildings'}
             <BuildingIcon
               class="text-muted-foreground col-start-1 row-start-1 {prominent
                 ? 'size-7'
@@ -378,21 +389,17 @@ function revealMenu(node: HTMLElement): { destroy: () => void } {
           autocomplete="off"
           maxlength="160"
           bind:value={query}
-          placeholder={loading
-            ? loadingMessage
-            : (family === 'buildings'
-                ? m.address_example_building
-                : m.address_example_street)(
-                {},
-                {
-                  locale:
-                    locale === 'en'
-                      ? 'en'
-                      : locale === 'zhHant'
-                        ? 'zh-hant'
-                        : 'zh-hans',
-                },
-              )}
+          placeholder={(family === 'buildings'
+            ? m.address_example_building
+            : family === 'complexes'
+              ? m.address_example_premises
+              : m.address_example_street)(
+            {},
+            {
+              locale:
+                locale === 'en' ? 'en' : locale === 'zhHant' ? 'zh-hant' : 'zh-hans',
+            },
+          )}
           class="border-border-input bg-panel text-foreground placeholder:text-muted-foreground/65 h-12 min-w-0 flex-1 rounded-lg border px-3 py-2 text-base placeholder:italic"
           onfocus={() => {
             open = true
@@ -428,7 +435,11 @@ function revealMenu(node: HTMLElement): { destroy: () => void } {
             </p>
           {/if}
           {#if loading}
-            <p role="status" class="px-3 py-2 text-sm">{loadingMessage}</p>
+            <div
+              role="status"
+              aria-label={loadingMessage}
+              class="bg-muted mx-3 my-2 h-5 animate-pulse rounded"
+            ></div>
           {:else if failed}
             <p role="status" class="px-3 py-2 text-sm">
               {m.address_names_unavailable()}
@@ -483,7 +494,8 @@ function revealMenu(node: HTMLElement): { destroy: () => void } {
                   <span class="min-w-0"
                     >{family === 'streets'
                       ? streetDisplayName(addressNameLabel(row, locale), locale)
-                      : addressNameLabel(row, locale)}</span
+                      : addressNameLabel(row, locale) ||
+                        Object.values(row.names)[0]}</span
                   >
                   <span
                     class="text-muted-foreground ml-auto shrink-0 text-right text-xs"

@@ -75,8 +75,9 @@ it('drops inherited streets on relink, preserves genuine differences and resets 
     'zh-hant': { streetName: '修正' },
   }
   const rows = [{ tag: 'en' }]
-  expect(showsAddressOverride({}, address, 'streetName', rows)).toBe(false)
+  expect(showsAddressOverride({}, address, 'streetName', rows)).toBe(true)
   const cleaned = pruneInheritedStreets(address, address.source)
+  expect(showsAddressOverride({}, cleaned, 'streetName', rows)).toBe(false)
   expect(cleaned.overrides).toEqual({
     en: { buildingName: 'Gallery' },
     'zh-hant': { streetName: '修正' },
@@ -92,4 +93,61 @@ it('drops inherited streets on relink, preserves genuine differences and resets 
       [{ tag: 'zh-Hant' }],
     ),
   ).toBe(false)
+})
+
+it('marks a blank unit with a local type even when floor and unit text match', async () => {
+  const { createLocalLocationAddress } = await import(
+    '#lib/addresses/localLocationAddress.js'
+  )
+  const source = emptyFeatureAddress().source
+  source.authored = createLocalLocationAddress()
+  source.authored.unit = {
+    unitType: 'U',
+    unitRef: '',
+    floorType: 'G',
+    floorRef: '',
+    unitPortion: null,
+  }
+  const address = structuredClone(source)
+  address.authored!.unit!.unitType = 'X'
+  const value = {
+    address,
+    geometry: { type: 'Point' as const, coordinates: [114, 22] as [number, number] },
+  }
+  const fields = acceptedAddressOverrides(
+    { location: { mode: 'override', value } },
+    source,
+    address,
+  )
+  expect(fields.en).toEqual(['unitExpression'])
+})
+
+it('keeps a pending community translation separate from local ownership', async () => {
+  const { ownsAddressComponent, addressOriginal } = await import(
+    '#lib/bits/patterns/forms/localLocationAddress/originals.js'
+  )
+  const saved = emptyFeatureAddress()
+  const draft = emptyFeatureAddress()
+  draft.overrides['zh-hant'] = { premisesName: '元創方' }
+  const source = {
+    shared: true,
+    position: {
+      address: saved.source,
+      geometry: { type: 'Point' as const, coordinates: [114, 22] as [number, number] },
+    },
+    acceptedOnly: true,
+    addressOwned: true,
+  }
+  expect(ownsAddressComponent(source, draft, 'zhHant', 'premisesName')).toBe(false)
+  expect(addressOriginal(source, draft, 'zhHant', 'premisesName')).toBeUndefined()
+  const internal = { ...source, acceptedOnly: false }
+  expect(ownsAddressComponent(internal, draft, 'zhHant', 'premisesName')).toBe(true)
+  expect(
+    ownsAddressComponent(
+      { ...source, fields: { 'zh-hant': ['premisesName'] } },
+      draft,
+      'zhHant',
+      'premisesName',
+    ),
+  ).toBe(true)
 })
