@@ -7,7 +7,8 @@ import { shortLocaleLabel } from '#lib/bits/custom/localeControls/localeControls
 
 import { getLocaleKey, m } from '#lib/i18n.js'
 // COMPONENTS
-import ProviderNameDot from './ProviderNameDot.svelte'
+import LocationBrandName from './LocationBrandName.svelte'
+import ProviderOriginalDot from './ProviderOriginalDot.svelte'
 import LocationAvatar from '#lib/bits/custom/locationIcon/LocationAvatar.svelte'
 import { locationTaxonomy } from '#lib/locations/taxonomy.js'
 import { locationTaxonomyLabel } from '#lib/locations/taxonomy.i18n.js'
@@ -21,10 +22,12 @@ let {
   place,
   view = 'all',
   isEditing = false,
+  communicationsVisible = !isEditing,
 }: {
   place: LocationResource
   view?: 'all' | 'details' | 'identifiers'
   isEditing?: boolean
+  communicationsVisible?: boolean
 } = $props()
 /** Format retained timestamps in the interface language and Hong Kong timezone.
  * @param value Stored ISO timestamp. @returns Readable date/time without changing its provenance.
@@ -63,10 +66,11 @@ const correctionName = $derived(
     place.editingOrganisationId,
 )
 const brandNames = $derived(
-  (place.facts?.brands ?? []).map(
-    brand =>
+  (place.facts?.brands ?? []).map(brand => ({
+    brand,
+    name:
       brand.names[tag] || brand.names.en || Object.values(brand.names).find(Boolean),
-  ),
+  })),
 )
 </script>
 
@@ -153,7 +157,7 @@ const brandNames = $derived(
                   >{shortLocaleLabel(locale)}</span
                 >
               {/if}<span class="text-sm"
-                >{name}<ProviderNameDot
+                >{name}<ProviderOriginalDot
                   original={place.providerOriginals?.names[locale]}
                   value={name}
                 /></span
@@ -162,7 +166,7 @@ const brandNames = $derived(
           {/each}
         </div>
       {/if}
-      {#if isEditing && place.facts.phoneNumber.length}
+      {#if !communicationsVisible && place.facts.phoneNumber.length}
         <div class="space-y-2">
           {#each place.facts.phoneNumber as phone}
             {@const display = phoneDisplay(phone)}
@@ -191,7 +195,18 @@ const brandNames = $derived(
           <BrandIcon
             class="text-muted-foreground mt-0.5 size-4 shrink-0"
             aria-hidden="true"
-          /><span>{brandNames.join(', ')}</span>
+          /><span
+            >{#each brandNames as { brand, name }, index}
+              {#if index}
+                ,
+              {/if}<LocationBrandName
+                {brand}
+                name={name ?? ''}
+                organisationId={place.editingOrganisationId}
+                brandId={brandNames.length === 1 ? place.facts.brandId : undefined}
+              />
+            {/each}</span
+          >
         </div>
       {/if}
     {/if}
