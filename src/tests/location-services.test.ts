@@ -7046,6 +7046,34 @@ describe('Feature-owned names on a linked Place', () => {
     )
     return { db, sqlite, local }
   }
+  it('inherits catalogue brands and phones when an independent Feature has no contact values', async () => {
+    const { db, sqlite } = await namedFeature()
+    const brands = [{ identifiers: { wikidata: 'Q42' }, names: { en: 'Gallery' } }]
+    const source = await createLocalLocation(
+      db,
+      'p',
+      { state: 'unresolved', facts: { ...facts, brands } },
+      'actor',
+    )
+    const linked = await linkInitialFeatureLocation(db, {
+      featureId: 'f',
+      projectId: 'p',
+      ...source,
+      expectedFeatureModifiedAt: 'original',
+      actorId: 'actor',
+      nameMode: 'independent',
+    })
+    expect(linked.status).toBe('linked')
+    const accepted = await getAcceptedFeatureLocation(db, 'f', 'p')
+    expect(accepted?.effective.brands).toEqual(brands)
+    expect(accepted?.effective.phoneNumber).toEqual(facts.phoneNumber)
+    const row = sqlite
+      .prepare("SELECT acceptedOverrides FROM featureLocation WHERE featureId='f'")
+      .get()!
+    const overrides = JSON.parse(String(row.acceptedOverrides))
+    expect(overrides.brands).toBeUndefined()
+    expect(overrides.phoneNumber).toBeUndefined()
+  })
   it('keeps names independent during initial linking, later projections and Feature edits', async () => {
     const { db, sqlite, local } = await namedFeature()
     const linked = await linkInitialFeatureLocation(db, {

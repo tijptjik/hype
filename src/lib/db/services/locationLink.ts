@@ -113,6 +113,16 @@ export async function linkInitialFeatureLocation(
   const overrides =
     corrections?.overrides ??
     preserveFeatureLocationBaseline(baseline.baseline.effective, facts, facts.location)
+  // Empty legacy controls carry no suppression intent. Detached brands can record an explicit removal.
+  if (!corrections) {
+    if (baseline.baseline.effective.phoneNumber?.length === 0)
+      delete overrides.phoneNumber
+    if (
+      !baseline.baseline.detachedBrands &&
+      baseline.baseline.effective.brands?.length === 0
+    )
+      delete overrides.brands
+  }
   // Reviewed association addresses belong to this Feature, never the shared Location.
   const independentPlacement = Boolean(baseline.baseline.address.association)
   if (independentPlacement && !corrections) delete overrides.location

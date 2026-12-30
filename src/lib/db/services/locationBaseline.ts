@@ -38,6 +38,7 @@ export type PersistedLocationBaseline = {
   modifiedAt: string
   effective: EffectiveLocationFacts
   address: FeatureAddress
+  detachedBrands?: boolean
   legacyPropertyIds: string[]
 }
 export type LocationBaselineResult =
@@ -344,6 +345,7 @@ export async function readFeatureLocationBaseline(
       modifiedAt: row.modifiedAt,
       effective: facts.data,
       address,
+      ...(detached ? { detachedBrands: true } : {}),
       legacyPropertyIds: properties.map(item => item.id),
     },
   }

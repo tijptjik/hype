@@ -126,6 +126,9 @@ export async function relinkFeatureLocation(
     facts,
     facts.location,
   )
+  // Empty inherited lists must not suppress the destination. Restore explicit clears below.
+  if (current.effective.phoneNumber?.length === 0) delete overrides.phoneNumber
+  if (current.effective.brands?.length === 0) delete overrides.brands
   // Reassociation is not a reset: explicit user choices remain explicit across sources.
   for (const [locale, override] of Object.entries(
     canonicalLocationNames(previousOverrides.names ?? {}),
