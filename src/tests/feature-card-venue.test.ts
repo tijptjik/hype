@@ -37,3 +37,10 @@ it('uses published fallback names and removes the label when the association dis
   await view.rerender({ feature: { ...feature, locationNames: null } })
   expect(view.container.querySelector('[data-feature-venue]')).toBeNull()
 })
+
+it('omits the venue badge when it repeats the visible localized title', () => {
+  const view = render(Portal, {
+    feature: { ...feature, locationNames: { en: '  Independent Title  ' } },
+  })
+  expect(view.container.querySelector('[data-feature-venue]')).toBeNull()
+})

@@ -43,6 +43,10 @@ const venueName = $derived(
     '',
   ).trim(),
 )
+// An associated venue may have inherited exactly the same localized Feature title.
+const featureTitle = $derived(
+  getI18n(feature as Feature, 'title', userPreferences, '').trim(),
+)
 const featureKey = $derived('id' in feature ? feature.id : NEW_REF)
 const portalMaskId = $derived(`feature-card-portal-mask-${featureKey}`)
 </script>
@@ -85,7 +89,8 @@ const portalMaskId = $derived(`feature-card-portal-mask-${featureKey}`)
     <FeatureCardContentAddress addressText={displayAddress} {featureKey} />
   {/if}
 
-  {#if venueName}
+  {#if venueName &&
+    venueName.localeCompare(featureTitle, undefined, { sensitivity: 'accent' }) !== 0}
     <div
       class="text-foreground pointer-events-none absolute bottom-3 left-1/2 w-max max-w-[calc(100%-24px)] -translate-x-1/2 rounded-md bg-(--theme-panel) px-2 py-1 text-center text-xs leading-4 font-medium shadow-sm"
       data-feature-venue
