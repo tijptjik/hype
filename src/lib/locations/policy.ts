@@ -15,6 +15,7 @@ export type LocationChangeEvidence = {
   establishmentChanged: boolean
   communicationsChanged?: boolean
   origin?: 'saanseoi' | 'community'
+  locked?: readonly string[]
   missing?: Partial<
     Record<'establishment' | 'communications' | 'address' | 'unit', boolean>
   >
@@ -78,13 +79,8 @@ export function evaluateLocationAdoption(
   const exempt = (
     field: 'address' | 'unit' | 'establishment' | 'communications',
   ): boolean =>
-    Boolean(policy.acceptMissing && evidence.missing?.[field]) ||
-    Boolean(
-      policy.acceptUnresolved &&
-        (field === 'address' || field === 'unit') &&
-        evidence.before.address.status === 'unresolved' &&
-        evidence.after.address.status === 'resolved',
-    )
+    !evidence.locked?.includes(field) &&
+    Boolean(policy.acceptMissing && evidence.missing?.[field])
   const distanceMetres = displacement(evidence.before, evidence.after)
   const reasons: LocationAdoptionDecision['reasons'] = []
   // Independent controls combine conservatively: any review holds the location group.

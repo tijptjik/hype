@@ -101,11 +101,16 @@ export type FeatureLocationOverrides = {
 }
 
 export const RelocationPolicySchema = z.enum(['fixed', 'review', 'follow'])
+// The legacy Layer column only accepts the original three values.
+export const LocationActionSchema = RelocationPolicySchema.or(z.literal('replace'))
 export type RelocationPolicy = z.infer<typeof RelocationPolicySchema>
+export type LocationAction = z.infer<typeof LocationActionSchema>
 
 /** Source-specific rules retain independent location controls. */
 export const LocationChangeRulesSchema = z.strictObject({
   coordinates: z.discriminatedUnion('mode', [
+    z.strictObject({ mode: z.literal('fixed') }),
+    z.strictObject({ mode: z.literal('replace') }),
     z.strictObject({ mode: z.literal('follow') }),
     z.strictObject({ mode: z.literal('review') }),
     z.strictObject({
@@ -113,12 +118,13 @@ export const LocationChangeRulesSchema = z.strictObject({
       maxMetres: z.number().finite().nonnegative(),
     }),
   ]),
-  address: z.enum(['follow', 'review']),
-  unit: z.enum(['follow', 'review']),
-  establishment: z.enum(['follow', 'review']),
-  communications: z.enum(['follow', 'review']).optional(),
-  relocation: RelocationPolicySchema.default('review'),
+  address: LocationActionSchema,
+  unit: LocationActionSchema,
+  establishment: LocationActionSchema,
+  communications: LocationActionSchema.optional(),
+  relocation: LocationActionSchema.default('follow'),
   acceptMissing: z.boolean().optional(),
+  // Legacy records may contain this flag. Matching never exempts a change from review.
   acceptUnresolved: z.boolean().optional(),
 })
 export type LocationChangeRules = z.infer<typeof LocationChangeRulesSchema>
@@ -131,43 +137,46 @@ export const ProjectLocationPolicySchema = LocationChangeRulesSchema.extend({
   discoveryRadiusMetres: z.number().int().min(50).max(1000).optional(),
   sameSources: z.boolean().optional(),
   community: LocationChangeRulesSchema.optional(),
+}).transform(({ acceptUnresolved: _legacy, community, ...policy }) => {
+  if (community) delete community.acceptUnresolved
+  return { ...policy, ...(community && { community }) }
 })
 
 export type ProjectLocationPolicy = z.infer<typeof ProjectLocationPolicySchema>
 
-/** Community changes follow by default, including empty and newly matched addresses. */
+/** Community changes follow by default, including empty sections. */
 export const DEFAULT_COMMUNITY_LOCATION_RULES: LocationChangeRules = {
+  coordinates: { mode: 'follow' },
+  address: 'follow',
+  unit: 'follow',
+  establishment: 'follow',
+  communications: 'replace',
+  relocation: 'follow',
+  acceptMissing: true,
+}
+
+/** Unconfigured projects update inherited SaanSeoi values and retain local overrides. */
+export const DEFAULT_PROJECT_LOCATION_POLICY: ProjectLocationPolicy = {
+  version: 1,
   coordinates: { mode: 'follow' },
   address: 'follow',
   unit: 'follow',
   establishment: 'follow',
   communications: 'follow',
   relocation: 'follow',
-  acceptMissing: true,
-  acceptUnresolved: true,
-}
-
-/** Unconfigured projects review SaanSeoi location and identity changes. */
-export const DEFAULT_PROJECT_LOCATION_POLICY: ProjectLocationPolicy = {
-  version: 1,
-  coordinates: { mode: 'review' },
-  address: 'review',
-  unit: 'review',
-  establishment: 'review',
-  relocation: 'review',
 }
 
 /**
  * Resolve a Layer override before the Project's validated relocation default.
- * @param projectPolicy Persisted Project policy; null/absence uses review defaults.
+ * @param projectPolicy Persisted Project policy; null/absence uses Hype defaults.
  * @param layerPolicy Nullable Layer override; null/absence means inherit.
- * @returns The effective fixed, review or follow rule.
+ * @returns The effective move rule.
  * @remarks Resolving consent never applies a move or reopens a rejected candidate.
  */
 export function resolveRelocationPolicy(
   projectPolicy: unknown,
   layerPolicy?: RelocationPolicy | null,
-): RelocationPolicy {
+): LocationAction {
   const policy = ProjectLocationPolicySchema.parse(
     projectPolicy ?? DEFAULT_PROJECT_LOCATION_POLICY,
   )

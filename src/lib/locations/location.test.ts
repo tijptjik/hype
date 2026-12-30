@@ -55,7 +55,7 @@ const evidence = {
 
 describe('project-controlled Location adoption', () => {
   test('different projects independently hold or accept the same correction', () => {
-    expect(evaluateLocationAdoption(evidence).location).toBe('review')
+    expect(evaluateLocationAdoption(evidence).location).toBe('adopt')
     const result = evaluateLocationAdoption(evidence, {
       ...DEFAULT_PROJECT_LOCATION_POLICY,
       coordinates: { mode: 'withinDistance', maxMetres: 15 },
@@ -76,6 +76,7 @@ describe('project-controlled Location adoption', () => {
         { ...evidence, unitChanged: true },
         {
           ...DEFAULT_PROJECT_LOCATION_POLICY,
+          unit: 'review',
           coordinates: { mode: 'follow' },
         },
       ),
@@ -83,7 +84,10 @@ describe('project-controlled Location adoption', () => {
   })
   test('identity review holds both facts and location', () => {
     expect(
-      evaluateLocationAdoption({ ...evidence, establishmentChanged: true }),
+      evaluateLocationAdoption(
+        { ...evidence, establishmentChanged: true },
+        { ...DEFAULT_PROJECT_LOCATION_POLICY, establishment: 'review' },
+      ),
     ).toMatchObject({
       location: 'review',
       facts: 'review',

@@ -12,16 +12,16 @@ import {
 } from '#lib/locations/model.js'
 // TYPES
 import type { Database } from '#lib/types.js'
-import type { RelocationPolicy } from '#lib/locations/model.js'
+import type { RelocationPolicy, LocationAction } from '#lib/locations/model.js'
 
 export type LayerRelocationSettings = {
   projectId: string
   organisationId: string
   policy: RelocationPolicy | null
   revision: number
-  projectPolicy: RelocationPolicy
+  projectPolicy: LocationAction
   projectRevision: number
-  effectivePolicy: RelocationPolicy
+  effectivePolicy: LocationAction
 }
 
 /**

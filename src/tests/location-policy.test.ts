@@ -25,16 +25,16 @@ describe('pre-release v1 Location policy and consent', () => {
     const submitted = JSON.stringify(policy)
     expect(ProjectLocationPolicySchema.parse(policy)).toEqual({
       ...policy,
-      relocation: 'review',
+      relocation: 'follow',
     })
     expect(JSON.stringify(policy)).toBe(submitted)
   })
-  it('preserves distance/review rules and defaults missing relocation to review', () => {
+  it('preserves distance/review rules and defaults missing relocation to Update', () => {
     const coordinates = { mode: 'withinDistance', maxMetres: 12 }
     const normalized = ProjectLocationPolicySchema.parse({ ...policy, coordinates })
     expect(normalized.coordinates).toEqual(coordinates)
     const { relocation: _relocation, ...missing } = DEFAULT_PROJECT_LOCATION_POLICY
-    expect(ProjectLocationPolicySchema.parse(missing).relocation).toBe('review')
+    expect(ProjectLocationPolicySchema.parse(missing).relocation).toBe('follow')
     expect(DEFAULT_PROJECT_LOCATION_POLICY.version).toBe(1)
   })
   it('rejects mixed vocabulary, unknown versions and malformed distance policies', () => {
@@ -54,9 +54,9 @@ describe('pre-release v1 Location policy and consent', () => {
     ])
       expect(ProjectLocationPolicySchema.safeParse(candidate).success).toBe(false)
   })
-  it('resolves Layer override, then Project choice, then review', () => {
-    expect(resolveRelocationPolicy(null)).toBe('review')
-    expect(resolveRelocationPolicy(policy)).toBe('review')
+  it('resolves Layer override, then Project choice, then Update', () => {
+    expect(resolveRelocationPolicy(null)).toBe('follow')
+    expect(resolveRelocationPolicy(policy)).toBe('follow')
     const parent = { ...DEFAULT_PROJECT_LOCATION_POLICY, relocation: 'follow' }
     expect(resolveRelocationPolicy(parent, null)).toBe('follow')
     expect(resolveRelocationPolicy(parent, 'fixed')).toBe('fixed')
@@ -94,6 +94,7 @@ describe('pre-release v1 Location policy and consent', () => {
     expect(
       evaluateLocationAdoption(evidence, {
         ...DEFAULT_PROJECT_LOCATION_POLICY,
+        address: 'review',
         relocation: 'follow',
       }).location,
     ).toBe('review')
@@ -101,7 +102,14 @@ describe('pre-release v1 Location policy and consent', () => {
 })
 
 describe('shared Locations/Advanced form draft', () => {
-  const initial = { policy: DEFAULT_PROJECT_LOCATION_POLICY, revision: 4 }
+  const initial = {
+    policy: {
+      ...DEFAULT_PROJECT_LOCATION_POLICY,
+      address: 'review' as const,
+      relocation: 'review' as const,
+    },
+    revision: 4,
+  }
   it('preserves changes from either section in either edit order', () => {
     const advanced = stageProjectPolicyDraft(initial, undefined, {
       relocation: 'follow',

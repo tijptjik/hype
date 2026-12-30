@@ -81,8 +81,8 @@ describe('Layer relocation settings and additive migration', () => {
     expect(await getLayerRelocationSettings(db, 'l')).toMatchObject({
       policy: null,
       revision: 0,
-      projectPolicy: 'review',
-      effectivePolicy: 'review',
+      projectPolicy: 'follow',
+      effectivePolicy: 'follow',
     })
     expect(sqlite.prepare('SELECT * FROM retainedEvidence').all()).toEqual(retained)
     expect(sqlite.prepare('SELECT metadata FROM layer').get()?.metadata).toBe(
@@ -110,7 +110,7 @@ describe('Layer relocation settings and additive migration', () => {
     expect((await getProjectLocationSettings(db, 'p')).policy).toMatchObject({
       version: 1,
       address: 'follow',
-      relocation: 'review',
+      relocation: 'follow',
     })
     expect(
       sqlite.prepare('SELECT locationPolicy FROM project').get()?.locationPolicy,

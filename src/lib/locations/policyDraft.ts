@@ -2,9 +2,9 @@
 import { z } from 'zod'
 // DOMAIN
 import { equalLocationValue } from './baseline'
-import { RelocationPolicySchema } from './model'
+import { LocationActionSchema } from './model'
 // TYPES
-import type { ProjectLocationPolicy, RelocationPolicy } from './model'
+import type { ProjectLocationPolicy, LocationAction } from './model'
 
 type Settings = { policy: ProjectLocationPolicy; revision: number }
 const draftSchema = z.strictObject({
@@ -41,8 +41,8 @@ function readDraft(staged: string | undefined): z.infer<typeof draftSchema> | nu
 export function stagedProjectRelocationPolicy(
   initial: Settings,
   staged: string | undefined,
-): RelocationPolicy {
-  const parsed = RelocationPolicySchema.safeParse(readDraft(staged)?.policy.relocation)
+): LocationAction {
+  const parsed = LocationActionSchema.safeParse(readDraft(staged)?.policy.relocation)
   return parsed.success ? parsed.data : initial.policy.relocation
 }
 
