@@ -1880,6 +1880,7 @@
   "address_neighbourhood_paths_help": "Choose one of the existing ancestor paths.",
   "address_neighbourhood_unavailable": "The ancestor paths for this neighbourhood are unavailable. Choose another neighbourhood.",
   "address_neighbourhood_clear": "Clear neighbourhood",
+  "location_lifecycle_successor": "Successor",
   "location_lifecycle_title": "Lifecycle",
   "location_lifecycle_status": "Status",
   "location_lifecycle_unknown": "Unknown",

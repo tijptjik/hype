@@ -1880,6 +1880,7 @@
   "address_neighbourhood_paths_help": "選擇其中一條現有的上層分區路徑。",
   "address_neighbourhood_unavailable": "此社區的上層分區路徑暫未提供，請選擇其他社區。",
   "address_neighbourhood_clear": "清除社區",
+  "location_lifecycle_successor": "後繼地點",
   "location_lifecycle_title": "存續狀況",
   "location_lifecycle_status": "狀況",
   "location_lifecycle_unknown": "未知",
