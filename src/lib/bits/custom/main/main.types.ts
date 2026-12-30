@@ -58,6 +58,7 @@ export interface MainVisualSectionProps {
   class?: string
   isCollapsed?: boolean
   expandedHeight?: number
+  heightLimit?: number
   minimumHeight?: number
   collapsedHeight?: number
   imageAspectRatio?: number | null

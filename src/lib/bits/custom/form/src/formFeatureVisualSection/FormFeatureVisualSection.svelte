@@ -9,8 +9,7 @@ import UserAttributionCard from '#lib/bits/patterns/cards/userAttributionCard/Us
 import SimpleTooltip from '#lib/bits/core/tooltip/SimpleTooltip.svelte'
 import { resolveAvatarImageSrc } from '#lib/utils/avatar.js'
 import type { FormFeatureVisualSectionProps } from './formFeatureVisualSection.types'
-import ChevronLeftIcon from 'virtual:icons/proicons/chevron-left'
-import ChevronRightIcon from 'virtual:icons/proicons/chevron-right'
+import FeatureStepper from './FeatureStepper.svelte'
 import ExpandIcon from 'virtual:icons/proicons/full-screen-maximize'
 import GhostIcon from 'virtual:icons/lucide/ghost'
 import InfoIcon from 'virtual:icons/proicons/info'
@@ -19,6 +18,7 @@ import ShrinkIcon from 'virtual:icons/proicons/full-screen-minimize'
 
 let {
   class: className = '',
+  heightLimit,
   expandedHeight = 520,
   minimumHeight = 64,
   showImage = true,
@@ -82,11 +82,18 @@ export function restoreAfterFit(targetHeight?: number): void {
 export function rememberHeight(): void {
   visualSection?.rememberHeight()
 }
+/** Pass a measured Profile height through without overriding a manual divider.
+ * @param targetHeight Available space in pixels. @returns Nothing.
+ */
+export function fitProfile(targetHeight: number): void {
+  visualSection?.fitProfile(targetHeight)
+}
 </script>
 
 <Main.VisualSection
   bind:this={visualSection}
   {minimumHeight}
+  {heightLimit}
   showImage={!isNewFeature && showImage}
   {showControls}
   {splitResizeLabel}
@@ -266,36 +273,7 @@ export function rememberHeight(): void {
   {#snippet rightControls()}
     {#if showNavigationControls}
       {#if !isNewFeature}
-        <div
-          class="bg-panel text-foreground inline-flex min-h-11 items-center gap-2 rounded-full border border-[color:color-mix(in_oklab,var(--color-foreground)_12%,transparent)] px-2.5 py-1 backdrop-blur-[14px]"
-        >
-          <Button
-            text={m.slimy_helpful_shad_vent()}
-            iconComponent={ChevronLeftIcon}
-            color="dark"
-            style="transparent"
-            size="sm"
-            hideLabel={true}
-            hideLabelInstantly={true}
-            disabled={!hasPrevious}
-            iconClasses="h-5.5 w-5.5"
-            class="h-10 w-6 !border-0 !bg-transparent p-0 text-[var(--color-foreground)] shadow-none transition-[background-color,opacity] duration-180 ease-out disabled:opacity-35"
-            onClick={() => onNavigatePrevious?.()}
-          />
-          <Button
-            text={m.curly_flaky_panther_mop()}
-            iconComponent={ChevronRightIcon}
-            color="dark"
-            style="transparent"
-            size="sm"
-            hideLabel={true}
-            hideLabelInstantly={true}
-            disabled={!hasNext}
-            iconClasses="h-5.5 w-5.5"
-            class="h-10 w-6 hover:text-white disabled:opacity-35"
-            onClick={() => onNavigateNext?.()}
-          />
-        </div>
+        <FeatureStepper {hasPrevious} {hasNext} {onNavigatePrevious} {onNavigateNext} />
       {/if}
     {/if}
   {/snippet}

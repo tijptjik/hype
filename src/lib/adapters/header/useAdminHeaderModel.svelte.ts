@@ -559,6 +559,53 @@ export function useAdminHeaderModel(
     previewAvailabilityKey !== null && cachedPreviewKey === previewAvailabilityKey,
   )
   const syncCrumbs = $derived.by(() => getCachedHeaderCrumbs())
+  // Stepping may clear the active reference before the new parent records arrive.
+  // Hold presentation only, scoped to the same signed-in view and saved feature route.
+  const featureDestination = $derived.by(() => {
+    const match = /^\/admin\/features\/([^/]+)\/?$/.exec(destinationUrl.pathname)
+    if (!match || match[1] === NEW_REF || !currentUser) return null
+    return {
+      ref: match[1],
+      scope: JSON.stringify([
+        appCtx.resources.scopeKey,
+        currentUser.id,
+        currentUser.roles,
+        currentUser.superAdmin,
+      ]),
+    }
+  })
+  let lastFeatureTrail = $state.raw<{ scope: string; crumbs: HeaderCrumb[] } | null>(
+    null,
+  )
+  const readyTrail = $derived.by(() => {
+    if (
+      !featureDestination ||
+      headerResourceType !== FirstClassResource.feature ||
+      adminCtx.activeResourceRef !== featureDestination.ref
+    )
+      return null
+    // A partial cache result must not displace the last complete hierarchy.
+    if (
+      !['organisations', 'projects', 'layers'].every(path =>
+        syncCrumbs.some(c => c.href?.startsWith('/admin/' + path + '/')),
+      )
+    )
+      return null
+    return syncCrumbs
+  })
+  $effect.pre(() => {
+    if (!featureDestination) lastFeatureTrail = null
+    else if (readyTrail)
+      lastFeatureTrail = { scope: featureDestination.scope, crumbs: readyTrail }
+  })
+  const stableCrumbs = $derived(
+    featureDestination
+      ? (readyTrail ??
+          (lastFeatureTrail?.scope === featureDestination.scope
+            ? lastFeatureTrail.crumbs
+            : syncCrumbs))
+      : syncCrumbs,
+  )
 
   // DERIVED :: NAVIGATION
   const headerHref = $derived.by(() => {
@@ -1138,7 +1185,7 @@ export function useAdminHeaderModel(
     iconHoverColor: headerIconHoverColor,
     href: headerHref,
     crumbs:
-      headerCtrl.draftCrumbs ?? (customCrumbs.length > 0 ? customCrumbs : syncCrumbs),
+      headerCtrl.draftCrumbs ?? (customCrumbs.length > 0 ? customCrumbs : stableCrumbs),
     menuAction: titleMenuAction,
   }))
 

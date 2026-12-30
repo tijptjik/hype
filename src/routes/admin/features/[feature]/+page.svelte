@@ -73,6 +73,8 @@ import type { ProfileField } from '#lib/bits/patterns/forms/featureLocation/prof
 import { translateContentField } from '#lib/api/translation.remote.js'
 import DraftLocationNameFields from '#lib/bits/patterns/forms/featureLocation/DraftLocationNameFields.svelte'
 import LocationVisibilitySelect from '#lib/bits/patterns/forms/featureLocation/LocationVisibilitySelect.svelte'
+import FeatureStepper from '#lib/bits/custom/form/src/formFeatureVisualSection/FeatureStepper.svelte'
+import PolicyLinkIcon from 'virtual:icons/lucide/link'
 import LocationControlsInfo from '#lib/bits/patterns/forms/featureLocation/LocationControlsInfo.svelte'
 // MAP STREET MATCHING
 import { loadAddressNames, setAddressName } from '#lib/addresses/nameCatalogue.js'
@@ -268,6 +270,7 @@ import { buildingPartAddress } from '#lib/locations/buildingPartDisplay.js'
 import { locationDistance } from '#lib/locations/searchPresentation.js'
 import { mapAddressDisagreements } from '#lib/addresses/mapAddressDisagreement.js'
 import { exactAddressChangeMatch } from '#lib/addresses/mapAddressChange.js'
+import { captureAddressStep } from '#lib/bits/patterns/forms/formFeatureAddress/addressStep.js'
 import MapAddressConflict from '#lib/bits/patterns/forms/formFeatureAddress/MapAddressConflict.svelte'
 import MapAddressSuggestion from '#lib/bits/patterns/forms/formFeatureAddress/MapAddressSuggestion.svelte'
 import FormFeatureAddress from '#lib/bits/patterns/forms/formFeatureAddress/FormFeatureAddress.svelte'
@@ -752,7 +755,8 @@ $effect(() => {
   activeFacet
   contentsElement
   if (activeFacet === 'location' && isNewFeatureRef && locationFocusRequest > 0) return
-  focusFacetFromHash(contentsElement, activeFacet)
+  // The Location facet fills a fixed workspace. Scrolling it into view shifts the map too.
+  focusFacetFromHash(contentsElement, activeFacet, { scroll: !isLocationFacet })
 })
 
 // Rebuild the header facet model only when its visible signature changes.
@@ -846,6 +850,7 @@ const DRAFT_MAP_CENTER: [number, number] = [114.17, 22.3]
 const DEFAULT_FEATURE_MAP_ZOOM = 19
 let draftHasPin = $state(false)
 let draftHasAddress = $state(false)
+let editorSize = $state<{ width: number; height: number }>()
 let editorViewportHeight = $state(1040)
 // Share responsive sizing with the loading preview, including taller desktop windows.
 const profileVisualHeight = $derived(
@@ -1609,7 +1614,12 @@ let isVisualSectionCollapsed = $state(
   adminCtx.view.getUserPreferences().admin?.isAdminMapCollapsed ?? false,
 )
 let setupProgressHeight = $state(0)
-let visualSectionHeight = $state(520)
+// Start the facet at the same height as its map before ResizeObserver reports a measurement.
+const locationMapHeight = 320
+let measuredVisualHeight = $state<number>()
+const visualSectionHeight = $derived(
+  measuredVisualHeight ?? (isLocationFacet ? locationMapHeight : 520),
+)
 let featureVisualSection = $state<FormFeatureVisualSection>()
 let visualSectionReopenScrollStartAt: number | null = null
 let visualSectionReopenBufferTimeout: ReturnType<typeof setTimeout> | null = null
@@ -1679,6 +1689,7 @@ let feature = $state<FeaturePageState>(null)
 
 let committedFeature = $state<FeaturePageState>(null)
 let settledFeatureRef = $state<string | null>(null)
+let featureLoadGeneration = 0
 let failedFeatureRef = $state<string | null>(null)
 let featureLoadAttempt = $state(0)
 
@@ -1701,9 +1712,7 @@ $effect(() => {
 const featureList = $derived(adminCtx.featureNavigationRows)
 
 const currentFeatureId = $derived(feature?.data?.id ?? null)
-const featureStepperRefs = $derived(
-  getAdjacentResourceRefs(featureList, currentFeatureId),
-)
+const featureStepperRefs = $derived(getAdjacentResourceRefs(featureList, featureRef))
 const previousFeatureRef = $derived(featureStepperRefs.previousRef)
 const nextFeatureRef = $derived(featureStepperRefs.nextRef)
 
@@ -2593,6 +2602,25 @@ const acceptedNameSource = $derived(
     ? getFeatureLocation({ featureId: currentFeatureId })
     : null,
 )
+// Retain only visibility across keyed editors. A pending route never owns the prior link's controls.
+let hadLocationControls = $state(false)
+const locationControlsPending = $derived(
+  !isNewFeatureRef &&
+    isLocationFacet &&
+    failedFeatureRef !== featureRef &&
+    (settledFeatureRef !== featureRef ||
+      currentFeatureId !== featureRef ||
+      (!acceptedNameSource?.ready && !acceptedNameSource?.error)),
+)
+$effect(() => {
+  if (!isLocationFacet || isNewFeatureRef || failedFeatureRef === featureRef) {
+    hadLocationControls = false
+  } else if (!locationControlsPending) {
+    hadLocationControls = Boolean(
+      acceptedNameSource?.current && !acceptedNameSource.error,
+    )
+  }
+})
 let draftDestinations = $state<
   Partial<
     Record<
@@ -4005,20 +4033,64 @@ const {
   clearVisualSectionReopenState,
   expandVisualSection,
   handleCanonicalImageLoad,
-  handleFeatureStepperNavigation,
+  handleFeatureStepperNavigation: navigateFeature,
 } = featureVisualSectionCtrl
 
-// Fit draft and saved Profiles on arrival, including adoption of a newly created ID.
+let locationStep:
+  | { target: string; direction: 'next' | 'previous'; present: () => void }
+  | undefined
+/** Wait for the keyed toolbar to leave its inert loading state without taking focus from another field.
+ * @param ref Destination Feature.
+ * @param direction Requested control.
+ * @returns Nothing.
+ */
+function focusLocationStep(ref: string, direction: 'previous' | 'next'): void {
+  const root = contentsElement
+  if (!root) return
+  const index = direction === 'next' ? 1 : 0
+  const focus = (): void => {
+    if (
+      !root.isConnected ||
+      featureRef !== ref ||
+      locationStep ||
+      isEditing ||
+      !isLocationFacet ||
+      (document.activeElement !== document.body &&
+        !document.activeElement?.matches('[data-facet-id="location"]'))
+    )
+      return
+    const buttons = root.querySelectorAll<HTMLButtonElement>(
+      '[data-location-options] [data-feature-stepper] button',
+    )
+    const button = buttons[index]?.disabled ? buttons[1 - index] : buttons[index]
+    button?.focus({ preventScroll: true })
+  }
+  requestAnimationFrame(() => requestAnimationFrame(focus))
+}
+/** Limit address motion to deliberate read-only steps, never history or initial hydration.
+ * @param direction Adjacent record requested by the user.
+ * @returns Nothing.
+ */
+function handleFeatureStepperNavigation(direction: 'next' | 'previous'): void {
+  const target = direction === 'next' ? nextFeatureRef : previousFeatureRef
+  locationStep =
+    target && isLocationFacet && !isEditing && contentsElement
+      ? { target, direction, present: captureAddressStep(contentsElement, direction) }
+      : undefined
+  navigateFeature(direction)
+}
+
+// Measure the first Profile only. A record change must never resize the user's viewport.
+let fittedProfile = false
 $effect(() => {
   const ready = !setupPending && isCurrentRefSettled && isCoreFacet
   const ref = featureRef
   const visual = featureVisualSection
   const host = contentsElement
-  if (!ready || !visual || !host) return
+  if (fittedProfile || !ready || !visual || !host) return
   isVisualSectionCollapsed = false
   let disposed = false
   let frame = 0
-  let observer: ResizeObserver | undefined
   /** Reserve the natural Profile and footer before giving spare space to the visual.
    * @returns Nothing; direct dragging remains available after the automatic fit.
    */
@@ -4036,29 +4108,15 @@ $effect(() => {
     // The footer reserves a 48px control row and a 32px gutter, matching Main.Facet.
     const available =
       window.innerHeight - sectionRect.top - gap - surfaceRect.height - margin - 80
-    visual.restoreAfterFit(Math.max(64, available))
-  }
-  const schedule = (): void => {
-    cancelAnimationFrame(frame)
-    frame = requestAnimationFrame(fit)
+    fittedProfile = true
+    visual.fitProfile(Math.max(64, available))
   }
   void tick().then(() => {
-    if (disposed) return
-    const surface = host.querySelector<HTMLElement>(
-      '[data-facet-id="core"] [data-form-surface]',
-    )
-    if (surface) {
-      observer = new ResizeObserver(schedule)
-      observer.observe(surface)
-    }
-    window.addEventListener('resize', schedule)
-    schedule()
+    if (!disposed) frame = requestAnimationFrame(fit)
   })
   return () => {
     disposed = true
     cancelAnimationFrame(frame)
-    observer?.disconnect()
-    window.removeEventListener('resize', schedule)
   }
 })
 
@@ -4083,7 +4141,7 @@ const resolvedCanonicalImageAspectRatio = $derived(
   canonicalImageMeasuredAspectRatio ?? 1,
 )
 const hasPresentedCanonicalImageSizing = $derived(
-  Boolean(presentedCanonicalImageSrc && canonicalImageMeasuredAspectRatio != null),
+  canonicalImageMeasuredAspectRatio != null,
 )
 
 // Build image-provider context from the resolved parent hierarchy so gallery actions target the right feature.
@@ -4131,12 +4189,12 @@ $effect(() => {
       isCanonicalImagePending = Boolean(presentedCanonicalImageSrc)
       return
     }
+    // Empty and failed previews keep the last measured split without retaining the old photo.
     if (!nextSrc) {
       presentedCanonicalImageSrc = null
       presentedCanonicalImageHref = nextHref
       presentedCanonicalImageTitle = nextTitle
       isCanonicalImagePending = false
-      canonicalImageMeasuredAspectRatio = null
       presentedVisualFeatureRef = requestedRef
       return
     }
@@ -4177,7 +4235,6 @@ $effect(() => {
       presentedCanonicalImageSrc = null
       presentedCanonicalImageHref = nextHref
       presentedCanonicalImageTitle = nextTitle
-      canonicalImageMeasuredAspectRatio = null
       isCanonicalImagePending = false
       presentedVisualFeatureRef = requestedRef
     }
@@ -4658,6 +4715,7 @@ async function refreshFeature(
   ref: string = featureRef,
   options: { adoptCreated?: boolean; refreshLocation?: boolean } = {},
 ): Promise<FeatureGetState> {
+  const generation = ++featureLoadGeneration
   if (ref === NEW_REF) {
     const emptyState: FeatureGetState = null
     commitSettledFeatureState(emptyState)
@@ -4679,7 +4737,7 @@ async function refreshFeature(
   // Parent cards and policy hydrate through the independent parent effects below.
   // Commit the requested record immediately; a slow parent must never hold the form inert.
   // Slow responses from a previous Next/Previous navigation must not replace this form.
-  if (expectedRef !== featureRef) return result
+  if (generation !== featureLoadGeneration || expectedRef !== featureRef) return result
   // Refresh accepted evidence outside the mutation response. Retry only the read, never the write.
   if (result?.data && options.refreshLocation) {
     const accepted = getFeatureLocation({ featureId: result.data.id })
@@ -4688,8 +4746,11 @@ async function refreshFeature(
     } catch {
       if (expectedRef === featureRef) await accepted.refresh().catch(() => undefined)
     }
-    if (expectedRef !== featureRef) return result
+    if (generation !== featureLoadGeneration || expectedRef !== featureRef)
+      return result
   }
+  const step = locationStep
+  locationStep = undefined
   commitSettledFeatureState(result)
   if (result?.data) {
     const nextFormSource = toFeatureFormInput(result.data)
@@ -4697,6 +4758,16 @@ async function refreshFeature(
     // Settle fields and the write token before enabling the next editing session.
     formCtx.reset(nextFormSource as never)
     await tick()
+    if (
+      step?.target === ref &&
+      featureRef === ref &&
+      !locationStep &&
+      isLocationFacet &&
+      !isEditing
+    ) {
+      step.present()
+      focusLocationStep(ref, step.direction)
+    }
     hasProgrammaticDirtyChanges = false
     adminCtx.view.setFeatureById(result.data as never)
   }
@@ -4981,7 +5052,8 @@ async function loadFeatureSetup(
 // Entering the Location editor reserves room for address fields; manual resizing remains available.
 $effect(() => {
   const section = featureVisualSection
-  if (isLocationFacet && section) untrack(() => section.restoreAfterFit(320))
+  if (isLocationFacet && section)
+    untrack(() => section.restoreAfterFit(locationMapHeight))
 })
 // Scrolling leaves the visual height unchanged. Association content may request more room; explicit controls can restore the map.
 $effect(() => () => clearVisualSectionReopenState())
@@ -5082,8 +5154,10 @@ async function refreshLocationSource(): Promise<void> {
 />
 
 <Main.Root
-  onDimensionsChange={(width, height) =>
-    adminCtx.view.layout.setMainDimensions(width, height)}
+  onDimensionsChange={(width, height) => {
+    if (width && height) editorSize = { width, height }
+    adminCtx.view.layout.setMainDimensions(width, height)
+  }}
   class={FEATURE_EDITOR_ROOT_CLASS}
 >
   <Main.Form
@@ -5121,7 +5195,7 @@ async function refreshLocationSource(): Promise<void> {
           aria-label={m.resource_loading()}
         >
           <FeatureVisualSkeleton
-            expandedHeight={isLocationFacet ? 320 : profileVisualHeight}
+            expandedHeight={isLocationFacet ? locationMapHeight : profileVisualHeight}
             showImage={!isLocationFacet}
             showControls={!isLocationFacet}
           />
@@ -5193,11 +5267,12 @@ async function refreshLocationSource(): Promise<void> {
       {#if showsVisualSection}
         <FormFeatureVisualSection
           bind:this={featureVisualSection}
-          expandedHeight={isLocationFacet ? 320 : profileVisualHeight}
-          minimumHeight={isLocationFacet ? 320 : 64}
+          expandedHeight={isLocationFacet ? locationMapHeight : profileVisualHeight}
+          minimumHeight={isLocationFacet ? locationMapHeight : 64}
+          heightLimit={editorSize ? Math.max(64, editorSize.height - 96) : undefined}
           showImage={!isLocationFacet}
           showControls={!isLocationFacet}
-          onHeightChange={height => (visualSectionHeight = height)}
+          onHeightChange={height => (measuredVisualHeight = height)}
           {hasPresentedCanonicalImageSizing}
           {isCanonicalImagePending}
           imageAspectRatio={resolvedCanonicalImageAspectRatio}
@@ -5247,6 +5322,7 @@ async function refreshLocationSource(): Promise<void> {
                   </div>
                 {/if}
                 <FormMapSection
+                  {editorSize}
                   pinControls={hasMapAddressNotice
                     ? mapMissingPartsControls
                     : undefined}
@@ -5817,7 +5893,7 @@ async function refreshLocationSource(): Promise<void> {
       >
         {#if mountLocationFacet}
           <FormSurface class="mb-0! flex h-full min-h-0 flex-col overflow-hidden">
-            {#key featureRef}
+            {#key currentFeatureId ?? featureRef}
               {#snippet locationEditor(
                 locationControl?: Snippet<[Snippet?]>,
                 locationContent?: Snippet,
@@ -5938,7 +6014,39 @@ async function refreshLocationSource(): Promise<void> {
                   {/if}
                 {/snippet}
                 {#snippet identityControls()}
-                  {@render locationSyncControl?.(!isEditing || placeLinkBusy)}
+                  {#if !isNewFeatureRef}
+                    <FeatureStepper
+                      inline
+                      hasPrevious={Boolean(previousFeatureRef)}
+                      hasNext={Boolean(nextFeatureRef)}
+                      onNavigatePrevious={() =>
+                        handleFeatureStepperNavigation('previous')}
+                      onNavigateNext={() => handleFeatureStepperNavigation('next')}
+                    />
+                  {/if}
+                  {#if locationControlsPending}
+                    {#if hadLocationControls}
+                      <button
+                        type="button"
+                        disabled
+                        aria-busy="true"
+                        aria-label={m.location_sync_policy()}
+                        data-pending-policy
+                        class="text-foreground rounded-lg dark:text-white"
+                      >
+                        <span
+                          class="inline-flex min-h-10 items-center gap-2 px-3 text-sm"
+                        >
+                          <PolicyLinkIcon
+                            class="size-4"
+                            aria-hidden="true"
+                          />{m.location_sync_policy()}
+                        </span>
+                      </button>
+                    {/if}
+                  {:else if isNewFeatureRef || !acceptedNameSource?.error}
+                    {@render locationSyncControl?.(!isEditing || placeLinkBusy)}
+                  {/if}
                   {#if isNewFeatureRef}
                     {#if !draftVisibilityOverride && organisationVisibilityFailed}
                       <span role="alert" class="text-muted-foreground max-w-64 text-xs"
@@ -6010,13 +6118,15 @@ async function refreshLocationSource(): Promise<void> {
                         ])) ?? null)
                       : null}
                   toolbarControls={!draftResolutionPending &&
-                  (!isNewFeatureRef || draftLocationAccepted) &&
-                  (locationSyncControl || draftLocalKind)
+                  (!isNewFeatureRef ||
+                    (draftLocationAccepted && (locationSyncControl || draftLocalKind)))
                     ? identityControls
                     : undefined}
                   toolbarInfo={!draftResolutionPending &&
                   (!isNewFeatureRef || draftLocationAccepted) &&
-                  locationSyncControl
+                  (locationControlsPending
+                    ? hadLocationControls
+                    : locationSyncControl && !acceptedNameSource?.error)
                     ? identityInfo
                     : undefined}
                   identityFields={draftLocalKind === 'establishment' ||

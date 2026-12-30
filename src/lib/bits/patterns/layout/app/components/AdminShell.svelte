@@ -37,10 +37,13 @@ let {
   children,
 }: AdminShellProps = $props()
 
-/** Keep catalogue detail instances mounted while their identity parameters change.
+/** Keep feature and catalogue detail instances mounted while their identity parameters change.
  * @param pathname Destination pathname. @returns View identity for route transitions.
  */
 function viewportKey(pathname: string): string {
+  // Keep the map, image and manual sizing across record steps. Creation owns a separate draft.
+  if (/^\/admin\/features\/(?!new\/?$)[^/]+\/?$/.test(pathname))
+    return '/admin/features/[feature]'
   return /^\/admin\/catalog\/(brand|group)\/[^/]+\/?$/.test(pathname)
     ? '/admin/catalog/[kind]/[code]'
     : pathname
