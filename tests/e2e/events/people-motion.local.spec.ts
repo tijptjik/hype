@@ -239,7 +239,7 @@ test('single-language location title stays compact without saving', async ({
     await expect(actions).toHaveText([/use location/i, /see location/i])
     await checkTitleActions()
     await header.getByRole('button', { name: 'Use location' }).click()
-    await expect(actions).toHaveText([/use custom/i, /see location/i])
+    await expect(actions).toHaveText([/see location/i, /use custom/i])
     await checkTitleActions()
     await expect(header.getByRole('button', { name: 'Use custom' })).toBeVisible()
     await page.waitForTimeout(500)
@@ -249,4 +249,37 @@ test('single-language location title stays compact without saving', async ({
     console.log('map heights', initialMap, await mapHeight())
     expect(await alignment()).toEqual(offsets)
   }
+})
+
+test('title translation follows editable language overrides without saving', async ({
+  page,
+}) => {
+  test.setTimeout(180000)
+  await page.goto('/admin')
+  await expect(page).toHaveURL(/\/admin\/features/)
+  expect((await (await page.request.get('/api/auth/get-session')).json()).user.id).toBe(
+    'hype-local-agent-admin',
+  )
+  await page.goto('/admin/features/elnBook00011#core')
+  const root = page.locator('[data-feature-profile-editor]:visible').first()
+  const title = root.locator('[data-profile-field=title]')
+  await expect(title).toBeVisible({ timeout: 60000 })
+  await page.getByRole('button', { name: 'Edit', exact: true }).first().click()
+  const toggle = root.getByRole('button', { name: 'Multilingual', exact: true })
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click()
+  const row = title.locator('[data-title-source]:visible').first()
+  const edit = row.getByRole('link', { name: 'Edit template' })
+  await expect(edit).toHaveAttribute('title', 'Edit template', { timeout: 20000 })
+  await expect(edit.locator('svg')).toBeVisible()
+  const sources = title.locator('[data-profile-sources]')
+  await expect(sources).toHaveCount(0)
+  await row.getByRole('button', { name: 'Use custom' }).click()
+  await expect(sources.first()).toBeVisible()
+  const input = title.getByRole('textbox').first()
+  await input.fill('')
+  await input.press('Enter')
+  await expect(sources.first()).toBeVisible()
+  await row.getByRole('button', { name: 'Use template' }).click()
+  await expect(sources).toHaveCount(0)
+  await expect(edit).toBeVisible()
 })

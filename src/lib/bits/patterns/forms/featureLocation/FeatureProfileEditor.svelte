@@ -808,6 +808,16 @@ function autonym(locale: string): string {
               >
                 {#if isEditing}
                   <div class="flex items-center gap-4" data-profile-edit-action>
+                    <button
+                      type="button"
+                      class="text-primary decoration-primary/40 focus-visible:outline-primary inline-flex items-center gap-1.5 rounded py-1 text-[10px] font-semibold tracking-wider uppercase underline-offset-4 hover:underline hover:decoration-current focus-visible:underline focus-visible:outline-2 focus-visible:outline-offset-2"
+                      onclick={onEditLocation}
+                    >
+                      <MapPin
+                        class="size-4"
+                        aria-hidden="true"
+                      />{m.feature_title_go_location()}
+                    </button>
                     {#if !policyRequired}
                       <button
                         type="button"
@@ -820,16 +830,6 @@ function autonym(locale: string): string {
                         />{m.feature_title_use_custom()}
                       </button>
                     {/if}
-                    <button
-                      type="button"
-                      class="text-primary decoration-primary/40 focus-visible:outline-primary inline-flex items-center gap-1.5 rounded py-1 text-[10px] font-semibold tracking-wider uppercase underline-offset-4 hover:underline hover:decoration-current focus-visible:underline focus-visible:outline-2 focus-visible:outline-offset-2"
-                      onclick={onEditLocation}
-                    >
-                      <MapPin
-                        class="size-4"
-                        aria-hidden="true"
-                      />{m.feature_title_go_location()}
-                    </button>
                   </div>
                 {/if}
               </div>

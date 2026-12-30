@@ -127,16 +127,7 @@ async function customize(event: MouseEvent): Promise<void> {
         >
       {/if}
       {#if editable}
-        {#if automatic && !required}
-          <button
-            type="button"
-            class={actionClass}
-            title={m.feature_title_customize_help()}
-            onclick={customize}
-          >
-            <Split class="size-4" aria-hidden="true" />{m.feature_title_use_custom()}
-          </button>
-        {:else if custom && (rule || fromLocation)}
+        {#if custom && (rule || fromLocation)}
           <button type="button" class={actionClass} onclick={onRestore}>
             {#if template}
               <TemplateIcon class="size-4" />
@@ -149,6 +140,16 @@ async function customize(event: MouseEvent): Promise<void> {
         {#if fromLocation && !template && !compactActions}
           <button type="button" class={actionClass} onclick={onLocation}>
             <MapPin class="size-4" aria-hidden="true" />{m.feature_title_go_location()}
+          </button>
+        {/if}
+        {#if automatic && !required}
+          <button
+            type="button"
+            class={actionClass}
+            title={m.feature_title_customize_help()}
+            onclick={customize}
+          >
+            <Split class="size-4" aria-hidden="true" />{m.feature_title_use_custom()}
           </button>
         {/if}
       {/if}

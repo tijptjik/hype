@@ -148,7 +148,7 @@ it('orders linked title actions and keeps location navigation available', async 
     onLocation,
   })
   const labels = () => screen.getAllByRole('button').map(b => b.textContent?.trim())
-  expect(labels()).toEqual(['Use custom', 'See location'])
+  expect(labels()).toEqual(['See location', 'Use custom'])
   await view.rerender({ custom: true })
   expect(labels()).toEqual(['Use location', 'See location'])
   await fireEvent.click(screen.getByRole('button', { name: 'See location' }))
