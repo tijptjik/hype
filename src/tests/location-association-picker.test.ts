@@ -64,6 +64,10 @@ vi.mock('#lib/addresses/nameCatalogue.js', async importOriginal => ({
         ],
   ),
 }))
+vi.mock('svelte/transition', () => ({
+  fade: () => ({ duration: 0 }),
+  slide: () => ({ duration: 0 }),
+}))
 vi.mock('svelte/motion', () => ({ prefersReducedMotion: { current: true } }))
 beforeEach(() => vi.useRealTimers())
 afterEach(cleanup)
@@ -107,12 +111,9 @@ it('shows three evidence states, settles a resolving ring, and never changes the
       : Promise.resolve({ candidates: [], incomplete: false }),
   )
   render(Picker, { origin: origin(), search, onAccept: vi.fn(), onCancel: vi.fn() })
-  expect(screen.getByRole('status').textContent).toContain(
-    'Attempting to find more specific locations.',
-  )
   const picker = document.querySelector('[data-location-association-picker]')!
-  expect(picker.classList.contains('hidden')).toBe(true)
-  const premises = premisesRadio(true)
+  expect(picker.classList.contains('hidden')).toBe(false)
+  const premises = premisesRadio()
   expect(premises.getAttribute('data-evidence')).toBe('address')
   expect(
     screen
@@ -515,17 +516,27 @@ it('switches an inline correction back to source evidence and resets marker choi
 })
 
 it('shows a proposal with metadata and name editing but no address editing', async () => {
-  const selected = { ...candidate(), address: origin().address }
+  const onAccept = vi.fn()
+  const selected = {
+    ...candidate(),
+    address: origin().address,
+    identity: { locationId: 'l', revisionId: 'r', areaIds: ['hall'] },
+    areas: [{ id: 'hall', names: { en: 'Social Hall' } }],
+    contacts: { phoneNumber: ['12345678'], websites: ['https://example.org'] },
+  }
   const view = render(Picker, {
     origin: selected,
     search: vi.fn().mockResolvedValue({ candidates: [], incomplete: false }),
-    onAccept: vi.fn(),
+    onAccept,
     onCancel: vi.fn(),
   })
   await screen.findByText('Proposed location')
   const proposal = view.container.querySelector('[data-association-proposal]')!
   expect(proposal.textContent).toContain('Open to Sync')
   expect(proposal.textContent).toContain('Queen Road')
+  expect(proposal.textContent).toContain('Social Hall')
+  expect(proposal.textContent).not.toContain('12345678')
+  expect(proposal.textContent).not.toContain('example.org')
   expect(screen.getByRole('button', { name: 'Use' })).toBeTruthy()
   expect(
     screen.getByRole('button', { name: 'Change selection' }).textContent,
@@ -547,6 +558,14 @@ it('shows a proposal with metadata and name editing but no address editing', asy
   expect(screen.queryByRole('button', { name: 'Reset Establishment name' })).toBeNull()
   expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull()
   expect(screen.getByRole('button', { name: 'Multilingual' })).toBeTruthy()
+  await fireEvent.click(screen.getByRole('button', { name: 'Use' }))
+  expect(onAccept).toHaveBeenCalledWith(
+    expect.objectContaining({
+      identity: selected.identity,
+      areas: selected.areas,
+      contacts: selected.contacts,
+    }),
+  )
 })
 
 it('rings a published Address record, hides metadata and keeps explicit creation below results', async () => {
@@ -1521,4 +1540,58 @@ it('limits the resolution choices to eligible classes and keeps broad families o
   await view.rerender({ allowedLocationKinds: undefined })
   expect(document.querySelector('[data-association-kind="built"]')).toBeNull()
   expect(document.querySelector('[data-association-kind="natural"]')).toBeNull()
+})
+
+it('accepts two distinct areas on one establishment', async () => {
+  const areas = ['Hall', 'Gallery'].map(id => ({ id, names: { en: id } }))
+  const search = vi.fn().mockImplementation(async input => ({
+    candidates: input.names.en === 'Cafe' ? [{ ...candidate(), areas }] : [],
+    incomplete: false,
+  }))
+  const onAccept = vi.fn()
+  render(Picker, { origin: origin(), search, onAccept, onCancel: vi.fn() })
+  await fireEvent.click(screen.getByRole('radio', { name: 'Establishment' }))
+  const input = screen.getByRole('textbox', { name: 'Establishment · Name' })
+  await fireEvent.input(input, { target: { value: 'Cafe' } })
+  await fireEvent.click(await screen.findByRole('checkbox', { name: 'Hall' }))
+  await fireEvent.click(screen.getByRole('checkbox', { name: 'Gallery' }))
+  await fireEvent.click(screen.getByRole('button', { name: 'Use selected areas (2)' }))
+  await fireEvent.click(
+    screen.getByRole('button', { name: /^Use (?:Recommended Location|Location)$/ }),
+  )
+  expect(onAccept.mock.lastCall?.[0].identity.areaIds).toEqual(['Hall', 'Gallery'])
+})
+
+it('accepts a named custom establishment at a chosen building while discovery is stalled', async () => {
+  const onAccept = vi.fn()
+  const building = candidate('building')
+  let finish!: (value: { candidates: Result[]; incomplete: boolean }) => void
+  const pending = new Promise<{ candidates: Result[]; incomplete: boolean }>(
+    resolve => {
+      finish = resolve
+    },
+  )
+  render(Picker, {
+    origin: building,
+    search: () => pending,
+    onAccept,
+    onCancel: vi.fn(),
+    createNew: true,
+    creationKind: 'establishment',
+  })
+  const input = screen.getByRole('textbox', { name: 'Establishment · Name' })
+  await fireEvent.input(input, { target: { value: 'Mount Zero Books' } })
+  await fireEvent.click(
+    screen.getByRole('button', { name: 'Create new establishment' }),
+  )
+  await waitFor(() => expect(onAccept).toHaveBeenCalledOnce())
+  const chosen = onAccept.mock.calls[0][0]
+  expect(chosen.names.en).toBe('Mount Zero Books')
+  expect(chosen.localKind).toBe('establishment')
+  expect(chosen.identity).toBeUndefined()
+  expect(chosen.address.coordinates).toEqual(building.address.coordinates)
+  expect(getAddressLocale(chosen.address, 'en').streetName).toBe('Hollywood Road')
+  finish({ candidates: [building], incomplete: false })
+  await Promise.resolve()
+  expect(onAccept).toHaveBeenCalledOnce()
 })

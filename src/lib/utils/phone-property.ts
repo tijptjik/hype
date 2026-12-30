@@ -72,10 +72,11 @@ export function formatPhoneNumbers(
 
 /** Formats a stored number with its country flag for read-only presentation.
  * @param value International number or local Hong Kong number.
- * @returns Spaced display text, dial target and flag; invalid legacy text is preserved.
+ * @returns International and national display text, dial target and flag; invalid legacy text is preserved.
  */
 export function phoneDisplay(value: string): {
   text: string
+  national: string
   href: string | null
   flag: string
   country: string | undefined
@@ -85,6 +86,7 @@ export function phoneDisplay(value: string): {
   const country = phone?.country
   return {
     text: phone?.formatInternational() ?? value,
+    national: phone?.formatNational() ?? value,
     href: phone ? `tel:${phone.number}` : null,
     flag: country
       ? String.fromCodePoint(...[...country].map(char => 127397 + char.charCodeAt(0)))

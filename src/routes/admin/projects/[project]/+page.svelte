@@ -168,6 +168,8 @@ import {
   formSelectionSectionStyles,
 } from '#lib/bits/patterns/forms/formSurface/formSurface.styles.js'
 import { resourceTabsStyles } from '#lib/bits/patterns/forms/formSurface/resourceTabs.styles.js'
+// PEOPLE
+import PeopleFields from '#lib/bits/patterns/people/PeopleFields.svelte'
 import FormFieldsSection from '#lib/bits/patterns/forms/formFieldsSection/FormFieldsSection.svelte'
 import FormMapStyleSection from '#lib/bits/patterns/forms/formMapStyleSection/FormMapStyleSection.svelte'
 import FormParentSection from '#lib/bits/patterns/forms/formParentSection/FormParentSection.svelte'
@@ -3302,6 +3304,9 @@ $effect(() => {
     >
       <FormSurface class={`${resourceTabsStyles} flex min-h-0 flex-1 flex-col`}>
         <!-- Empty fields fill the facet; populated fields retain trailing scroll clearance. -->
+        {#if isFieldsFacet && project?.data?.id}
+          <PeopleFields projectId={project.data.id} />
+        {/if}
         <FormFieldsSection
           bind:localeSelection={contentLocaleSelection}
           bind:multilingual={multilingualExpanded}

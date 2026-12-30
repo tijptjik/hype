@@ -1,4 +1,11 @@
 <script lang="ts">
+// ICONS
+import AccessibilityIcon from 'virtual:icons/lucide/accessibility'
+// LOCATION EVIDENCE
+import ProviderOriginalDot from '#lib/bits/patterns/forms/localLocationAddress/ProviderOriginalDot.svelte'
+import { getOriginals } from '#lib/bits/patterns/forms/localLocationAddress/originals.js'
+const originalSource = getOriginals()
+
 // FORM CONTROLS
 import { reverseTabStop } from '#lib/bits/custom/form/reverseTabStop.js'
 // SVELTE
@@ -27,12 +34,14 @@ import ContentSkeleton from '#lib/bits/custom/skeleton/ContentSkeleton.svelte'
 import type { Accessibility, AccessibilityView } from '#lib/locations/accessibility.js'
 
 let {
+  standalone = false,
   locationId,
   startEditing = false,
   readOnly = false,
   hideHeading = false,
   onRemove,
 }: {
+  standalone?: boolean
   onRemove?: () => void
   locationId: string
   startEditing?: boolean
@@ -152,12 +161,19 @@ async function remove(view: AccessibilityView): Promise<void> {
 
 {#await request}
   <section
-    class="space-y-3 py-3"
+    class={standalone ? 'space-y-2' : 'space-y-3 py-3'}
     aria-busy="true"
     aria-label={m.accessibility_loading()}
   >
     {#if !hideHeading}
-      <h2 class="text-muted-foreground text-xs font-medium">
+      <h2
+        class={standalone
+          ? 'flex min-h-10 items-center gap-2 text-lg font-semibold'
+          : 'text-muted-foreground text-xs font-medium'}
+      >
+        {#if standalone}
+          <AccessibilityIcon class="text-primary size-5 shrink-0" aria-hidden="true" />
+        {/if}
         {m.accessibility_title()}
       </h2>
     {/if}
@@ -186,9 +202,22 @@ async function remove(view: AccessibilityView): Promise<void> {
   </section>
 {:then view}
   {#if view}
-    <section class="space-y-3 py-3" aria-label={m.accessibility_title()}>
+    <section
+      class={standalone ? 'space-y-2' : 'space-y-3 py-3'}
+      aria-label={m.accessibility_title()}
+    >
       {#if !hideHeading}
-        <h2 class="text-muted-foreground text-xs font-medium">
+        <h2
+          class={standalone
+            ? 'flex min-h-10 items-center gap-2 text-lg font-semibold'
+            : 'text-muted-foreground text-xs font-medium'}
+        >
+          {#if standalone}
+            <AccessibilityIcon
+              class="text-primary size-5 shrink-0"
+              aria-hidden="true"
+            />
+          {/if}
           {m.accessibility_title()}
         </h2>
       {/if}
@@ -258,10 +287,23 @@ async function remove(view: AccessibilityView): Promise<void> {
       {:else}
         <dl class="grid gap-3 sm:grid-cols-2">
           {#each ACCESSIBILITY_FIELDS as field}
+            {@const supplied = originalSource?.()?.accessibility?.[field]}
+            {@const answer = view.record?.values[field]}
             <div>
               <dt class="text-muted-foreground text-sm">{labels[field]}</dt>
               <dd class="font-medium">
                 {values[(view.record?.values ?? UNKNOWN_ACCESSIBILITY)[field]]}
+                {#if supplied &&
+                  supplied !== 'unknown' &&
+                  answer &&
+                  answer !== 'unknown'}
+                  <ProviderOriginalDot
+                    {field}
+                    shared={originalSource?.()?.shared}
+                    original={values[supplied]}
+                    value={values[answer]}
+                  />
+                {/if}
               </dd>
             </div>
           {/each}

@@ -10,7 +10,8 @@ import { beforeEach, afterEach, expect, it, vi } from 'vitest'
 import { GeocodeRequestError } from '#lib/api/external/geocoding.js'
 import DraftSearch from '#lib/bits/patterns/forms/featureLocation/DraftFeatureLocationSearch.svelte'
 import { targetSuggestionKinds } from '#lib/features/locationPolicy.js'
-import { emptyFeatureAddress } from '#lib/addresses/featureAddress.js'
+import { loadAddressNames } from '#lib/addresses/nameCatalogue.js'
+import { emptyFeatureAddress, getAddressLocale } from '#lib/addresses/featureAddress.js'
 // JSDOM does not implement the Web Animations API used by Svelte flip.
 Element.prototype.animate = () => ({ cancel() {} }) as Animation
 Element.prototype.getAnimations = () => []
@@ -21,6 +22,7 @@ vi.mock('svelte/transition', () => ({
   slide: () => ({ duration: 0 }),
 }))
 const mocks = vi.hoisted(() => ({
+  contacts: vi.fn().mockReturnValue({ current: null }),
   places: vi.fn(),
   addresses: vi.fn(),
   pages: vi.fn(),
@@ -40,6 +42,7 @@ vi.mock('#lib/locations/buildingSearch.js', () => ({
   searchBuildingNamesPage: mocks.buildingPages,
 }))
 vi.mock('#lib/api/draftLocation.remote.js', () => ({
+  getDraftPlaceContacts: mocks.contacts,
   searchDraftLocations: mocks.places,
   searchNearbyDraftLocations: mocks.nearby,
 }))
@@ -554,6 +557,58 @@ it('keeps unchanged cached matches from republishing markers and cancels filteri
   expect(input.value).toBe('')
   expect(document.querySelectorAll('[data-result-id]')).toHaveLength(0)
   expect(onMapCandidates.mock.lastCall?.[0]).toEqual([])
+})
+
+it('finds a local establishment without a provider ID or saved target context', async () => {
+  vi.useRealTimers()
+  mocks.targetLocations.mockResolvedValue({
+    data: [
+      {
+        id: 'local-room',
+        kind: 'establishment',
+        state: 'unresolved',
+        revisionId: 'revision',
+        facts: {
+          names: { en: 'Community Living Room' },
+          location: {
+            geometry: { type: 'Point', coordinates: [114.15, 22.28] },
+            address: emptyFeatureAddress().source,
+          },
+        },
+      },
+    ],
+  })
+  mocks.nearby.mockResolvedValue({ rows: [], partial: false })
+  mocks.places.mockResolvedValue({ rows: [], partial: false })
+  mocks.addresses.mockResolvedValue([])
+  render(DraftSearch, {
+    active: true,
+    focusRequest: 0,
+    projectId: 'project',
+    onSelect: vi.fn(),
+    hasPin: true,
+    onDropPin: vi.fn(),
+    coordinates: [114.15, 22.28],
+  })
+  await fireEvent.input(screen.getByRole('textbox'), { target: { value: 'Habyt' } })
+  await screen.findByRole('button', { name: /Community Living Room/ })
+  expect(mocks.targetLocations).toHaveBeenCalledWith({
+    projectId: 'project',
+    kind: 'establishment',
+    q: 'Habyt',
+  })
+  await fireEvent.click(screen.getByRole('button', { name: 'Map pin' }))
+  await fireEvent.click(screen.getByRole('button', { name: 'Search Nearby' }))
+  await waitFor(() =>
+    expect(mocks.targetLocations).toHaveBeenCalledWith({
+      projectId: 'project',
+      kind: 'establishment',
+      q: '',
+      near: expect.objectContaining({ coordinates: [114.15, 22.28], radius: 300 }),
+    }),
+  )
+  await screen.findByRole('button', { name: /Community Living Room/ })
+  mocks.targetLocations.mockResolvedValue({ data: [] })
 })
 
 it('offers the local physical target separately from establishment evidence and clears local matches', async () => {
@@ -1596,6 +1651,13 @@ it('groups co-located Building alternatives and confirms a cached building marke
   await fireEvent.click(
     document.querySelector<HTMLButtonElement>('[data-result-kind="address"]')!,
   )
+  vi.mocked(loadAddressNames).mockResolvedValueOnce([
+    {
+      id: 'street',
+      names: { en: 'Hollywood Road', 'zh-Hant': '荷李活道' },
+      divisionCodes: [],
+    },
+  ])
   await fireEvent.click(screen.getByRole('button', { name: 'Use this location' }))
   await fireEvent.click(screen.getByRole('radio', { name: 'Building' }))
   await fireEvent.click(
@@ -1609,6 +1671,9 @@ it('groups co-located Building alternatives and confirms a cached building marke
   await fireEvent.click(move)
   await fireEvent.click(
     screen.getByRole('button', { name: /^Use (?:Recommended Location|Location)$/ }),
+  )
+  expect(getAddressLocale(onSelect.mock.lastCall?.[0].address, 'zhHant')).toMatchObject(
+    { streetName: '荷李活道', buildingNumberExpression: '186A' },
   )
   expect(onResolutionPendingChange).toHaveBeenLastCalledWith(false)
   expect(onSelect).toHaveBeenLastCalledWith(
@@ -1922,13 +1987,23 @@ it('highlights a hovered result over the focused row and restores focus highligh
 
 it('previews on repeated Enter and requires the explicit location action', async () => {
   vi.useRealTimers()
+  mocks.contacts.mockReturnValueOnce({
+    current: {
+      phoneNumber: ['+85223456789'],
+      emails: [{ address: 'gallery@example.org' }],
+      websites: ['https://example.org'],
+      socials: { gallery: 'https://social.example.org/gallery' },
+    },
+  })
   mocks.places.mockResolvedValue({
     partial: false,
     rows: [
       {
         id: 'diana',
+        resourceReleaseId: 'release',
         facts: {
           names: { en: 'Diana International Fur Factory' },
+          phoneNumber: ['+85223456789'],
           classification: {
             basicCategory: 'shop',
             taxonomy: { primary: 'shop', hierarchy: ['shop'] },
@@ -1960,6 +2035,11 @@ it('previews on repeated Enter and requires the explicit location action', async
   await fireEvent.keyDown(input, { key: 'Enter' })
   expect(document.activeElement).toBe(result)
   expect(screen.getByRole('button', { name: 'Use this location' })).toBeTruthy()
+  for (const text of ['+85223456789', 'https://social.example.org/gallery'])
+    expect(screen.queryByText(text)).toBeNull()
+  for (const text of ['gallery@example.org', 'https://example.org'])
+    expect(screen.queryByText(text)).toBeNull()
+  expect(mocks.contacts).not.toHaveBeenCalled()
   expect(onSelect).not.toHaveBeenCalled()
   await fireEvent.keyDown(result, { key: 'Enter', repeat: true })
   expect(onSelect).not.toHaveBeenCalled()
@@ -3692,4 +3772,72 @@ it('refreshes the nearby text circle when a radius adjustment finishes', async (
       }),
     ),
   )
+})
+
+it('keeps one local library with its shared complex, block and provider category', async () => {
+  vi.useRealTimers()
+  const source = emptyFeatureAddress().source
+  source.authored = {
+    scope: 'unknown',
+    i18n: {
+      en: {
+        formattedAddress: 'PMQ - Hollywood',
+        buildingName: 'Hollywood',
+        premisesName: 'PMQ',
+        blockExpression: 'Block B',
+      },
+    },
+    unit: null,
+    unitI18n: {},
+  }
+  const facts = {
+    names: { en: 'La Biblioteca' },
+    location: {
+      geometry: { type: 'Point', coordinates: [114.15, 22.28] },
+      address: source,
+    },
+  }
+  mocks.targetLocations.mockResolvedValue({
+    data: [
+      {
+        id: 'library',
+        ssId: 'verified',
+        kind: 'establishment',
+        revisionId: 'revision',
+        state: 'linked',
+        facts,
+      },
+    ],
+  })
+  mocks.places.mockResolvedValue({
+    partial: false,
+    rows: [
+      {
+        id: 'verified',
+        resourceReleaseId: 'release',
+        facts: {
+          ...facts,
+          classification: {
+            taxonomy: { primary: 'library', hierarchy: ['education', 'library'] },
+          },
+        },
+      },
+    ],
+  })
+  mocks.addresses.mockResolvedValue([])
+  render(DraftSearch, {
+    active: true,
+    focusRequest: 0,
+    projectId: 'project',
+    onSelect: vi.fn(),
+  })
+  await fireEvent.input(screen.getByRole('textbox'), { target: { value: 'Bibli' } })
+  await screen.findByText('Education › Library')
+  expect(screen.getByText('PMQ')).toBeTruthy()
+  expect(screen.getByText('Block B')).toBeTruthy()
+  expect(document.querySelectorAll('[data-result-kind="establishment"]')).toHaveLength(
+    1,
+  )
+  expect(document.querySelector('[data-result-id="location:library"]')).toBeTruthy()
+  mocks.targetLocations.mockResolvedValue({ data: [] })
 })

@@ -14,6 +14,17 @@ test('hides setup progress on Profile when navigating back from Location', async
     .getByRole('button', { name: 'HKFoodWorks Breadline Donors', exact: true })
     .click()
   const progress = page.getByRole('list', { name: 'Setup progress' })
+  // Some Donors policies offer several location kinds. Resolve that step before testing history.
+  const building = page.getByRole('button', {
+    name: /^Building House, tower or bunker/,
+  })
+  await expect
+    .poll(
+      async () => page.url().endsWith('#location') || (await building.isVisible()),
+      { timeout: 20000 },
+    )
+    .toBe(true)
+  if (!page.url().endsWith('#location')) await building.click()
   await expect(page).toHaveURL(/#location$/)
   await expect(progress).toBeVisible()
   await page.goBack()

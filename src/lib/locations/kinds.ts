@@ -19,6 +19,7 @@ export const LOCATION_KINDS = [
   'water_feature',
   'establishment',
   'service_point',
+  'area',
   'address',
   'infrastructure',
 ] as const

@@ -4,7 +4,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
 // DATABASE
-import { getPlatformProxy } from 'wrangler'
+import { openLocal } from '../cloud/local'
 import { drizzle } from 'drizzle-orm/d1'
 import { sql } from 'drizzle-orm'
 // DOMAIN
@@ -54,10 +54,7 @@ async function main(): Promise<void> {
     resolve(root, 'before.sqlite'),
   ])
   ensure(backup.status === 0, 'Could not back up development database')
-  const proxy = await getPlatformProxy<{ DB: D1Database }>({
-    configPath: 'wrangler.local.toml',
-    remoteBindings: false,
-  })
+  const proxy = await openLocal<{ DB: D1Database }>()
   const receipts: unknown[] = []
   try {
     const db = drizzle(proxy.env.DB) as Database

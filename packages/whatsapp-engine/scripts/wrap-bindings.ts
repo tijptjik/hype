@@ -2,7 +2,7 @@
  * wasm-bindgen's web target normally emits a singleton. Generate a static
  * factory instead; Workers never evaluates generated source at runtime.
  */
-import ts from 'typescript'
+import ts from 'typescript-legacy'
 
 const path = new URL('../dist/whatsapp_engine.js', import.meta.url)
 const source = await Bun.file(path).text()

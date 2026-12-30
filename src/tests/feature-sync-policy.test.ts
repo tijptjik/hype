@@ -41,14 +41,28 @@ it('projects effective policy through persisted ancestry without crossing projec
     expect(await getFeatureSyncPolicy(db, 'f', 'p')).toMatchObject({
       source: 'default',
       policy: DEFAULT_PROJECT_LOCATION_POLICY,
-      layerRelocation: 'fixed',
       definition: null,
-      layerDefinition: {
-        kind: 'layer',
-        id: 'l',
-        i18n: { en: { name: 'Closed bookstores' } },
-      },
     })
+    const defaults = await getFeatureSyncPolicy(db, 'f', 'p')
+    if (!defaults) throw new Error('Missing default policy')
+    expect(locationRulesForOrigin(defaults.policy, 'community')).toMatchObject({
+      establishment: 'follow',
+      address: 'follow',
+      unit: 'follow',
+      coordinates: { mode: 'follow' },
+      communications: 'replace',
+    })
+    expect(locationRulesForOrigin(defaults.policy, 'saanseoi')).toMatchObject({
+      establishment: 'review',
+      address: 'review',
+      unit: 'review',
+      coordinates: { mode: 'review' },
+      communications: 'follow',
+    })
+    expect(defaults.policy).not.toHaveProperty('acceptMissing')
+    expect(locationRulesForOrigin(defaults.policy, 'community')).not.toHaveProperty(
+      'acceptUnresolved',
+    )
     const inherited = {
       ...DEFAULT_PROJECT_LOCATION_POLICY,
       address: 'follow',
@@ -57,13 +71,12 @@ it('projects effective policy through persisted ancestry without crossing projec
         address: 'review',
         unit: 'review',
         establishment: 'review',
-        relocation: 'review',
         communications: 'review',
       },
     }
     sqlite
       .prepare('UPDATE organisation SET settings=?')
-      .run(JSON.stringify({ locationPolicy: inherited }))
+      .run(JSON.stringify({ locationPolicy: { ...inherited, acceptUnresolved: true } }))
     const organisation = await getFeatureSyncPolicy(db, 'f', 'p')
     expect(organisation).toMatchObject({
       source: 'organisation',
@@ -76,9 +89,13 @@ it('projects effective policy through persisted ancestry without crossing projec
       policy: inherited,
     })
     if (!organisation) throw new Error('Missing inherited policy')
+    expect(organisation.policy).not.toHaveProperty('acceptUnresolved')
     expect(
       locationRulesForOrigin(organisation.policy, 'community').communications,
     ).toBe('review')
+    expect(locationRulesForOrigin(organisation.policy, 'community')).toMatchObject({
+      communications: 'review',
+    })
     sqlite
       .prepare('UPDATE project SET locationPolicy=?')
       .run(JSON.stringify(DEFAULT_PROJECT_LOCATION_POLICY))

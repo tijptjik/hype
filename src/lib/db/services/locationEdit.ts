@@ -1,3 +1,4 @@
+import { refreshAutomaticAddress } from './automaticAddress'
 // CONTENT LOCALES
 import { adaptContentMap } from '#lib/i18n/contentRecords.js'
 // DRIZZLE
@@ -8,10 +9,7 @@ import { feature } from '../schema/feature'
 import { featureLocation } from '../schema/location'
 // DOMAIN
 import { FeatureRevisionContentSchema } from '#lib/revisions/featureContent.js'
-import {
-  FeatureAddressSchema,
-  getAddressDisplay,
-} from '#lib/addresses/featureAddress.js'
+import { FeatureAddressSchema } from '#lib/addresses/featureAddress.js'
 import { applyFeatureLocationEdits } from '#lib/locations/edits.js'
 import { equalLocationValue } from '#lib/locations/baseline.js'
 import { FeatureLocationOverridesSchema } from '#lib/locations/validation.js'
@@ -281,26 +279,6 @@ export async function saveLinkedFeatureForm(
       geometry: input.data.geometry ?? acceptedLocation.geometry,
       addressMeta: input.data.addressMeta ?? { address: before.baseline.address },
     }
-    const address = FeatureAddressSchema.parse(materializedData.addressMeta?.address)
-    materializedI18n = Object.fromEntries(
-      Object.entries(materializedI18n).map(([locale, row]) => [
-        locale,
-        ['en', 'zhHant', 'zhHans'].includes(locale)
-          ? {
-              ...row,
-              displayAddress: getAddressDisplay(
-                address,
-                locale as 'en' | 'zhHant' | 'zhHans',
-                [],
-                undefined,
-                materializedData.geometry?.type === 'Point'
-                  ? materializedData.geometry.coordinates
-                  : null,
-              ),
-            }
-          : row,
-      ]),
-    )
   }
   // Local name edits must not become shared Location corrections or be replaced by them.
   if (independentNames) {
@@ -322,6 +300,12 @@ export async function saveLinkedFeatureForm(
   }
   const savedAddress = FeatureAddressSchema.safeParse(
     materializedData.addressMeta?.address ?? before.baseline.address,
+  )
+  await refreshAutomaticAddress(
+    db,
+    materializedData,
+    materializedI18n,
+    before.baseline.effective.entity?.kind,
   )
   const associationWrite = prepareFeatureLocationAssociationWrite(db, {
     featureId: input.featureId,

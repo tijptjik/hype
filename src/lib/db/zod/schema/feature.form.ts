@@ -1,3 +1,5 @@
+// DOMAIN
+import { OperatingPeriodEditSchema } from '#lib/locations/operatingPeriod.js'
 // TRANSLATION METADATA
 import {
   automaticTranslationStructuredFormFields,
@@ -12,6 +14,7 @@ import {
 // ZOD
 import { z } from 'zod'
 import { FeatureTypeIdSchema } from '#lib/features/intents.js'
+import { peoplePacket } from '#lib/people/model.js'
 // FORM DEPENDENCIES
 import { m } from '#lib/i18n.js'
 import { contentLocaleMap } from '#lib/i18n/contentRecords.js'
@@ -21,6 +24,7 @@ import {
   PropertyValueAdminProfileAPI,
 } from './property.profile'
 import { AddressMetaSchema } from '#lib/addresses/featureAddress.js'
+import { LinkPolicyEditSchema } from '#lib/locations/linkPolicy.js'
 import { LocationResetSchema } from '#lib/locations/reset.js'
 import { LocationProfileEditSchema } from '#lib/locations/profileEdit.js'
 import { LocationBrandEditSchema } from '#lib/locations/brandEdit.js'
@@ -109,6 +113,7 @@ export const FeatureDraftI18nByLocaleFormData = contentLocaleMap(
 // ═══════════════════════
 
 export const FeatureEntityFormData = z.object({
+  peopleDraft: peoplePacket.optional(),
   featureType: FeatureTypeIdSchema.nullish(),
   nameOverrides: z
     .preprocess(decodeLocationFormValue, z.record(z.string(), z.string().max(1000)))
@@ -130,12 +135,36 @@ export const FeatureEntityFormData = z.object({
     .preprocess(
       decodeLocationFormValue,
       z.partialRecord(
-        z.enum(['names', 'phoneNumber', 'websites', 'socials', 'brands', 'location']),
+        z.enum([
+          'names',
+          'phoneNumber',
+          'emails',
+          'websites',
+          'socials',
+          'brands',
+          'location',
+          'geometry',
+        ]),
         z.enum(['community', 'internal']),
       ),
     )
     .optional(),
   locationNameMode: z.enum(['inherit', 'independent']).optional(),
+  venueAreaEdit: z
+    .preprocess(
+      decodeLocationFormValue,
+      z.strictObject({
+        expectedRevision: z.string().min(1),
+        areaIds: z.array(z.string().min(1).max(200)).max(100),
+      }),
+    )
+    .optional(),
+  operatingPeriodEdit: z
+    .preprocess(decodeLocationFormValue, OperatingPeriodEditSchema)
+    .optional(),
+  locationPolicyEdit: z
+    .preprocess(decodeLocationFormValue, LinkPolicyEditSchema)
+    .optional(),
   locationReset: z.preprocess(decodeLocationFormValue, LocationResetSchema).optional(),
   locationBrandEdit: z
     .preprocess(decodeLocationFormValue, LocationBrandEditSchema)
@@ -182,7 +211,16 @@ export const FeatureDraftEntityFormData = z.object({
     .preprocess(
       decodeLocationFormValue,
       z.partialRecord(
-        z.enum(['names', 'phoneNumber', 'websites', 'socials', 'brands', 'location']),
+        z.enum([
+          'names',
+          'phoneNumber',
+          'emails',
+          'websites',
+          'socials',
+          'brands',
+          'location',
+          'geometry',
+        ]),
         z.enum(['community', 'internal']),
       ),
     )

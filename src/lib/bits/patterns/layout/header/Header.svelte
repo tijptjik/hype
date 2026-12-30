@@ -194,15 +194,21 @@ const rootClass = $derived(
               />
             </div>
           {/if}
+          {#if showFilter && filter.leading?.component}
+            {@const Leading = filter.leading.component}
+            <Leading {...filter.leading.props ?? {}} />
+          {/if}
           <div
             class="grid shrink-0 items-center {viewActions.content?.component ||
             (showFormActions && showViewActions)
               ? ''
               : shareAction
                 ? 'w-[408px]'
-                : showFilter || (reserveFormActionWidth && showButtonText)
-                  ? 'w-[min(408px,calc(100vw-48px))] min-w-0'
-                  : ''}"
+                : filter.leading?.component
+                  ? 'w-[clamp(22rem,32vw,32rem)] min-w-0'
+                  : showFilter || (reserveFormActionWidth && showButtonText)
+                    ? 'w-[min(408px,calc(100vw-48px))] min-w-0'
+                    : ''}"
           >
             {#if showFormActions || (reserveFormActionWidth && showButtonText)}
               <div

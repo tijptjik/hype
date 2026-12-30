@@ -89,7 +89,23 @@ export function shortLocaleLabel(tag: string): string {
   const normalized = tag.replace('zhHant', 'zh-Hant').replace('zhHans', 'zh-Hans')
   if (/^zh-hant(?:-|$)/i.test(normalized)) return '繁中'
   if (/^zh-hans(?:-|$)/i.test(normalized)) return '简中'
+  if (normalized.toLowerCase() === 'en') return 'EN'
   if (normalized === 'ja') return '日'
   if (normalized === 'ko') return '韓'
   return normalized.charAt(0).toUpperCase() + normalized.slice(1)
+}
+
+/** Order visible name translations without changing the user's stored picker order.
+ * @param tags Selected or visible language tags.
+ * @param current Current UI language, as a canonical content tag.
+ * @returns Current language first when present, preserving the remaining order.
+ */
+export function nameLocales<T extends string>(
+  tags: readonly T[],
+  current: string,
+): T[] {
+  return [
+    ...tags.filter(tag => tag === current),
+    ...tags.filter(tag => tag !== current),
+  ]
 }

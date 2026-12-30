@@ -1,6 +1,6 @@
 /** Verify index pagination against local catalogue state without changing records. */
 // CLOUDFLARE
-import { getPlatformProxy } from 'wrangler'
+import { openLocal } from '../cloud/local'
 // DRIZZLE
 import { drizzle } from 'drizzle-orm/d1'
 import { sql } from 'drizzle-orm'
@@ -10,10 +10,7 @@ import { searchIdentityCatalogue } from '../../src/lib/db/services/identityCatal
 import type { Database } from '../../src/lib/types'
 import type { D1Database } from '@cloudflare/workers-types'
 
-const proxy = await getPlatformProxy<{ DB: D1Database }>({
-  configPath: './wrangler.local.toml',
-  remoteBindings: false,
-})
+const proxy = await openLocal<{ DB: D1Database }>()
 try {
   const db = drizzle(proxy.env.DB) as Database
   for (const kind of ['brand', 'group'] as const) {

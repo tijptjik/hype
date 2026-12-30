@@ -12,8 +12,7 @@ const thresholds = [
 export type ChangelogTimeBoundary = (typeof thresholds)[number]['unit']
 
 export type ChangelogCheckBoundary =
-  | { position: 'before' | 'after'; key: string }
-  | { position: 'empty' }
+  { position: 'before' | 'after'; key: string } | { position: 'empty' }
 
 /** Position one previous-visit marker between new entries and older history.
  * @param entries All currently loaded entries in newest-first order.

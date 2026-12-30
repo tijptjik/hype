@@ -7,7 +7,7 @@
 
 ## Notes
 
-- `breadline.hk` was removed from `wrangler.toml` production routes because the project
-  does not currently control the domain.
+- `breadline.hk` was removed from `cloudflare.resources.jsonc` production routes because
+  the project does not currently control the domain.
 - Keeping it in Wrangler causes production deploys to fail during custom-domain record
   reconciliation after the Worker upload succeeds.

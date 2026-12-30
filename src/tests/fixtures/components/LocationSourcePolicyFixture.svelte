@@ -6,6 +6,7 @@ let editing = $state(true)
 </script>
 <button type="button" onclick={() => (editing = !editing)}>Toggle editing</button>
 <LocationUpdatePolicyForm
+  projectDefaults
   initial={{ policy: DEFAULT_PROJECT_LOCATION_POLICY, revision: 0 }}
   {staged}
   isEditing={editing}

@@ -67,7 +67,10 @@ describe('source revision adoption evidence', () => {
     const next = source('new', 2)
     next.facts.phoneNumber = ['+85291234567']
     next.facts.location.geometry.coordinates[0] += 0.01
-    const result = plan(next)
+    const result = plan(next, {
+      ...DEFAULT_PROJECT_LOCATION_POLICY,
+      coordinates: { mode: 'review' },
+    })
     expect(result.factsRevisionId).toBe('new')
     expect(result.locationRevisionId).toBe('old')
     expect(result.effective.phoneNumber).toEqual(next.facts.phoneNumber)
@@ -75,6 +78,25 @@ describe('source revision adoption evidence', () => {
     expect(result.before.location).toEqual(source().facts.location)
     expect(result.candidate.location).toEqual(next.facts.location)
     expect(result.decision.reasons).toEqual(['coordinates'])
+  })
+  it('projects Ignore alongside Replace without turning the retained value into an override', () => {
+    const next = source('new', 2)
+    next.facts.names.en = 'New name'
+    next.facts.phoneNumber = ['+85291234567']
+    const result = planLocationAdoption({
+      facts: source(),
+      location: source(),
+      candidate: next,
+      policy: {
+        ...DEFAULT_PROJECT_LOCATION_POLICY,
+        establishment: 'fixed',
+        communications: 'replace',
+      },
+      overrides: { phoneNumber: { mode: 'clear' } },
+    })
+    expect(result.decision.reasons).toEqual([])
+    expect(result.effective.names).toEqual(result.before.names)
+    expect(result.effective.phoneNumber).toEqual(next.facts.phoneNumber)
   })
   it('evaluates Project distance policies independently', () => {
     const next = source('new', 2)
@@ -98,7 +120,10 @@ describe('source revision adoption evidence', () => {
         },
       },
     }
-    expect(plan(next).decision.reasons).toContain('establishment')
+    expect(
+      plan(next, { ...DEFAULT_PROJECT_LOCATION_POLICY, establishment: 'review' })
+        .decision.reasons,
+    ).toContain('establishment')
     const overrides = {
       names: { en: { mode: 'override' as const, value: 'Local name' } },
       brands: { mode: 'clear' as const },
@@ -195,7 +220,7 @@ describe('source revision adoption evidence', () => {
         facts: old,
         location: old,
         candidate: next,
-        policy: DEFAULT_PROJECT_LOCATION_POLICY,
+        policy: { ...DEFAULT_PROJECT_LOCATION_POLICY, unit: 'review' },
         overrides: {},
       })
     expect(build().decision.reasons).toEqual([])

@@ -1,5 +1,6 @@
 <script lang="ts">
 // COMPONENTS
+import DonorPickups from '#lib/bits/patterns/events/DonorPickups.svelte'
 import FeatureCardContentFields from './content/FeatureCardContentFields.svelte'
 // CONTEXT
 import { getSurfaceCtx } from '#lib/context/resourceView.svelte.js'
@@ -78,6 +79,9 @@ const fields = $derived(
   {/if}
   {#if description && description !== '-'}
     <p class="mx-4 text-sm leading-relaxed opacity-80">{description}</p>
+  {/if}
+  {#if !run && feature.layerId === '1msQMcuqfHrP'}
+    <DonorPickups projectId={feature.projectId} featureId={feature.id} />
   {/if}
   {#if run}
     <div class="border-border mx-4 rounded-xl border p-3">

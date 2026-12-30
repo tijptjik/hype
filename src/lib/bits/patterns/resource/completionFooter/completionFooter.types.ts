@@ -7,11 +7,7 @@ import type {
 export type CompletionFooterEntities = (FeatureFromCollection | Feature)[]
 
 export type CompletionFooterSectionKey =
-  | 'content'
-  | 'translation'
-  | 'image'
-  | 'category'
-  | 'freeform'
+  'content' | 'translation' | 'image' | 'category' | 'freeform'
 
 export type CompletionFooterSection = {
   icon: Component

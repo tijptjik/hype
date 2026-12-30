@@ -9,11 +9,18 @@ const recent = new Map<string, { expires: number; records: AddressName[] }>()
  * @returns At most 30 source records; recent successful searches are retained briefly.
  */
 export async function fetchNameSuggestions(
-  family: 'streets' | 'buildings',
+  family: 'streets' | 'buildings' | 'complexes',
   query: string,
   locale: LocaleKey,
   signal: AbortSignal,
 ): Promise<AddressName[]> {
+  if (family === 'complexes') {
+    const { searchComplexNames } = await import(
+      '#lib/api/locationAssociation.remote.js'
+    )
+    signal.throwIfAborted()
+    return await searchComplexNames(query.trim().slice(0, 160))
+  }
   const params = new URLSearchParams({ family, q: query.trim().slice(0, 160), locale })
   const key = params.toString()
   const cached = recent.get(key)

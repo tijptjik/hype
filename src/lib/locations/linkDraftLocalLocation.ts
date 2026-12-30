@@ -21,7 +21,7 @@ export type DraftLocalLocationIntent = {
   review?: LocationReview
   input?: LocalLocationInput
   buildingSource?: import('./buildingSource').BuildingSource
-  identity?: { locationId: string; revisionId: string }
+  identity?: { locationId: string; revisionId: string; areaIds?: string[] }
 }
 
 /** Resolve or create the explicitly chosen entity after its Feature is saved.
@@ -39,7 +39,15 @@ export async function linkDraftLocalLocation(
   await query.refresh()
   const existing = await query
   if (existing) {
-    if (existing.locationId === intent.identity?.locationId) return
+    if (existing.locationId === intent.identity?.locationId) {
+      if (
+        !intent.identity.areaIds ||
+        JSON.stringify(existing.areaIds ?? []) ===
+          JSON.stringify(intent.identity.areaIds ?? [])
+      )
+        return
+      intent = { ...intent, replacementLocationId: existing.locationId }
+    }
     if (
       !intent.replacementRevision &&
       existing.locationId === intent.replacementLocationId
@@ -76,7 +84,14 @@ export async function linkDraftLocalLocation(
   }
   if (!intent.identity) throw new Error('Location identity is required')
   const link = {
+    // A fresh match uses community facts. Keep creation, explicit corrections and area-only changes intact.
+    ...(!intent.input &&
+    !intent.review &&
+    existing?.locationId !== intent.identity.locationId
+      ? { sharedMatch: true }
+      : {}),
     featureId: intent.featureId,
+    areaIds: intent.identity.areaIds,
     locationId: intent.identity.locationId,
     revisionId: intent.identity.revisionId,
     expectedFeatureModifiedAt: modifiedAt,

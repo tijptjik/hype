@@ -17,7 +17,7 @@ let {
 } = $props()
 let open = $state(false)
 let search = $state('')
-let input: HTMLInputElement
+let input = $state<HTMLInputElement>()
 const selected = $derived(options.filter(option => value.includes(option.value)))
 const filtered = $derived(
   options.filter(option =>

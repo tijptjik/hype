@@ -7,6 +7,7 @@ import {
 import { sql, type SQL } from 'drizzle-orm'
 import { locationSharedRevision } from '../schema/locationShared'
 // DOMAIN
+import { LocationFactsSchema } from '#lib/locations/validation.js'
 import {
   amendSharedCorrections,
   authorizeSharedCorrection,
@@ -73,6 +74,7 @@ export async function readSharedLocationCorrection(
 /** Resolve a pinned correction below Organisation overrides without modifying source snapshots.
  * @param db Database. @param locationId Scoped identity. @param facts Pinned source facts.
  * @param revision Exact accepted shared pin; undefined explicitly requests the latest shared record.
+ * @param retained Accepted values skipped by the source policy when the revision advanced.
  * @param fieldPins Optional field-specific accepted corrections from direct staff saves.
  * @param prepared Trusted corrections queued in the same atomic batch; exact identity matches only.
  * @returns Effective Hype facts and correction identity.
@@ -84,6 +86,7 @@ export async function sharedLocationFacts(
   revision?: string | null,
   fieldPins?: unknown,
   prepared: readonly PreparedSharedCorrection[] = [],
+  retained?: unknown,
 ): Promise<{ facts: LocationFacts; revision: string | null }> {
   const pending = revision
     ? prepared.find(row => row.id === revision && row.locationId === locationId)
@@ -121,6 +124,14 @@ export async function sharedLocationFacts(
       if (field === 'groupId') resolved.group = pinned.facts.group
     }
   }
+  // Ignored source fields retain their accepted value independently of authored overrides.
+  if (retained && typeof retained === 'object') {
+    for (const [key, pin] of Object.entries(retained)) {
+      if (Object.hasOwn(LocationFactsSchema.shape, key))
+        Object.assign(resolved, { [key]: pin.value })
+    }
+    return { facts: LocationFactsSchema.parse(resolved), revision: row?.id ?? null }
+  }
   return { facts: resolved, revision: row?.id ?? null }
 }
 
@@ -138,6 +149,8 @@ export async function prepareSharedLocationCorrection(
     actorId: string
     /** Directory draft validation, or catalogue retention within an atomic identity promotion. */
     draftWorkingCopy?: boolean
+    /** Catalogue publication must not replace an independently selected group. */
+    preserveGroup?: boolean
     patch: SharedCorrectionPatch
     guard: SQL
     rights: { canEdit: boolean; superAdmin: boolean }
@@ -156,10 +169,14 @@ export async function prepareSharedLocationCorrection(
     const choice = patch[field]
     if (choice?.mode !== 'override') continue
     const record = await readIdentityCatalogue(db, String(choice.value))
-    if (!record || record.kind !== (field === 'brandId' ? 'brand' : 'group'))
+    if (
+      !record ||
+      record.isArchived ||
+      record.kind !== (field === 'brandId' ? 'brand' : 'group')
+    )
       throw new Error('CATALOGUE_IDENTITY_UNAVAILABLE')
     // Selecting a brand also proposes its corporate group through the same policy-governed curation.
-    if (field === 'brandId' && record.groupId && !patch.groupId)
+    if (field === 'brandId' && record.groupId && !patch.groupId && !input.preserveGroup)
       patch.groupId = { mode: 'override', value: record.groupId }
     cataloguePins[field] = record
     if (field === 'brandId')
@@ -207,6 +224,19 @@ export async function prepareSharedLocationCorrection(
     JSON.parse(previous.corrections).brandId?.choice.mode === 'override'
   )
     patch.brandId = { mode: 'inherit' }
+  // Release the old catalogue group on unlink or a move to an independent brand.
+  // A separately curated group is not evidence of membership in the old brand.
+  if (patch.brandId && !patch.groupId && previous && !input.preserveGroup) {
+    const prior: SharedCorrections = JSON.parse(previous.corrections)
+    const oldGroup = prior.brandId?.catalogue?.groupId
+    if (
+      oldGroup &&
+      prior.brandId?.choice.mode === 'override' &&
+      prior.groupId?.choice.mode === 'override' &&
+      prior.groupId.choice.value === oldGroup
+    )
+      patch.groupId = { mode: 'inherit' }
+  }
   const facts = readLocationFacts(source.facts)
   const locks = await readLocationCurationLocks(db, input.locationId)
   const current = resolveSharedCorrections(
@@ -262,7 +292,16 @@ export async function prepareSharedLocationCorrection(
     if (cataloguePins[field] && corrections[field])
       corrections[field].catalogue = cataloguePins[field]
   }
-  const guard = sql`(${input.guard}) AND (${locationCurationLockFence(input.locationId, locks)}) AND (SELECT id FROM locationSharedHead WHERE locationId=${input.locationId}) IS ${input.expectedRevision}
+  // Recheck shared successors atomically so a redirect or private record cannot leak into public facts.
+  const successor =
+    patch.successorLocationId?.mode === 'override'
+      ? patch.successorLocationId.value
+      : null
+  const successorGuard =
+    typeof successor === 'string'
+      ? sql`EXISTS(SELECT 1 FROM location WHERE id=${successor} AND id!=${input.locationId} AND state NOT IN ('redirect','manual'))`
+      : sql`1`
+  const guard = sql`(${input.guard}) AND (${successorGuard}) AND (${locationCurationLockFence(input.locationId, locks)}) AND (SELECT id FROM locationSharedHead WHERE locationId=${input.locationId}) IS ${input.expectedRevision}
     AND (SELECT id FROM locationRevisionContent AS locationRevision WHERE locationId=${input.locationId} ORDER BY version DESC LIMIT 1)=${input.sourceRevisionId}`
   const queries = [
     prepareRevisionCheck(db, guard),

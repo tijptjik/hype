@@ -57,7 +57,7 @@ export type PlacementEvidence = {
   }[]
   organisationRevision: string | null
   geometry: { type: 'Point'; coordinates: [number, number] } | null
-  policy: 'fixed' | 'review' | 'follow'
+  policy: 'fixed' | 'review' | 'follow' | 'replace'
   blockers: string[]
   beforeAddressRevisionId: string | null
   beforeAccessHints: Record<string, string | null>

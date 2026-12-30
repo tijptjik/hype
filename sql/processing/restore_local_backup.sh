@@ -39,7 +39,7 @@ PRAGMA defer_foreign_keys = OFF;
 PRAGMA foreign_keys = ON;
 EOF
 
-bunx wrangler d1 execute hype-db-local --file=sql/routines/reset_db.sql >/dev/null
-bunx wrangler d1 execute hype-db-local --file="$RESTORE_FILE" >/dev/null
+bun scripts/cloud/d1-files.ts import local sql/routines/reset_db.sql >/dev/null
+bun scripts/cloud/d1-files.ts import local "$RESTORE_FILE" >/dev/null
 
 echo "✅ Restored local D1 from $BACKUP_FILE"

@@ -164,7 +164,7 @@ function fixture(linked = false, catalogueCascades = false) {
     INSERT INTO project VALUES ('project','org',1,0);
     INSERT INTO layer VALUES ('layer','org','project',1,0);`)
   sqlite.exec(
-    `ALTER TABLE layer ADD COLUMN historicalSourceLayerId TEXT; ALTER TABLE project ADD COLUMN flags TEXT DEFAULT '{}'; ALTER TABLE organisation ADD COLUMN isHubExclusive INTEGER DEFAULT 0;`,
+    `ALTER TABLE layer ADD COLUMN historicalSourceLayerId TEXT; ALTER TABLE project ADD COLUMN locationPolicy TEXT; ALTER TABLE project ADD COLUMN flags TEXT DEFAULT '{}'; ALTER TABLE organisation ADD COLUMN isHubExclusive INTEGER DEFAULT 0;`,
   )
   const composite: Record<string, string> = {
     featureI18n: ', PRIMARY KEY(featureId,locale)',
@@ -352,6 +352,46 @@ function fixture(linked = false, catalogueCascades = false) {
 }
 
 describe('atomic complete Feature editorial projection', () => {
+  it('persists first translated awards from an empty list through acceptance and reload', async () => {
+    const f = fixture()
+    f.seed(property, [
+      {
+        ...f.source.fieldDefinitions[2],
+        id: 'awards',
+        key: 'awards',
+        audience: 'public',
+        component: 'ListField',
+        dataType: 'list',
+        cardinality: 'many',
+      },
+    ])
+    f.seed(featureProperty, [
+      {
+        featureId: 'f',
+        propertyId: 'awards',
+        value: null,
+        valueJson: null,
+        propertyValueId: null,
+      },
+    ])
+    const baseline = await f.initialize()
+    const content = structuredClone(baseline.content)
+    const value = 'First prize\nSecond prize'
+    content.properties.awards.translations.en = {
+      ...content.properties.private.translations.en,
+      value,
+    }
+    const submitted = await f.proposal(baseline.revisionId, content)
+    expect(
+      (await f.accept(baseline.content, baseline.revisionId, 0, submitted)).status,
+    ).toBe('accepted')
+    const reloaded = buildFeatureRevisionBaselineContent(
+      (await f.capture()).snapshot,
+      media,
+    )
+    expect(reloaded.properties.awards.translations.en.value).toBe(value)
+  })
+
   it('leaves every public source row untouched until acceptance and preserves internal/gallery values', async () => {
     const f = fixture(),
       baseline = await f.initialize(),
@@ -1130,14 +1170,186 @@ describe('existing form revision routing', () => {
       Parameters<typeof buildFeatureFormCandidate>[2]
   }
 
+  const resetParts = [
+    'location',
+    'address',
+    'geometry',
+    'contacts',
+    'same name',
+    'different name',
+  ]
+  it.each(resetParts)(
+    'resets linked %s without publishing or losing other overrides',
+    async part => {
+      const f = fixture(true)
+      const location = {
+        geometry: { type: 'Point', coordinates: [114.15, 22.28] },
+        address: {
+          status: 'unresolved',
+          address2dId: null,
+          address3dId: null,
+          address3dUnitId: null,
+          snapshotId: null,
+          rawSource: {},
+          fallbackDisplay: { en: '10 Chancery Lane', 'zh-hant': '贊善里10號' },
+        },
+      }
+      const overrides = {
+        names: {
+          en: {
+            mode: 'override',
+            value: part === 'same name' ? 'Place' : 'Local label',
+          },
+          fr: { mode: 'override', value: 'Autre' },
+        },
+        websites: { mode: 'override', value: [] },
+        socials: { mode: 'override', value: {} },
+        phoneNumber: { mode: 'override', value: [] },
+        branchId: { mode: 'override', value: '020' },
+        location: {
+          mode: 'override',
+          value: { ...location, geometry: { type: 'Point', coordinates: [114, 22] } },
+        },
+      }
+      f.sqlite.exec(`CREATE TABLE organisationLocation(id TEXT PRIMARY KEY,organisationId TEXT,locationId TEXT,previousRevisionId TEXT,overrides TEXT,provenance TEXT,actorId TEXT,createdAt TEXT);
+      CREATE VIEW organisationLocationHead AS SELECT o.*,o.id AS revision FROM organisationLocation o WHERE NOT EXISTS(SELECT 1 FROM organisationLocation next WHERE next.previousRevisionId=o.id);
+      UPDATE location SET state='linked',ssId='source',ownerOrganisationId=NULL WHERE id='place';
+      CREATE TABLE locationRevision(id TEXT PRIMARY KEY,locationId TEXT,facts TEXT,rawSource TEXT,version INTEGER);
+      CREATE VIEW locationRevisionContent AS SELECT * FROM locationRevision;
+      CREATE TABLE locationSharedRevision(id TEXT PRIMARY KEY,locationId TEXT,previousRevisionId TEXT,sourceRevisionId TEXT,corrections TEXT,actorId TEXT,provenance TEXT,createdAt TEXT);
+      CREATE VIEW locationSharedHead AS SELECT * FROM locationSharedRevision;
+      DELETE FROM featureLocationMembership;
+      UPDATE featureLocation SET occupancyRevisionId=NULL,addressRevisionId=NULL,membershipRevisionIds='[]',acceptancePolicy='{"nameMode":"independent"}',locationOrganisationRevision='correction-v1';`)
+      f.sqlite
+        .prepare(
+          "INSERT INTO organisationLocation VALUES('correction-v1','org','place',NULL,?,NULL,'original','now')",
+        )
+        .run(JSON.stringify(overrides))
+      f.sqlite
+        .prepare('UPDATE featureLocation SET acceptedOverrides=?')
+        .run(JSON.stringify(overrides))
+      for (const id of ['facts-v1', 'position-v1'])
+        f.sqlite.prepare("INSERT INTO locationRevision VALUES(?,'place',?,'{}',1)").run(
+          id,
+          JSON.stringify({
+            names: { en: 'Place' },
+            brands: [],
+            phoneNumber: [],
+            location,
+          }),
+        )
+      const initial = await f.initialize()
+      const data = form(initial.content)
+      data.locationReset = {
+        expectedRevision: 'association-v1',
+        location: part === 'location',
+        address: part === 'address',
+        geometry: part === 'geometry',
+        names: part === 'contacts' || part.endsWith('name') ? ['en'] : [],
+        websites: part === 'contacts',
+        socials: part === 'contacts',
+        phoneNumber: part === 'contacts',
+      }
+      const save = () =>
+        saveFeatureFormRevision(f.db, {
+          ...common,
+          expectedScope,
+          updatedAt: 'token',
+          data,
+          canPublish: true,
+          allowDescriptions: true,
+          allowedInternalIds: new Set(),
+          authorizeLocationCorrection: async () => {},
+          authorizeCommunityCorrection: async () => {
+            throw new Error('Unexpected shared write')
+          },
+        })
+      await save()
+      const current = {
+        content: JSON.parse(
+          String(
+            f.sqlite
+              .prepare(
+                'SELECT content FROM featureRevision WHERE featureId=? ORDER BY rowid DESC LIMIT 1',
+              )
+              .get('f')?.content,
+          ),
+        ) as FeatureRevisionContent,
+      }
+      if (part.endsWith('name')) {
+        // Read both the revision and live projection after saving a name-only reset.
+        const persisted = f.sqlite
+          .prepare('SELECT acceptedOverrides FROM featureLocation')
+          .get()
+        for (const choices of [
+          JSON.parse(String(persisted?.acceptedOverrides)),
+          current.content.placement.location?.acceptedOverrides,
+        ])
+          expect(choices).toMatchObject({
+            ...overrides,
+            names: { en: { mode: 'inherit' }, fr: overrides.names.fr },
+          })
+        expect(current.content.translations.en.title.value).toBe('Saved form title')
+        expect(
+          f.sqlite.prepare('SELECT count(*) n FROM locationSharedRevision').get()?.n,
+        ).toBe(0)
+        await expect(save()).rejects.toThrow()
+        return
+      }
+      if (part === 'contacts') {
+        expect(current.content.placement.location?.acceptedOverrides).toMatchObject({
+          names: { en: { mode: 'inherit' }, fr: overrides.names.fr },
+          phoneNumber: { mode: 'inherit' },
+          websites: { mode: 'inherit' },
+          socials: { mode: 'inherit' },
+          location: overrides.location,
+        })
+        expect(current.content.translations.en.title.value).toBe('Saved form title')
+        await expect(save()).rejects.toThrow()
+        return
+      }
+      expect(current.content.placement.geometry).toEqual(
+        part === 'address' ? initial.content.placement.geometry : location.geometry,
+      )
+      expect(current.content.placement.location).toMatchObject({
+        locationId: 'place',
+        ...(part === 'address' ? {} : { acceptedGeometry: location.geometry }),
+        acceptedOverrides: {
+          location:
+            part === 'location'
+              ? { mode: 'inherit' }
+              : {
+                  mode: 'override',
+                  scope: part === 'geometry' ? 'address' : 'geometry',
+                },
+          branchId: overrides.branchId,
+        },
+      })
+      if (part !== 'geometry')
+        expect(current.content.translations.en.address.generated).toBe(true)
+      else
+        expect(current.content.placement.addressMeta).toEqual(
+          initial.content.placement.addressMeta,
+        )
+      expect(current.content.translations.en.title.value).toBe('Saved form title')
+      expect(
+        f.sqlite.prepare('SELECT count(*) n FROM locationSharedRevision').get()?.n,
+      ).toBe(0)
+      await expect(save()).rejects.toThrow()
+    },
+  )
+
   it.each([
     { reject: false, community: false },
     { reject: true, community: false },
     { reject: false, community: true },
     { reject: true, community: true },
+    { reject: false, community: true, useDefault: true },
+    { reject: false, community: false, useDefault: true, privateProject: true },
+    { reject: false, community: true, privateProject: true },
   ])(
-    'saves linked phone overrides atomically (reject=$reject, community=$community)',
-    async ({ reject, community }) => {
+    'saves linked phone overrides atomically (reject=$reject, community=$community, default=$useDefault)',
+    async ({ reject, community, useDefault, privateProject }) => {
       const f = fixture(true)
       f.sqlite.exec(`CREATE TABLE organisationLocation(id TEXT PRIMARY KEY,organisationId TEXT,locationId TEXT,previousRevisionId TEXT,overrides TEXT,provenance TEXT,actorId TEXT,createdAt TEXT);
       CREATE VIEW organisationLocationHead AS SELECT o.*,o.id AS revision FROM organisationLocation o WHERE NOT EXISTS(SELECT 1 FROM organisationLocation next WHERE next.previousRevisionId=o.id);
@@ -1146,6 +1358,10 @@ describe('existing form revision routing', () => {
       UPDATE property SET key='phoneNumber',audience='public',isTranslatable=0 WHERE id='private';
       UPDATE featureProperty SET value=NULL,valueJson=NULL,propertyValueId=NULL WHERE propertyId='private';
       DELETE FROM featurePropertyI18n WHERE propertyId='private';`)
+      if (privateProject)
+        f.sqlite.exec(
+          `UPDATE project SET locationPolicy='{"defaultSaveDestination":"internal"}'; UPDATE location SET state='linked',ssId='source',ownerOrganisationId=NULL WHERE id='place';`,
+        )
       if (community) {
         f.sqlite.exec(`UPDATE location SET state='linked',ssId='source',ownerOrganisationId=NULL WHERE id='place';
           CREATE TABLE locationRevision(id TEXT PRIMARY KEY,locationId TEXT,facts TEXT,rawSource TEXT,version INTEGER);
@@ -1180,7 +1396,8 @@ describe('existing form revision routing', () => {
       f.sqlite.exec("UPDATE property SET component='PhoneField' WHERE id='private'")
       const data = form(initial.content)
       data.i18n = {}
-      if (community) data.locationFieldModes = { phoneNumber: 'community' }
+      if (community && !useDefault)
+        data.locationFieldModes = { phoneNumber: 'community' }
       required(data.properties).push({
         propertyId: 'private',
         value: '["+85221234567"]',
@@ -1232,10 +1449,10 @@ describe('existing form revision routing', () => {
           .prepare("SELECT * FROM organisationLocationHead WHERE organisationId='org'")
           .get(),
       )
-      expect(JSON.parse(String(head.overrides)).phoneNumber).toEqual({
-        mode: 'override',
-        value: ['+85221234567'],
-      })
+      // Community edits follow the new shared head. Only internal edits pin a private value.
+      expect(JSON.parse(String(head.overrides)).phoneNumber).toEqual(
+        community ? { mode: 'inherit' } : { mode: 'override', value: ['+85221234567'] },
+      )
       expect(head.previousRevisionId).toBe('correction-v1')
       expect(head.actorId).toBe('author')
       expect(
@@ -1250,7 +1467,7 @@ describe('existing form revision routing', () => {
       expect(JSON.parse(String(association.acceptancePolicy))).toEqual(
         community
           ? expect.objectContaining({
-              fieldEditModes: { phoneNumber: 'community' },
+              ...(useDefault ? {} : { fieldEditModes: { phoneNumber: 'community' } }),
               factsSharedFields: [
                 { field: 'phoneNumber', revision: expect.any(String) },
               ],
@@ -1264,10 +1481,18 @@ describe('existing form revision routing', () => {
           )
           .get()?.id,
       ).toBe('other-org')
-      if (community)
-        expect(
-          f.sqlite.prepare('SELECT count(*) AS n FROM locationSharedRevision').get()?.n,
-        ).toBe(1)
+      if (community) {
+        // No review command or downstream Feature adoption is needed to publish the shared head.
+        const head = f.sqlite
+          .prepare(
+            "SELECT corrections FROM locationSharedHead WHERE locationId='place'",
+          )
+          .get()
+        expect(JSON.parse(String(head?.corrections)).phoneNumber.choice).toEqual({
+          mode: 'override',
+          value: ['+85221234567'],
+        })
+      }
       // Internal cases have no shared storage; community cases commit both histories.
       expect(
         f.sqlite.prepare('SELECT count(*) AS n FROM featureRevision').get()?.n,

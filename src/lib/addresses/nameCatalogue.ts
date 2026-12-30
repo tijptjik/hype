@@ -12,6 +12,7 @@ import { SOURCE_TTL_MS } from '#lib/sources/cache.js'
 // ADDRESS
 import { ADDRESS_LOCALES, getAddressLocale, setAddressOverride } from './featureAddress'
 import { prepareLocalLocationAddress } from './locationDraft'
+import { parseStreetNumber } from './streetNumber.js'
 import { normalizeNameSearch } from './nameSearch'
 import { addressName, applyAddressAbbreviations } from './formatting'
 import { withSimplifiedChinese } from './chinese'
@@ -85,12 +86,14 @@ async function adaptAddressNames(
 
 /** Complete missing provider street names from one unambiguous catalogue record.
  * @param address Current editor draft. @param streets Published street catalogue.
- * @returns The original draft when nothing is missing, otherwise locale-only name corrections.
+ * @param includeNumber Complete missing number groups on reviewed building addresses.
+ * @returns The original draft when nothing is missing, otherwise locale-only corrections.
  * @remarks Existing text, explicit removals, source evidence and identity are preserved. Simplified Chinese is derived from published Traditional Chinese when necessary.
  */
 export function completeStreetNames(
   address: FeatureAddress,
   streets: AddressName[],
+  includeNumber = false,
 ): FeatureAddress {
   const existing = Object.entries(ADDRESS_LOCALES).map(([locale, tag]) => ({
     locale: locale as keyof typeof ADDRESS_LOCALES,
@@ -104,7 +107,7 @@ export function completeStreetNames(
     ({ tag, value }) =>
       !value && !Object.hasOwn(address.overrides[tag] ?? {}, 'streetName'),
   )
-  if (!missing.length) return address
+  if (!missing.length && !includeNumber) return address
   // Resolve the vocabulary identity before borrowing any of its localized names.
   const names = new Set(
     existing
@@ -124,10 +127,61 @@ export function completeStreetNames(
       name,
     ]),
   )
+  // A conflicting translation is evidence for another frontage. Never transfer numbers across it.
+  if (
+    includeNumber &&
+    existing.some(
+      ({ tag, value }) =>
+        value &&
+        normalizeNameSearch(value) !==
+          normalizeNameSearch(
+            published[tag] ?? (tag === 'en' ? (matches[0].name ?? '') : ''),
+          ),
+    )
+  )
+    return address
   let next = address
   for (const { locale, tag } of missing) {
     const name = published[tag] || (locale === 'en' ? matches[0].name : undefined)
     if (name?.trim()) next = setAddressOverride(next, locale, 'streetName', name)
+  }
+  if (!includeNumber) return next
+  const numberFields = [
+    'buildingNumberExpression',
+    'buildingNumberFrom',
+    'buildingNumberTo',
+    'buildingNumberConnector',
+  ] as const
+  const numbers = new Set<string>()
+  // Require a single coherent street number, preserving authored ranges and explicit clears.
+  for (const { locale, value } of existing) {
+    const fields = getAddressLocale(address, locale)
+    const expression =
+      fields.buildingNumberExpression ||
+      (!fields.buildingNumberTo && fields.buildingNumberFrom)
+    if (!value || !expression) continue
+    const parsed = parseStreetNumber(String(expression))
+    if (!parsed.valid) return next
+    numbers.add(parsed.number.expression)
+  }
+  if (numbers.size !== 1) return next
+  const parsed = parseStreetNumber([...numbers][0])
+  if (!parsed.valid) return next
+  const { expression, from, to, connector } = parsed.number
+  for (const { locale, tag } of existing) {
+    const fields = getAddressLocale(next, locale)
+    if (
+      !fields.streetName ||
+      numberFields.some(
+        field => fields[field] || Object.hasOwn(address.overrides[tag] ?? {}, field),
+      )
+    )
+      continue
+    next = setAddressOverride(next, locale, 'buildingNumberExpression', expression)
+    next = setAddressOverride(next, locale, 'buildingNumberFrom', from)
+    if (to) next = setAddressOverride(next, locale, 'buildingNumberTo', to)
+    if (connector)
+      next = setAddressOverride(next, locale, 'buildingNumberConnector', connector)
   }
   return next
 }
@@ -140,7 +194,7 @@ export function completeStreetNames(
  */
 export function setAddressName(
   address: FeatureAddress,
-  field: 'streetName' | 'buildingName',
+  field: 'streetName' | 'buildingName' | 'premisesName',
   record: AddressName | null,
 ): FeatureAddress {
   const content =
@@ -157,7 +211,9 @@ export function setAddressName(
       ...Object.values(ADDRESS_LOCALES),
       ...Object.keys(address.overrides),
       ...Object.keys(content?.i18n ?? raw?.attributes?.i18n ?? {}),
-      ...Object.keys(address.detachedNames?.[field] ?? {}),
+      ...Object.keys(
+        field === 'premisesName' ? {} : (address.detachedNames?.[field] ?? {}),
+      ),
       ...Object.keys(record?.names ?? {}),
     ].map(tag => tag.toLowerCase()),
   )

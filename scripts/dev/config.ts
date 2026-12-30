@@ -1,5 +1,5 @@
 // CLOUDFLARE
-import { unstable_readConfig } from 'wrangler'
+import { readResources } from '../cloud/resources.ts'
 // AUTH
 import { isDevPersona, type DevPersona } from '../../src/lib/auth/dev-personas.ts'
 
@@ -22,7 +22,10 @@ export function getDevPersona(env: NodeJS.ProcessEnv): DevPersona | null {
       'dev:agent requires admin/user, local bindings, and no Cloudflare environment or static adapter',
     )
   }
-  const config = unstable_readConfig({ config: './wrangler.local.toml' })
+  const config = readResources('cloudflare.resources.local.jsonc') as {
+    d1_databases: { binding: string; remote?: boolean; database_name: string }[]
+    vars: { ENVIRONMENT: string }
+  }
   const databases = config.d1_databases.filter(
     (binding: { binding: string; remote?: boolean; database_name?: string }) =>
       binding.binding === 'DB',

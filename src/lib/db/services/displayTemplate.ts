@@ -81,6 +81,7 @@ export async function saveDisplayTemplate(
   input: {
     id: string
     organisationId: string | null
+    adoption?: import('drizzle-orm/batch').BatchItem<'sqlite'>[]
     expectedVersion: number
     definition: DisplayTemplateDefinition
     actorId: string
@@ -137,6 +138,7 @@ export async function saveDisplayTemplate(
             ),
         ]
       : []),
+    ...(input.adoption ?? []),
   ])
   return result === null ? null : { id: input.id, version }
 }

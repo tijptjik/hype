@@ -115,7 +115,8 @@ export function locationFeatureCondition(
     : view === 'past'
       ? sql`EXISTS(SELECT 1 FROM featureLocationHistory h WHERE h.featureId=${feature.id}
                 AND NOT EXISTS(SELECT 1 FROM featureLocation live WHERE live.featureId=h.featureId AND live.version=h.version)
-                AND (h.locationId=${locationId}
+                AND (EXISTS(SELECT 1 FROM json_each(h.policySnapshot,'$.areaIds') a WHERE a.value=${locationId})
+                  OR h.locationId=${locationId}
                   OR EXISTS(SELECT 1 FROM locationOccupancy o WHERE o.id=h.occupancyRevisionId AND o.containerLocationId=${locationId})
                   OR EXISTS(SELECT 1 FROM locationMembership m JOIN json_each(h.membershipRevisionIds) j ON j.value=m.id WHERE m.parentLocationId=${locationId} OR m.childLocationId=${locationId})))`
       : sql`EXISTS(
@@ -130,10 +131,10 @@ export function locationFeatureCondition(
                     AND (child.state!='manual' OR child.ownerOrganisationId=(SELECT organisationId FROM project WHERE id=${feature.projectId}))
                     AND (m.scopeOrganisationId=(SELECT organisationId FROM project WHERE id=${feature.projectId}) OR (m.scopeOrganisationId IS NULL AND NOT EXISTS(
                       SELECT 1 FROM locationMembershipHead override WHERE override.relationshipId=m.relationshipId AND override.scopeOrganisationId=(SELECT organisationId FROM project WHERE id=${feature.projectId}))))
-                ), related(id) AS (
-                  SELECT id FROM physical
+                ), related(id,occupancy) AS (
+                  SELECT id,NULL FROM physical
                   UNION
-                  SELECT ${canonicalLocationSQL(sql`o.establishmentLocationId`)} FROM locationOccupancyHead o
+                  SELECT ${canonicalLocationSQL(sql`o.establishmentLocationId`)},o.id FROM locationOccupancyHead o
                   JOIN physical p ON p.id=${canonicalLocationSQL(sql`o.containerLocationId`)}
                   JOIN location container ON container.id=p.id AND container.matchingType IN ('building','building_part')
                   JOIN location tenant ON tenant.id=${canonicalLocationSQL(sql`o.establishmentLocationId`)}
@@ -141,5 +142,10 @@ export function locationFeatureCondition(
                     AND (tenant.state!='manual' OR tenant.ownerOrganisationId=(SELECT organisationId FROM project WHERE id=${feature.projectId}))
                     AND (o.scopeOrganisationId=(SELECT organisationId FROM project WHERE id=${feature.projectId}) OR (o.scopeOrganisationId IS NULL AND NOT EXISTS(
                       SELECT 1 FROM locationOccupancyHead override WHERE override.relationshipId=o.relationshipId AND override.scopeOrganisationId=(SELECT organisationId FROM project WHERE id=${feature.projectId}))))
-                ) SELECT 1 FROM featureLocation linked JOIN related r ON r.id=linked.locationId WHERE linked.featureId=${feature.id})`
+                ) SELECT 1 FROM featureLocation linked WHERE linked.featureId=${feature.id}
+                  AND (EXISTS(SELECT 1 FROM related r WHERE r.id=linked.locationId AND
+                    (r.occupancy IS NULL OR coalesce(json_array_length(linked.acceptancePolicy,'$.areaIds'),0)=0
+                      OR EXISTS(SELECT 1 FROM json_each(linked.acceptancePolicy,'$.areaIds') target
+                        JOIN venueArea a ON a.areaId=target.value WHERE a.placed=1 AND a.occupancyId=r.occupancy)))
+                    OR EXISTS(SELECT 1 FROM json_each(linked.acceptancePolicy,'$.areaIds') a WHERE a.value=${locationId})))`
 }

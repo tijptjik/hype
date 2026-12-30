@@ -40,8 +40,7 @@ export type PropertyFormData = {
 export type PropertyDiscriminator = 'classifier' | 'specifier'
 export type WritableI18nRecord = Record<string, Record<string, unknown>>
 export type PropertyTranslationOrigin =
-  | { type: 'label' | 'placeholder' }
-  | { type: 'value'; valueId: Id }
+  { type: 'label' | 'placeholder' } | { type: 'value'; valueId: Id }
 
 export type FormFieldCardBodyProps = {
   hubReview?: boolean

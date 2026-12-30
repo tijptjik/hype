@@ -1,0 +1,46 @@
+[
+  {
+    "featureId": "eln2027Slot06",
+    "author": "Maggie O'Farrell",
+    "isbn": "9780593320648",
+    "source": "https://assets.hardcover.app/author/95505/bde02c64-ed47-4554-8508-ad6f0d4cab52.png",
+    "profile": "https://hardcover.app/authors/maggie-o-farrell",
+    "sha256": "317788657eb38340d5c03dd8fe9df09aa0ade01b3b03252d0ddc242ddfbc81d9",
+    "width": 270,
+    "height": 270,
+    "mime": "image/png"
+  },
+  {
+    "featureId": "eln2027Slot04",
+    "author": "László Krasznahorkai",
+    "isbn": "9780811231534",
+    "source": "https://assets.hardcover.app/author/69326/7476eb21-c7c9-4f85-893a-7deeaedf86ab.jpg",
+    "profile": "https://hardcover.app/authors/laszlo-krasznahorkai",
+    "sha256": "89a8fe19a0e45b7857346e357295d9267769834e9259dbd00fcb50579ea41cd4",
+    "width": 270,
+    "height": 270,
+    "mime": "image/jpeg"
+  },
+  {
+    "featureId": "eln2025Book006",
+    "author": "Juhani Karila",
+    "isbn": "9781632063434",
+    "source": "https://assets.hardcover.app/author/496960/92aeff2f-acac-4a31-b22a-f7ecc07d60b9.jpg",
+    "profile": "https://hardcover.app/authors/juhani-karila",
+    "sha256": "db80af7716e573df5042a63a1aff4d60aead056a9aa5224b5ec524afb24dd56e",
+    "width": 500,
+    "height": 750,
+    "mime": "image/jpeg"
+  },
+  {
+    "featureId": "eln2025Book010",
+    "author": "José Saramago",
+    "isbn": "9781784871789",
+    "source": "https://assets.hardcover.app/author/216654/6143294345113217.jpg",
+    "profile": "https://hardcover.app/authors/jose-saramago",
+    "sha256": "bda14770df71f1d00933a1c123eba0a6783fa21cee58f6fd0bfb0f134150bd60",
+    "width": 200,
+    "height": 199,
+    "mime": "image/jpeg"
+  }
+]

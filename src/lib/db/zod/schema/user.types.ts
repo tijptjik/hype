@@ -113,9 +113,7 @@ export type UserHydrationAdminProfile = z.infer<typeof UserHydrationCardProfileA
 export type UserHydrationEntityByProfile<P extends UserHydrationProfile> =
   P extends 'card' ? UserHydrationAdminProfile : UserHydrationPrivacyProfile
 export type UserHydrationResult =
-  | UserHydrationPrivacyProfile
-  | UserHydrationAdminProfile
-  | null
+  UserHydrationPrivacyProfile | UserHydrationAdminProfile | null
 
 export type AdminPreferences = {
   isAdminMapCollapsed?: boolean
@@ -124,9 +122,7 @@ export type AdminPreferences = {
 }
 
 export type AdminPreferenceCode =
-  | 'isAdminMapCollapsed'
-  | 'isPrimaryPanelCollapsed'
-  | 'isPrimaryPanelAutoHide'
+  'isAdminMapCollapsed' | 'isPrimaryPanelCollapsed' | 'isPrimaryPanelAutoHide'
 
 export type UserPreferences = {
   contentLocale?: string | null

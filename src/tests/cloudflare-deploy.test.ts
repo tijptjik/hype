@@ -1,3 +1,5 @@
+import { resolve } from 'node:path'
+import { hypeConfig } from '../../scripts/cloud/config'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
@@ -8,14 +10,18 @@ import {
 const mocks = vi.hoisted(() => ({
   preserveRoutes: vi.fn(),
   writeFile: vi.fn(),
-  unlink: vi.fn(),
+  rm: vi.fn(),
+  cp: vi.fn(),
+  mkdtemp: vi.fn(async () => '/tmp/hype-deploy-test'),
 }))
 vi.mock('../../scripts/cloud/hub-domain-deploy', () => ({
   preserveHubDomainRoutes: mocks.preserveRoutes,
 }))
 vi.mock('node:fs/promises', () => ({
   writeFile: mocks.writeFile,
-  unlink: mocks.unlink,
+  rm: mocks.rm,
+  cp: mocks.cp,
+  mkdtemp: mocks.mkdtemp,
 }))
 
 /**
@@ -25,22 +31,23 @@ vi.mock('node:fs/promises', () => ({
  * @returns Nothing.
  */
 function mockRuntime(spawn: ReturnType<typeof vi.fn>, target = 'preview'): void {
+  const expected = hypeConfig(target, { CLOUDFLARE_ENV: target })
+  vi.stubEnv('CLOUDFLARE_ACCOUNT_ID', expected.accountId)
   vi.stubGlobal('Bun', {
     spawn,
-    file: () => ({
-      json: async () => ({
-        name: target === 'preview' ? 'hype-preview' : 'hype-prod',
-        main: 'index.js',
-        assets: { directory: '../client', binding: 'ASSETS' },
-        vars: { ENVIRONMENT: target },
-        d1_databases: [
-          {
-            binding: 'DB',
-            database_name: target === 'preview' ? 'hype-db-preview' : 'hype-db-prod',
-          },
-        ],
-        routes: [],
-      }),
+    file: (path: string) => ({
+      json: async () =>
+        path.endsWith('/config.json')
+          ? {
+              producer: { name: '@sveltejs/adapter-cloudflare' },
+              buildContext: { mode: target, isPreview: false },
+              settings: { accountId: expected.accountId },
+            }
+          : {
+              ...expected.worker,
+              manifest: { mainModule: 'index.js' },
+              env: { ...expected.worker.env, ASSETS: { type: 'assets' } },
+            },
     }),
   })
 }
@@ -112,9 +119,12 @@ describe('database worker deployment', () => {
       .mockReset()
       .mockResolvedValue([{ pattern: 'retained.example.test', custom_domain: true }])
     mocks.writeFile.mockReset().mockResolvedValue(undefined)
-    mocks.unlink.mockReset().mockResolvedValue(undefined)
+    mocks.rm.mockReset().mockResolvedValue(undefined)
   })
-  afterEach(() => vi.unstubAllGlobals())
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
+  })
 
   it('stops before deploying the app when the division worker fails', async () => {
     const spawn = vi.fn().mockReturnValue({ exited: Promise.resolve(1) })
@@ -123,12 +133,11 @@ describe('database worker deployment', () => {
     expect(spawn).toHaveBeenCalledTimes(1)
     expect(spawn.mock.calls[0][0]).toEqual([
       'bun',
-      'wrangler',
-      'deploy',
-      '--config',
-      'workers/division-refresh/wrangler.jsonc',
-      '--env',
+      'run',
+      'scripts/cloud/deploy-standalone.ts',
+      'division-refresh',
       'production',
+      '--deploy',
     ])
   })
 
@@ -155,40 +164,30 @@ describe('database worker deployment', () => {
     expect(spawn.mock.calls.map(call => call[0])).toEqual([
       [
         'bun',
-        'wrangler',
-        'deploy',
-        '--config',
-        'workers/division-refresh/wrangler.jsonc',
-        '--env',
+        'run',
+        'scripts/cloud/deploy-standalone.ts',
+        'division-refresh',
         'preview',
+        '--deploy',
       ],
       [
         'bun',
-        'wrangler',
-        'deploy',
-        '--config',
-        'workers/location-refresh/wrangler.jsonc',
-        '--env',
+        'run',
+        'scripts/cloud/deploy-standalone.ts',
+        'location-refresh',
         'preview',
+        '--deploy',
       ],
-      [
-        'bun',
-        'wrangler',
-        'deploy',
-        '--config',
-        expect.stringMatching(
-          /^\.svelte-kit\/cloudflare\/worker\/\.hub-deploy-.*\.json$/,
-        ),
-        '--name',
-        'hype-preview',
-      ],
+      [resolve('node_modules/.bin/cf'), 'deploy', '--prebuilt', '--mode', 'preview'],
     ])
-    expect(JSON.parse(mocks.writeFile.mock.calls[0][1]).routes).toEqual([
-      { pattern: 'retained.example.test', custom_domain: true },
+    expect(spawn.mock.calls[2][1].cwd).toBe('/tmp/hype-deploy-test')
+    expect(JSON.parse(mocks.writeFile.mock.calls[0][1]).domains).toEqual([
+      'retained.example.test',
     ])
-    expect(mocks.unlink).toHaveBeenCalledExactlyOnceWith(
-      mocks.writeFile.mock.calls[0][0],
-    )
+    expect(mocks.rm).toHaveBeenCalledExactlyOnceWith('/tmp/hype-deploy-test', {
+      recursive: true,
+      force: true,
+    })
   })
 
   it('rejects a preview build selected for production before any Worker is deployed', async () => {

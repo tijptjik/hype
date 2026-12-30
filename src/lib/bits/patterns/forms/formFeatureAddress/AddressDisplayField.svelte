@@ -1,4 +1,13 @@
 <script lang="ts">
+// LOCATION EVIDENCE
+import ProviderOriginalDot from '#lib/bits/patterns/forms/localLocationAddress/ProviderOriginalDot.svelte'
+import {
+  getOriginals,
+  ownsAddressComponent,
+  addressOriginal,
+} from '#lib/bits/patterns/forms/localLocationAddress/originals.js'
+const originalSource = getOriginals()
+
 // COMPONENTS
 import LocationDisplayChoice from './LocationDisplayChoice.svelte'
 // ADDRESS LOCALES
@@ -17,6 +26,8 @@ import ResetIcon from 'virtual:icons/lucide/rotate-ccw'
 import { reverseTabStop } from '#lib/bits/custom/form/reverseTabStop.js'
 import SimpleTooltip from '#lib/bits/core/tooltip/SimpleTooltip.svelte'
 import ScrollableText from '#lib/bits/custom/text/ScrollableText.svelte'
+// CLIPBOARD
+import { copyShareText } from '#lib/sharing/clipboard.js'
 // ADDRESS
 import {
   ADDRESS_LOCALES,
@@ -31,6 +42,7 @@ import type { LocaleKey } from '#lib/types.js'
 let {
   address,
   displayText,
+  venueLevels,
   locationKind,
   coordinates,
   divisions = [],
@@ -39,6 +51,7 @@ let {
   stale = false,
   showLocale = false,
   localeLabelOutside = false,
+  prefix,
   compact = false,
   alignEnd = false,
   scrollWhenConstrained = false,
@@ -48,6 +61,7 @@ let {
   onChange,
 }: {
   address: FeatureAddress
+  venueLevels?: import('#lib/locations/venueLevel.js').Level[]
   displayText?: string
   coordinates?: readonly number[] | null
   locationKind?: string
@@ -57,6 +71,7 @@ let {
   stale?: boolean
   showLocale?: boolean
   localeLabelOutside?: boolean
+  prefix?: string
   compact?: boolean
   alignEnd?: boolean
   scrollWhenConstrained?: boolean
@@ -77,8 +92,43 @@ $effect(() => {
 const uid = $props.id()
 const value = $derived(
   displayText ??
-    getAddressDisplay(address, locale, divisions, locationKind, coordinates),
+    getAddressDisplay(
+      address,
+      locale,
+      divisions,
+      locationKind,
+      coordinates,
+      venueLevels,
+    ),
 )
+let copied = $state(false)
+let copyTimer: ReturnType<typeof setTimeout> | undefined
+let copyGeneration = 0
+$effect(() => {
+  // Discard pending feedback when navigating to a different display value.
+  void value
+  return () => {
+    copyGeneration++
+    clearTimeout(copyTimer)
+    copied = false
+  }
+})
+
+/** Copy the resolved text once, excluding the scroller's repeated content.
+ * @returns Completion after the browser reports the copy result.
+ */
+async function copyAddress(): Promise<void> {
+  const generation = ++copyGeneration
+  try {
+    await copyShareText(value)
+    if (!active || generation !== copyGeneration) return
+    clearTimeout(copyTimer)
+    copied = true
+    copyTimer = setTimeout(() => (copied = false), 2000)
+  } catch {
+    if (active && generation === copyGeneration) copied = false
+  }
+}
 const unlocked = $derived(
   Object.hasOwn(address.overrides[ADDRESS_LOCALES[locale]] ?? {}, 'formattedAddress'),
 )
@@ -91,6 +141,7 @@ const custom = $derived(
         divisions,
         locationKind,
         coordinates,
+        venueLevels,
       ),
 )
 let groupWidth = $state(0)
@@ -150,8 +201,15 @@ let input = $state<HTMLTextAreaElement>()
           ? 'col-start-2 row-start-2'
           : ''}"
       >
-        {#if showDisplayChoice}
+        {#if prefix}
+          <span
+            data-display-prefix
+            class="text-muted-foreground w-7 text-center font-mono text-xs"
+            >{prefix}</span
+          >
+        {:else if showDisplayChoice}
           <LocationDisplayChoice
+            {copied}
             readOnly={!isEditing}
             {compact}
             {coordinates}
@@ -195,7 +253,7 @@ let input = $state<HTMLTextAreaElement>()
             >{value || ' '}</span
           >
         {/if}
-        {#if scrollWhenConstrained && !unlocked}
+        {#snippet scrollingAddress()}
           <ScrollableText
             text={value}
             title=""
@@ -204,6 +262,18 @@ let input = $state<HTMLTextAreaElement>()
             containerClass={`border border-transparent text-left ${compact ? 'h-8 px-2 py-1.5' : 'h-10 px-3 py-2'}`}
             textClass={`font-medium ${compact ? 'text-sm' : 'text-base'}`}
           />
+        {/snippet}
+        {#if showDisplayChoice && !(isEditing && unlocked) && value.trim()}
+          <button
+            type="button"
+            class="focus-visible:outline-primary col-start-1 row-start-1 grid min-w-0 cursor-pointer rounded-md focus-visible:outline-2 focus-visible:-outline-offset-2"
+            aria-label={`${m.feature_import__resolution_copy_title()} · ${value}`}
+            onclick={copyAddress}
+          >
+            {@render scrollingAddress()}
+          </button>
+        {:else if scrollWhenConstrained && (!isEditing || !unlocked)}
+          {@render scrollingAddress()}
         {:else}
           <textarea
             bind:this={input}
@@ -241,6 +311,27 @@ let input = $state<HTMLTextAreaElement>()
           ? 'col-start-3 row-start-2'
           : ''}"
       >
+        {#if !showDisplayChoice}
+          <ProviderOriginalDot
+            field="formattedAddress"
+            compareAddress={ownsAddressComponent(
+              originalSource?.(),
+              address,
+              locale,
+              'formattedAddress',
+            )}
+            shared={originalSource?.()?.shared}
+            original={addressOriginal(
+              originalSource?.(),
+              address,
+              locale,
+              'formattedAddress',
+              divisions,
+              locationKind,
+            )}
+            {value}
+          />
+        {/if}
         {#if isEditing}
           <button
             use:reverseTabStop={custom}
@@ -251,7 +342,7 @@ let input = $state<HTMLTextAreaElement>()
                 ? m.address_display_lock()
                 : m.address_display_unlock()}
             aria-pressed={unlocked}
-            class="text-muted-foreground hover:text-primary focus-visible:outline-primary -ml-1 flex size-6 shrink-0 items-center justify-center rounded-md transition-colors focus-visible:outline-2"
+            class="text-muted-foreground hover:text-primary focus-visible:outline-primary ml-2 flex size-6 shrink-0 items-center justify-center rounded-md transition-colors focus-visible:outline-2"
             onclick={async () => {
               const opening = !unlocked
               onChange(
@@ -292,7 +383,14 @@ let input = $state<HTMLTextAreaElement>()
     {@const sources = (Object.keys(ADDRESS_LOCALES) as LocaleKey[]).filter(
       source =>
         source !== locale &&
-        getAddressDisplay(address, source, divisions, locationKind, coordinates).trim(),
+        getAddressDisplay(
+          address,
+          source,
+          divisions,
+          locationKind,
+          coordinates,
+          venueLevels,
+        ).trim(),
     )}
     {#if sources.length}
       <div class="pl-20">
@@ -312,6 +410,7 @@ let input = $state<HTMLTextAreaElement>()
               divisions,
               locationKind,
               coordinates,
+              venueLevels,
             )
             const [translated] = await translateText(source, target, [original])
             // A changed address or manual input invalidates this pending translation.
@@ -328,6 +427,7 @@ let input = $state<HTMLTextAreaElement>()
                 divisions,
                 locationKind,
                 coordinates,
+                venueLevels,
               ).trim()
             )
               onChange(

@@ -1,6 +1,6 @@
 // TESTS
 import { readFileSync } from 'node:fs'
-import ts from 'typescript'
+import ts from 'typescript-legacy'
 import { describe, expect, it, vi } from 'vitest'
 // SERVICES
 import {
@@ -45,6 +45,7 @@ visit(script)
 
 const javascript = ts.transpileModule(
   `
+  const refreshSavedLocation = async () => {};
   const adminCtx = { locationCreation: { clear() {} } };
   let savedLocationNameDraft = {}, draftSelectionSaved = false, draftSelectionBefore = {};
   let isNewFeatureRef = true, draftLocalKind = undefined, pendingNavigationRestore = null;

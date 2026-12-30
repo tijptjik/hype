@@ -9,7 +9,7 @@
     "dev": "bun ../../scripts/messaging/dev-worker.ts telegram-calls"
   },
   "devDependencies": {
-    "typescript": "^5.9.3",
+    "typescript": "7.1.2",
     "wrangler": "4.152.0"
   }
 }

@@ -83,10 +83,7 @@ let {
 } = $props()
 
 type FeatureBulkStateField =
-  | 'isPublished'
-  | 'isArchived'
-  | 'isIntangible'
-  | 'isVisitable'
+  'isPublished' | 'isArchived' | 'isIntangible' | 'isVisitable'
 
 type FeatureBulkEditOption = ResourceBulkEditOption & {
   field: FeatureBulkStateField

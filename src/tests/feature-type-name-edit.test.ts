@@ -26,13 +26,21 @@ vi.mock('#lib/api/featureIntents.remote.js', () => ({
   }),
 }))
 
+const originalAnimate = Element.prototype.animate
 afterEach(() => {
+  Element.prototype.animate = originalAnimate
   cleanup()
   vi.restoreAllMocks()
 })
 
 it('keeps inherited names read-only and updates the owning custom draft on edit', async () => {
   vi.useRealTimers()
+  // Finish Svelte transitions in JSDOM so only the current editor receives input.
+  Element.prototype.animate = () => {
+    const animation = { cancel() {}, onfinish: null as (() => void) | null }
+    queueMicrotask(() => animation.onfinish?.())
+    return animation as unknown as Animation
+  }
   const warn = vi.spyOn(console, 'warn')
   const { container } = render(DataModelTranslationFixture)
   await waitFor(() =>

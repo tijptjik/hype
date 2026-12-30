@@ -26,6 +26,12 @@ import { z } from 'zod'
 import { AddressAssociationSchema } from '#lib/locations/association.js'
 import { LocationFactsSchema } from '#lib/locations/validation.js'
 // TYPES
+import {
+  VenueLevelEdits,
+  expandVenueLevels,
+  displayFloors,
+  type Level,
+} from './levels.js'
 import type { AddressMeta } from '#lib/utils/address.types.js'
 import type { AddressDivision } from './divisions.js'
 import type { LocaleKey } from '#lib/types.js'
@@ -114,7 +120,9 @@ const featureAddressBase = z.strictObject({
   // Subjective geography is shared across locales; factual geography always follows the marker.
   divisionOverrides: AddressDivisionOverridesSchema.optional(),
   // Feature-local semantics follow SaanSeoi unit fields without inventing inventory IDs.
-  unitDetails: UnitDetailsSchema.optional(),
+  unitDetails: UnitDetailsSchema.extend({
+    levels: VenueLevelEdits.optional(),
+  }).optional(),
   // Location-level directions are separate from canonical building/unit evidence.
   accessHints: z.record(z.string(), z.string().max(4000).nullable()).optional(),
   legacy: z.record(z.string(), z.unknown()).optional(),
@@ -237,14 +245,15 @@ export function getAddressLocale(
   const data = address.source.rawSource.data as
     | { attributes?: { i18n?: Record<string, unknown> } }
     | undefined
+  const authored =
+    address.association?.content ??
+    address.canonical?.content ??
+    address.source.canonical?.content ??
+    address.source.authored
+  // Stored Location names can be intentionally uppercase, unlike uniform provider labels.
+  const stored = authored?.i18n[ADDRESS_LOCALES[locale]]
   const parsed = addressLocaleRecordSchema.safeParse(
-    (
-      address.association?.content ??
-      address.canonical?.content ??
-      address.source.canonical?.content ??
-      address.source.authored
-    )?.i18n[ADDRESS_LOCALES[locale]] ??
-      data?.attributes?.i18n?.[ADDRESS_LOCALES[locale]],
+    stored ?? data?.attributes?.i18n?.[ADDRESS_LOCALES[locale]],
   )
   const result: Partial<Record<AddressField, string | boolean | null>> = {}
   if (parsed.success)
@@ -254,7 +263,7 @@ export function getAddressLocale(
         result[key] =
           typeof value === 'string' &&
           (key === 'buildingName' || key === 'premisesName')
-            ? addressName(value, locale)
+            ? addressName(value, locale, stored != null)
             : value
     }
   // Selected inventory supplies defaults; local floor/unit corrections remain independent.
@@ -265,11 +274,6 @@ export function getAddressLocale(
     result.floorExpression = unit.floorExpression
     result.unitExpression = unit.unitExpression
   }
-  const authored =
-    address.association?.content ??
-    address.canonical?.content ??
-    address.source.canonical?.content ??
-    address.source.authored
   const localUnit = authored?.unit
   const localExpressions = authored?.unitI18n[ADDRESS_LOCALES[locale]]
   if (localUnit) {
@@ -285,6 +289,13 @@ export function getAddressLocale(
     address.unitDetails?.unitPortion ?? localUnit?.unitPortion ?? unit?.unitPortion
   result.accessHint = address.accessHints?.[ADDRESS_LOCALES[locale]]
   const values = { ...result, ...address.overrides[ADDRESS_LOCALES[locale]] }
+  if (address.unitDetails?.levels)
+    values.floorExpression = (
+      expandVenueLevels(address.unitDetails.levels) ?? address.unitDetails.levels
+    )
+      .map(level => formatFloor(level, locale))
+      .filter(Boolean)
+      .join(locale === 'en' ? ', ' : '、')
   // Keep floor abbreviations uppercase even when stored expressions use title case.
   if (locale === 'en' && typeof values.floorExpression === 'string')
     values.floorExpression = values.floorExpression.replace(
@@ -361,6 +372,7 @@ export function getAddressPresentationLocale(
  * @param divisions Geography resolved from the Feature marker.
  * @param locationKind Associated entity kind.
  * @param markerCoordinates Actual Feature geometry, supplied separately from address evidence.
+ * @param venueLevels Discrete operational floors in display order.
  * @returns Address, full Plus Code or HKGeocode with available locality context.
  */
 export function getAddressDisplay(
@@ -369,11 +381,24 @@ export function getAddressDisplay(
   divisions: AddressDivision[] = [],
   locationKind?: string,
   markerCoordinates?: readonly number[] | null,
+  venueLevels?: readonly Level[],
 ): string {
   const mode = address.locationDisplayMode ?? 'automatic'
-  const structured = getStructuredAddressDisplay(address, locale, [], locationKind)
+  const structured = getStructuredAddressDisplay(
+    address,
+    locale,
+    [],
+    locationKind,
+    venueLevels,
+  )
   if (mode === 'address' || (mode === 'automatic' && structured.trim()))
-    return getStructuredAddressDisplay(address, locale, divisions, locationKind)
+    return getStructuredAddressDisplay(
+      address,
+      locale,
+      divisions,
+      locationKind,
+      venueLevels,
+    )
   const code =
     mode === 'hkgcode'
       ? featureHkgcode(markerCoordinates)
@@ -381,7 +406,13 @@ export function getAddressDisplay(
   if (!code)
     return mode === 'plus_code' || mode === 'hkgcode'
       ? ''
-      : getStructuredAddressDisplay(address, locale, divisions, locationKind)
+      : getStructuredAddressDisplay(
+          address,
+          locale,
+          divisions,
+          locationKind,
+          venueLevels,
+        )
   const locality = divisions
     .filter(division => addressLocalityLevel(division) !== null)
     .sort(
@@ -396,12 +427,32 @@ export function getAddressDisplay(
   ].join(' · ')
 }
 
-/** Resolves display text without rewriting canonical evidence. @param address Address and corrections. @param locale HYPE locale. @param divisions Resolved effective marker geography, when available. @param locationKind Entity displayed above this supporting address; buildings omit their building component. @returns Effective display label, including explicit clearing. @remarks Structured corrections compose a local label; an explicit formattedAddress override is the complete user-authored label, including any unit text. */
+/** Prefer an explicitly edited expression or range over the source components.
+ * @param values Resolved locale fields. @param overrides Authored field choices for this locale.
+ * @returns The unformatted expression, including deliberate blanks.
+ */
+function streetNumberText(
+  values: ReturnType<typeof getAddressLocale>,
+  overrides: ReturnType<typeof getAddressLocale>,
+): string {
+  const expression = String(values.buildingNumberExpression ?? '')
+  if (Object.hasOwn(overrides, 'buildingNumberExpression')) return expression
+  const range = [values.buildingNumberFrom, values.buildingNumberTo]
+    .filter(Boolean)
+    .join(String(values.buildingNumberConnector || '-'))
+  return Object.hasOwn(overrides, 'buildingNumberFrom') ||
+    Object.hasOwn(overrides, 'buildingNumberTo')
+    ? range
+    : expression || range
+}
+
+/** Resolves display text without rewriting canonical evidence. @param address Address and corrections. @param locale HYPE locale. @param divisions Resolved effective marker geography, when available. @param locationKind Entity displayed above this supporting address; buildings omit their building component. @param venueLevels Additional operational floors. @returns Effective display label, including explicit clearing. @remarks Structured corrections compose a local label; an explicit formattedAddress override is the complete user-authored label, including any unit text. */
 function getStructuredAddressDisplay(
   address: FeatureAddress,
   locale: LocaleKey,
   divisions: AddressDivision[] = [],
   locationKind?: string,
+  venueLevels?: readonly Level[],
 ): string {
   const tag = ADDRESS_LOCALES[locale]
   const overrides = address.overrides[tag] ?? {}
@@ -457,18 +508,21 @@ function getStructuredAddressDisplay(
   if (hasStructuredBase || !display || value.streetName) {
     const text = (key: AddressField): string =>
       typeof value[key] === 'string' ? (value[key] as string) : ''
-    const numberExpression = Object.hasOwn(overrides, 'buildingNumberExpression')
-      ? text('buildingNumberExpression')
-      : Object.hasOwn(overrides, 'buildingNumberFrom') ||
-          Object.hasOwn(overrides, 'buildingNumberTo')
-        ? [text('buildingNumberFrom'), text('buildingNumberTo')]
-            .filter(Boolean)
-            .join(text('buildingNumberConnector') || '-')
-        : text('buildingNumberExpression') ||
-          [text('buildingNumberFrom'), text('buildingNumberTo')]
-            .filter(Boolean)
-            .join(text('buildingNumberConnector') || '-')
-    const number = formatStreetNumber(numberExpression)
+    // Some authored addresses store the common number only in English. Do not
+    // copy it into evidence, replace an explicit clear, or number a missing street.
+    const localNumber = streetNumberText(value, overrides)
+    const inheritNumber =
+      locale !== 'en' &&
+      text('streetName') &&
+      !localNumber &&
+      !['buildingNumberExpression', 'buildingNumberFrom', 'buildingNumberTo'].some(
+        key => Object.hasOwn(overrides, key),
+      )
+    const number = formatStreetNumber(
+      inheritNumber
+        ? streetNumberText(getAddressLocale(address, 'en'), address.overrides.en ?? {})
+        : localNumber,
+    )
     const block = Object.hasOwn(overrides, 'blockExpression')
       ? text('blockExpression')
       : Object.hasOwn(overrides, 'blockRef') ||
@@ -531,16 +585,32 @@ function getStructuredAddressDisplay(
   const details = address.unitDetails ?? content?.unit ?? unit
   const sourceFloor = String(value.floorExpression ?? '')
   const parsedFloor = parseFloor(sourceFloor)
-  const floor =
-    details &&
-    Object.hasOwn(details, 'floorRef') &&
-    (address.unitDetails || !Object.hasOwn(overrides, 'floorExpression'))
+  const baseFloor = address.unitDetails?.levels
+    ? sourceFloor
+    : details &&
+        Object.hasOwn(details, 'floorRef') &&
+        (address.unitDetails || !Object.hasOwn(overrides, 'floorExpression'))
       ? formatFloor(details, locale)
       : !Object.hasOwn(overrides, 'floorExpression') &&
           parsedFloor.floorType &&
           parsedFloor.floorType !== 'X'
         ? formatFloor(parsedFloor, locale)
         : sourceFloor
+  // Compose floors inside the unit so localized ordering and complete overrides survive.
+  const featureFloors = address.unitDetails?.levels
+  const floor =
+    featureFloors || venueLevels?.length
+      ? displayFloors(
+          [
+            ...(featureFloors
+              ? (expandVenueLevels(featureFloors) ?? featureFloors)
+              : []),
+            ...(venueLevels ?? []),
+          ],
+          locale,
+          featureFloors ? '' : baseFloor,
+        )
+      : baseFloor
   const flat =
     details?.unitType === 'X' && value.unitExpression
       ? String(value.unitExpression)
@@ -768,6 +838,7 @@ export function getAddressUnits(
 
 /** Materializes display-only locale columns from canonical data at a write boundary.
  * @param data Feature payload with its geometry and locale records.
+ * @param divisions Effective divisions at the submitted marker.
  * @returns A copy with stale pin state and canonical display projections synchronized.
  * @remarks Legacy payloads without a canonical envelope remain accepted during migration.
  * Explicit manual display edits become local overrides, never mutations of source records.
@@ -785,7 +856,7 @@ export function projectFeatureAddress<
       }
     >
   },
->(data: T): T {
+>(data: T, divisions: AddressDivision[] = []): T {
   if (!data.addressMeta?.address) return data
   const geometry = data.geometry as { type?: string; coordinates?: number[] }
   const metadata =
@@ -806,7 +877,10 @@ export function projectFeatureAddress<
         translation.displayAddressGen === 'false') &&
       translation.displayAddress != null &&
       translation.displayAddress !==
-        getAddressDisplay(address, locale, [], undefined, markerCoordinates)
+        getAddressDisplay(address, locale, divisions, undefined, markerCoordinates) &&
+      (Object.keys(address.overrides[ADDRESS_LOCALES[locale]] ?? {}).length === 0 ||
+        translation.displayAddress !==
+          getAddressDisplay(address, locale, [], undefined, markerCoordinates))
     )
       address = setAddressOverride(
         address,
@@ -828,7 +902,7 @@ export function projectFeatureAddress<
               displayAddress: getAddressDisplay(
                 address,
                 locale as LocaleKey,
-                [],
+                divisions,
                 undefined,
                 markerCoordinates,
               ),

@@ -1,3 +1,6 @@
+// SERVICES
+import { venueAreas } from '#lib/db/services/venueArea.js'
+import { operatingPeriods, selectedPeriod } from '#lib/db/services/operatingPeriods.js'
 // SVELTE
 import { error, isHttpError } from '@sveltejs/kit'
 // VALIDATION
@@ -5,7 +8,10 @@ import { z } from 'zod'
 // REMOTE
 import { guardedCommand, guardedQuery } from '#lib/api/server/guarded.js'
 // AUTHORIZATION
-import { requireLocationOrganisationManager } from '#lib/api/services/locationOwnership.js'
+import {
+  requireLocationOrganisationManager,
+  sharedLocationEditRights,
+} from '#lib/api/services/locationOwnership.js'
 import {
   authorizeProjectUpdateForSubmission,
   authorizeFeatureReadForProbe,
@@ -13,7 +19,12 @@ import {
 } from '#lib/api/services/authz/index.js'
 // DB
 import { locationBuildingPartParent } from '#lib/db/services/locationBuildingPart.js'
-import { getFeatureSyncPolicy } from '#lib/db/services/featureSyncPolicy.js'
+import { LinkPolicySchema } from '#lib/locations/linkPolicy.js'
+import {
+  getFeatureSyncPolicy,
+  getLinkControls,
+  saveLinkPolicy,
+} from '#lib/db/services/featureSyncPolicy.js'
 import { readFeaturePresentationPolicy } from '#lib/db/services/featurePresentationPolicy.js'
 import { rejectedFeatureLocationSourceIds } from '#lib/db/services/locationIdentityRejection.js'
 import { probeProjectQuery } from '#lib/db/services/project.js'
@@ -161,7 +172,62 @@ export const getFeatureLocation = guardedQuery(
       probe.projectId,
     )
     if (!accepted) return null
-    if (accepted.kind !== 'building_part') return { ...accepted, parentLocation: null }
+    // Expose controls only to editors who can release the private copy. Save rechecks both rights.
+    let canRelease = false
+    let canContribute = false
+    if (accepted.state || accepted.overrideFields?.length) {
+      try {
+        await requireLocationOrganisationManager(ctx, probe.organisationId)
+        canRelease = true
+        if (accepted.state === 'linked' || accepted.state === 'unresolved') {
+          const rights = await sharedLocationEditRights(ctx, probe.projectId)
+          canContribute = rights.canEdit || rights.superAdmin
+        }
+      } catch (cause) {
+        if (!isHttpError(cause, 403)) throw cause
+      }
+    }
+    // Only editors with access to this Organisation can browse other venue spaces.
+    const areaOptions =
+      canRelease && accepted.kind === 'establishment'
+        ? (await venueAreas(ctx.db, [accepted.locationId], probe.organisationId))
+            .filter(area => !area.expired)
+            .map(({ id, names, level }) => ({ id, names, level }))
+        : []
+    const permissions = {
+      ...(accepted.state || accepted.overrideFields?.length
+        ? { canRelease, canContribute }
+        : {}),
+      ...(areaOptions.length ? { areaOptions } : {}),
+    }
+    // Feature readers can see the accepted period's status. Only directory managers can browse alternatives.
+    if (
+      accepted.kind === 'establishment' &&
+      !accepted.areaIds?.length &&
+      (canRelease || accepted.occupancyRevisionId)
+    ) {
+      const { choices } = await operatingPeriods(
+        ctx.db,
+        accepted.locationId,
+        probe.organisationId,
+      )
+      const selected = await selectedPeriod(ctx.db, choices, {
+        ...accepted,
+        geometry: accepted.effective.location?.geometry,
+      })
+      return {
+        ...accepted,
+        ...permissions,
+        parentLocation: null,
+        formerPeriod: selected?.state === 'former',
+        periods:
+          canRelease && choices.length > 1
+            ? { choices, selected: selected?.id ?? null }
+            : undefined,
+      }
+    }
+    if (accepted.kind !== 'building_part')
+      return { ...accepted, ...permissions, parentLocation: null }
     // The Feature grants access to its accepted evidence. Current parent facts use directory permissions.
     let parentScope: string | undefined
     try {
@@ -175,7 +241,7 @@ export const getFeatureLocation = guardedQuery(
       accepted.locationId,
       parentScope,
     )
-    return { ...accepted, parentLocation }
+    return { ...accepted, ...permissions, parentLocation }
   },
 )
 
@@ -198,7 +264,27 @@ export const getFeatureLocationSyncPolicy = guardedQuery(
       probe,
     })
     if (!decision.allowed) error(403, decision.code ?? 'INSUFFICIENT_ROLE')
-    return getFeatureSyncPolicy(ctx.db, input.featureId, probe.projectId)
+    const settings = await getFeatureSyncPolicy(
+      ctx.db,
+      input.featureId,
+      probe.projectId,
+    )
+    if (!settings) return null
+    const link = await getLinkControls(ctx.db, input.featureId, probe.projectId)
+    const canEdit =
+      Boolean(link) &&
+      authorizeFeatureUpdateForSubmission({
+        user: ctx.user,
+        userRoles: ctx.userRoles,
+        resource: probe,
+        submittedData: {
+          i18n: true,
+          properties: true,
+          geometry: true,
+          addressMeta: true,
+        },
+      }).allowed
+    return { ...settings, link, canEdit }
   },
 )
 
@@ -408,6 +494,8 @@ export const getFeatureLocationDiscoveryDetails = guardedQuery(
  */
 export const linkFeatureLocation = guardedCommand(
   z.strictObject({
+    sharedMatch: z.boolean().optional(),
+    areaIds: z.array(z.string().min(1).max(200)).max(100).optional(),
     featureId: z.string().min(1),
     nameMode: z.enum(['independent', 'inherit']).optional(),
     locationId: z.string().min(1),
@@ -445,6 +533,28 @@ export const linkFeatureLocation = guardedCommand(
     if (result.status === 'place-unavailable') error(404, 'LOCATION_NOT_FOUND')
     if (result.status !== 'linked') error(422, 'LOCATION_LINK_REVIEW_REQUIRED')
     return result
+  },
+)
+
+/** Update future acceptance for one saved Feature, separately from its outgoing edit destinations.
+ * @param input Feature, inspected link version and sparse overrides.
+ * @returns Saved revision ID. The permission check uses persisted ancestry.
+ */
+export const setFeatureLocationSyncPolicy = guardedCommand(
+  z.strictObject({
+    featureId: z.string().min(1),
+    version: z.string().min(1),
+    custom: LinkPolicySchema,
+  }),
+  async (input, ctx) => {
+    const probe = await requireLocationDiscoveryEditor(ctx, input.featureId)
+    const revision = await saveLinkPolicy(ctx.db, {
+      ...input,
+      projectId: probe.projectId,
+      actorId: ctx.user.id,
+    })
+    if (!revision) error(409, 'LOCATION_LINK_CHANGED')
+    return revision
   },
 )
 
@@ -628,6 +738,8 @@ export const searchFeatureLocalLocations = guardedQuery(
  */
 export const relinkFeatureLocation = guardedCommand(
   z.strictObject({
+    sharedMatch: z.boolean().optional(),
+    areaIds: z.array(z.string().min(1).max(200)).max(100).optional(),
     featureId: z.string().min(1),
     nameMode: z.enum(['independent', 'inherit']).optional(),
     locationId: z.string().min(1),

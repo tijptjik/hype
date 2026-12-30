@@ -8,11 +8,13 @@ import ChevronLeft from 'virtual:icons/proicons/chevron-left'
 import ChevronRight from 'virtual:icons/proicons/chevron-right'
 let {
   value = '',
+  initialMonth,
   min,
   max,
   onChange,
 }: {
   value?: string
+  initialMonth?: string
   min?: string
   max?: string
   onChange: (value: string) => void
@@ -34,6 +36,7 @@ const parsed = $derived.by(() => {
 <Calendar.Root
   type="single"
   value={parsed}
+  placeholder={initialMonth ? (parsed ?? parseDate(initialMonth)) : undefined}
   minValue={min ? parseDate(min) : undefined}
   maxValue={max ? parseDate(max) : undefined}
   onValueChange={date => onChange(date?.toString() ?? '')}

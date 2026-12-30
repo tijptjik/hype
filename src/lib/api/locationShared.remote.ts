@@ -172,6 +172,7 @@ export const saveSharedLocationCorrection = guardedCommand(
       facts: shared.facts,
       fields: shared.fields,
       authorOrganisation: {
+        featureId: input.featureId,
         id: command.feature.organisationId,
         revision: organisation.revision,
         overrides,

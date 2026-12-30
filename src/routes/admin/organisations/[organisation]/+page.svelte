@@ -1654,6 +1654,8 @@ $effect(() => {
         issues={contentLocaleFormIssues(visibleAllIssues)}
         onContentLocalesChange={setContentLocales}
         onMultilingualDefaultsChange={setMultilingualDefaults}
+        onPeoplePermissionChange={permitPeopleEdit =>
+          setMultilingualDefaults({ permitPeopleEdit })}
         onTranslationPromptOnceChange={translationPromptOnce =>
           setMultilingualDefaults({ translationPromptOnce })}
         visibility={formCtx.form.fields.value().data?.defaultLocationVisibility ??

@@ -22,7 +22,20 @@ import { processLocationRefresh } from '#lib/db/services/locationRefreshProcess.
 import { readLocationPublicationMetadata } from '#lib/locations/publication.js'
 import { adoptRefreshedLocationForFeature } from '#lib/db/services/locationRefreshAdoption.js'
 import { readFileSync } from 'node:fs'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+vi.mock('#lib/addresses/nameCatalogue.js', async original => ({
+  ...(await original<typeof import('#lib/addresses/nameCatalogue.js')>()),
+  loadAddressNames: async (kind: string) =>
+    kind === 'streets'
+      ? [
+          {
+            id: 'street',
+            names: { en: 'Des Voeux Road Central' },
+            divisionCodes: ['CW'],
+          },
+        ]
+      : [],
+}))
 import {
   getAcceptedFeatureLocation,
   getProjectLocationSettings,
@@ -119,7 +132,7 @@ const facts = {
 }
 
 describe('project Location settings persistence', () => {
-  it('defaults to review and rejects stale initial and subsequent saves', async () => {
+  it('uses Hype defaults and rejects stale initial and subsequent saves', async () => {
     const { db } = setup()
     expect(await getProjectLocationSettings(db, 'p')).toEqual({
       policy: DEFAULT_PROJECT_LOCATION_POLICY,
@@ -129,6 +142,7 @@ describe('project Location settings persistence', () => {
       ...DEFAULT_PROJECT_LOCATION_POLICY,
       coordinates: { mode: 'follow' },
       discoveryRadiusMetres: 500,
+      defaultSaveDestination: 'internal',
     }
     expect(await saveProjectLocationSettings(db, 'p', automatic, 0)).toMatchObject({
       revision: 1,
@@ -136,6 +150,9 @@ describe('project Location settings persistence', () => {
     expect(
       (await getProjectLocationSettings(db, 'p')).policy.discoveryRadiusMetres,
     ).toBe(500)
+    expect(
+      (await getProjectLocationSettings(db, 'p')).policy.defaultSaveDestination,
+    ).toBe('internal')
     expect(
       await saveProjectLocationSettings(db, 'p', DEFAULT_PROJECT_LOCATION_POLICY, 0),
     ).toBeNull()
@@ -207,6 +224,16 @@ describe('accepted Location reads', () => {
         JSON.stringify({ phoneNumber: { mode: 'clear' } }),
       )
     const result = await getAcceptedFeatureLocation(db, 'f', 'p')
+    expect(result?.defaultSaveDestination).toBe('community')
+    await saveProjectLocationSettings(
+      db,
+      'p',
+      { ...DEFAULT_PROJECT_LOCATION_POLICY, defaultSaveDestination: 'internal' },
+      0,
+    )
+    const after = await getAcceptedFeatureLocation(db, 'f', 'p')
+    expect(after).toEqual({ ...result, defaultSaveDestination: 'internal' })
+    expect(after?.overrideFields).toContain('phoneNumber')
     expect(result?.effective.names.en).toBe('New bakery')
     expect(result?.effective.location).toEqual(facts.location)
     expect(result?.effective.phoneNumber).toBeNull()
@@ -1574,6 +1601,32 @@ describe('immutable SaanSeoi Place ingestion', () => {
     ).toBe(0)
   })
   describe('scoped canonical candidate ingestion', () => {
+    it('stores source-derived components in the shared revision without client corrections', async () => {
+      const { db, sqlite } = setup()
+      const source = projection()
+      source.facts.location.address.fallbackDisplay = {
+        en: 'G/F, 29 Des Voeux Road Central',
+      }
+      const result = await persistLocationCandidate(db, 'p', source)
+      expect(result?.status).toBe('ready')
+      if (result?.status !== 'ready') throw Error('Expected imported revision')
+      const row = sqlite
+        .prepare('SELECT facts FROM locationRevisionContent WHERE id=?')
+        .get(result.revisionId)!
+      expect(readLocationFacts(row.facts).location.address).toMatchObject({
+        fallbackDisplay: source.facts.location.address.fallbackDisplay,
+        authored: {
+          unit: { floorType: 'G' },
+          i18n: {
+            en: {
+              streetName: 'Des Voeux Road Central',
+              buildingNumberExpression: '29',
+            },
+          },
+        },
+      })
+      expect(source.facts.location.address.authored).toBeUndefined()
+    })
     it('creates an idempotent preview without changing Features', async () => {
       const { db, sqlite } = setup()
       const result = await persistLocationCandidate(db, 'p', projection())
@@ -1839,7 +1892,7 @@ describe('persisted Feature baseline and initial linking', () => {
     expect(baseline.status).toBe('ready')
     if (baseline.status !== 'ready') throw new Error('Expected persisted baseline')
     expect(baseline.baseline.effective).toMatchObject({
-      names: { en: 'Collection counter', 'zh-hant': '麵包店' },
+      names: { en: 'Collection counter', 'zh-Hant': '麵包店' },
       phoneNumber: ['2345 6789'],
       brands: [
         {
@@ -2746,6 +2799,124 @@ describe('private local Location discovery', () => {
 })
 
 describe('explicit Location reassociation', () => {
+  it.each([true, false])(
+    'reloads reviewed replacement with provider sync %s',
+    async synced => {
+      const { db, sqlite } = setup()
+      const { getTableColumns } = await import('drizzle-orm')
+      const { feature, featureI18n } = await import('#lib/db/schema/feature.js')
+      // Add the real schema columns to this lightweight D1 fixture for full-row RETURNING.
+      for (const [name, table] of [
+        ['feature', feature],
+        ['featureI18n', featureI18n],
+      ] as const) {
+        const existing = new Set(
+          sqlite
+            .prepare(`PRAGMA table_info(${name})`)
+            .all()
+            .map(row => row.name),
+        )
+        for (const column of Object.values(getTableColumns(table)))
+          if (!existing.has(column.name))
+            sqlite.exec(
+              `ALTER TABLE ${name} ADD COLUMN "${column.name}" ${column.getSQLType()}`,
+            )
+      }
+      sqlite.exec(`CREATE TABLE featurePropertyI18n(featureId TEXT,propertyId TEXT,locale TEXT,value TEXT,valueGen INTEGER);
+      INSERT INTO featureI18n(featureId,locale,title,displayAddress) VALUES ('f','en','Bakery','Original address');
+      INSERT INTO hub VALUES ('core','core');
+      INSERT INTO property(id,key,scope,hubId) VALUES ('phone','phoneNumber','hub','core');
+      INSERT INTO property(id,key,scope,hubId) VALUES ('brand','brand','organisation',NULL);`)
+
+      const { emptyFeatureAddress, setAddressOverride } = await import(
+        '#lib/addresses/featureAddress.js'
+      )
+      const { localIdentityFromAddress } = await import(
+        '#lib/locations/addressIdentity.js'
+      )
+      const address = setAddressOverride(
+        emptyFeatureAddress(),
+        'en',
+        'streetName',
+        'Reviewed Lane',
+      )
+      address.coordinates = [114, 22]
+      address.association = {
+        originKind: 'establishment',
+        kind: 'establishment',
+        mode: synced ? 'linked' : 'manual',
+        lookup: synced ? 'matched' : 'not-checked',
+        names: { en: 'Reviewed shop' },
+      }
+      sqlite
+        .prepare('UPDATE feature SET geometry=?,addressMeta=? WHERE id=?')
+        .run(
+          JSON.stringify({ type: 'Point', coordinates: address.coordinates }),
+          JSON.stringify({ address }),
+          'f',
+        )
+      const original = await createLocalLocation(
+        db,
+        'p',
+        { state: 'unresolved', facts },
+        'creator',
+      )
+      const write = prepareFeatureLocationAssociationWrite(db, {
+        featureId: 'f',
+        projectId: 'p',
+        expectedFeatureModifiedAt: 'original',
+        expectedRevision: null,
+        locationId: original.locationId,
+        factsRevisionId: original.revisionId,
+        locationRevisionId: original.revisionId,
+        actorId: 'editor',
+        overrides: {},
+      })
+      await write.query
+      const destination = synced
+        ? await persistSaanSeoiPlace(db, {
+            ssId: 'canonical-shop',
+            apiVersion: 'api-places-v0.1',
+            releaseId: 'release',
+            snapshotId: 'snapshot',
+            facts: LocationFactsSchema.parse(facts),
+            issues: [],
+            rawSource: { resource: { id: 'canonical-shop' } },
+          })
+        : await createLocalLocation(
+            db,
+            'p',
+            localIdentityFromAddress(
+              'establishment',
+              address.association.names,
+              address,
+              'exclusive',
+            ),
+            'creator',
+          )
+      const changed = await relinkFeatureLocation(db, {
+        featureId: 'f',
+        projectId: 'p',
+        locationId: destination.locationId,
+        revisionId: destination.revisionId,
+        expectedFeatureModifiedAt: 'original',
+        expectedRevision: write.version,
+        actorId: 'editor',
+        nameMode: 'independent',
+      })
+      expect(changed.status).toBe('linked')
+      const loaded = await getAcceptedFeatureLocation(db, 'f', 'p')
+      expect(loaded?.locationId).toBe(destination.locationId)
+      expect(loaded?.ssId).toBe(synced ? 'canonical-shop' : null)
+      if (!synced) expect(loaded?.effective.names.en).toBe('Reviewed shop')
+      const meta = sqlite.prepare("select addressMeta from feature where id='f'").get()
+      expect(JSON.parse(String(meta?.addressMeta)).address).toMatchObject({
+        association: { mode: synced ? 'linked' : 'manual' },
+        overrides: { en: { streetName: 'Reviewed Lane' } },
+      })
+    },
+  )
+
   it('preserves effective facts and explicit choices, records the actor, and rejects stale retries', async () => {
     const { db, sqlite } = setup()
     sqlite
@@ -2796,7 +2967,7 @@ describe('explicit Location reassociation', () => {
     const after = await getAcceptedFeatureLocation(db, 'f', 'p')
     expect(after?.effective).toEqual({
       ...before?.effective,
-      names: { ...before?.effective.names, 'zh-hant': null },
+      names: { ...before?.effective.names, 'zh-Hant': null },
     })
     expect(after?.locationId).toBe(destination.locationId)
     const overrides = JSON.parse(
@@ -2812,7 +2983,7 @@ describe('explicit Location reassociation', () => {
     })
     expect(overrides.brands).toEqual({ mode: 'clear' })
     expect(overrides.names.en).toEqual({ mode: 'override', value: 'Bakery' })
-    expect(overrides.names['zh-hant']).toEqual({ mode: 'clear' })
+    expect(overrides.names['zh-Hant']).toEqual({ mode: 'clear' })
     expect(sqlite.prepare('SELECT * FROM feature').all()).toEqual(featureBefore)
     expect(
       sqlite
@@ -3510,7 +3681,7 @@ describe('persisted Location adoption preview', () => {
 })
 
 describe('atomic source group application', () => {
-  async function fixture(automaticLocation = false) {
+  async function fixture(automaticLocation = false, ignoreContacts = false) {
     const { db, sqlite, binding } = setup()
     const { getTableColumns } = await import('drizzle-orm')
     const { feature, featureI18n } = await import('#lib/db/schema/feature.js')
@@ -3607,7 +3778,22 @@ describe('atomic source group application', () => {
       },
     }
     const next = await persistSaanSeoiPlace(db, nextSource)
-    if (automaticLocation)
+    if (ignoreContacts)
+      sqlite.prepare("UPDATE project SET locationPolicy=? WHERE id='p'").run(
+        JSON.stringify({
+          ...DEFAULT_PROJECT_LOCATION_POLICY,
+          coordinates: { mode: 'follow' },
+          communications: 'fixed',
+        }),
+      )
+    else if (!automaticLocation)
+      sqlite.prepare("UPDATE project SET locationPolicy=? WHERE id='p'").run(
+        JSON.stringify({
+          ...DEFAULT_PROJECT_LOCATION_POLICY,
+          coordinates: { mode: 'review' },
+        }),
+      )
+    if (automaticLocation && !ignoreContacts)
       await saveProjectLocationSettings(
         db,
         'p',
@@ -3638,6 +3824,22 @@ describe('atomic source group application', () => {
     }
     return { db, sqlite, binding, input, first, next, nextSource }
   }
+
+  it('keeps an ignored inherited phone after a mixed adoption and reload', async () => {
+    const { db, input, first, next } = await fixture(true, true)
+    const result = await adoptRefreshedLocationForFeature(db, {
+      featureId: input.featureId,
+      projectId: input.projectId,
+      locationId: first.locationId,
+      candidateRevisionId: next.revisionId,
+      guard: sql`1`,
+    })
+    expect(result).toMatchObject({ status: 'processed', geometryChanged: true })
+    const accepted = await getAcceptedFeatureLocation(db, 'f', 'p')
+    expect(accepted?.effective.phoneNumber).toEqual(facts.phoneNumber)
+    expect(accepted?.effective.location?.geometry.coordinates[0]).toBeCloseTo(114.18)
+    expect(accepted?.factsRevisionId).toBe(next.revisionId)
+  })
 
   it('records policy-approved adoption and its source decision in one Feature revision transaction', async () => {
     const f = await fixture(true)
@@ -5773,7 +5975,11 @@ describe('structured Location address editor writes', () => {
     const resource = (
       await listLocationResources(db, { id: created.locationId, organisationId: 'p' })
     ).data[0]
-    expect(resource.facts?.names).toEqual({ ...input.names, en: 'Updated bakery' })
+    expect(resource.facts?.names).toEqual({
+      en: 'Updated bakery',
+      ja: 'パン屋',
+      'zh-Hant': '麵包店',
+    })
     expect(resource.facts?.location).toEqual(originalFacts.location)
     expect(
       await updateLocalLocationAddress(db, { ...input, allowSharedBaseline: true }),
@@ -5839,18 +6045,25 @@ describe('structured Location address editor writes', () => {
     const scoped = (
       await listLocationResources(db, { id: source.locationId, organisationId: 'p' })
     ).data[0]
-    expect(scoped.facts?.names).toEqual(input.names)
+    expect(scoped.facts?.names).toEqual({
+      en: 'Reviewed bakery',
+      ja: 'パン屋',
+      'zh-Hans': '面包店',
+    })
     expect(scoped.facts?.location).toEqual(sourceFacts.location)
     const shared = (await listLocationResources(db, { id: source.locationId })).data[0]
-    expect(shared.facts).toEqual(sourceFacts)
+    expect(shared.facts).toEqual({
+      ...sourceFacts,
+      names: { en: 'Bakery', ja: 'パン屋', 'zh-Hant': '麵包店' },
+    })
     const correction = sqlite
       .prepare('SELECT overrides FROM organisationLocationHead WHERE locationId=?')
       .get(source.locationId)
     expect(JSON.parse(correction?.overrides as string)).toEqual({
       names: {
         en: { mode: 'override', value: 'Reviewed bakery' },
-        'zh-hant': { mode: 'clear' },
-        'zh-hans': { mode: 'override', value: '面包店' },
+        'zh-Hant': { mode: 'clear' },
+        'zh-Hans': { mode: 'override', value: '面包店' },
       },
     })
     expect(sqlite.prepare('SELECT count(*) n FROM locationRevision').get()?.n).toBe(1)
@@ -5898,7 +6111,7 @@ describe('structured Location address editor writes', () => {
       await listLocationResources(db, { id: created.locationId, organisationId: 'p' })
     ).data[0]
     expect(resource.facts?.location.geometry.coordinates).toEqual([114.18, 22.31])
-    expect(resource.facts?.names).toEqual({ en: 'New name', 'zh-hant': '新名稱' })
+    expect(resource.facts?.names).toEqual({ en: 'New name', 'zh-Hant': '新名稱' })
     expect(resource.facts?.location.address.authored?.i18n.en).toMatchObject({
       buildingNumberFrom: '12',
       buildingNumberTo: '14',
@@ -5978,7 +6191,7 @@ describe('Organisation-wide Location corrections', () => {
       'curator',
     )
     /** Link a Feature with the same physical facts; its project defines the correction scope. */
-    async function link(id: string, projectId: string) {
+    async function link(id: string, projectId: string, sharedMatch = false) {
       if (id !== 'f')
         state.sqlite
           .prepare('INSERT INTO feature(id,projectId) VALUES(?,?)')
@@ -5992,6 +6205,7 @@ describe('Organisation-wide Location corrections', () => {
         )
         .run(id)
       const result = await linkInitialFeatureLocation(state.db, {
+        sharedMatch,
         featureId: id,
         projectId,
         locationId: local.locationId,
@@ -6021,6 +6235,16 @@ describe('Organisation-wide Location corrections', () => {
         ],
       },
     }
+    sqlite.prepare("UPDATE project SET locationPolicy=? WHERE id='other'").run(
+      JSON.stringify({
+        ...DEFAULT_PROJECT_LOCATION_POLICY,
+        establishment: 'review',
+        coordinates: { mode: 'review' },
+        address: 'review',
+        unit: 'review',
+        sameSources: true,
+      }),
+    )
     await link('g', 'other')
     const correction = await updateLocalLocationAddress(db, {
       allowSharedBaseline: true,
@@ -6168,6 +6392,16 @@ describe('Organisation-wide Location corrections', () => {
   it('reuses corrections across Projects and lets Project policy hold or adopt revisions', async () => {
     const { db, sqlite, local, link } = await fixture()
     await link('f', 'p')
+    sqlite.prepare("UPDATE project SET locationPolicy=? WHERE id='other'").run(
+      JSON.stringify({
+        ...DEFAULT_PROJECT_LOCATION_POLICY,
+        establishment: 'review',
+        coordinates: { mode: 'review' },
+        address: 'review',
+        unit: 'review',
+        sameSources: true,
+      }),
+    )
     await link('g', 'other')
     const correction = await updateLocalLocationAddress(db, {
       allowSharedBaseline: true,
@@ -6231,23 +6465,73 @@ describe('Organisation-wide Location corrections', () => {
     )
   })
 
+  it('matches and links shared facts without importing or clearing prior organisation edits', async () => {
+    const { db, sqlite, local, link } = await fixture()
+    await link('f', 'p')
+    const edit = await updateLocalLocationAddress(db, {
+      allowSharedBaseline: true,
+      locationId: local.locationId,
+      organisationId: 'other',
+      expectedRevisionId: local.revisionId,
+      names: { en: 'Organisation copy' },
+      actorId: 'editor',
+    })
+    expect(edit?.organisationRevision).toBeTruthy()
+    const read = (sharedMatch: boolean) =>
+      listLocationResources(db, {
+        id: local.locationId,
+        organisationId: 'other',
+        sharedMatch,
+      })
+    expect((await read(false)).data[0].facts?.names.en).toBe('Organisation copy')
+    expect((await read(true)).data[0].facts?.names.en).toBe('Bakery')
+    await link('g', 'other', true)
+    expect(
+      (await getAcceptedFeatureLocation(db, 'g', 'other'))?.effective.names.en,
+    ).toBe('Bakery')
+    expect((await read(false)).data[0].facts?.names.en).toBe('Organisation copy')
+    expect(
+      sqlite
+        .prepare(
+          "SELECT factsOrganisationRevision FROM featureLocation WHERE featureId='g'",
+        )
+        .get()?.factsOrganisationRevision,
+    ).toBeNull()
+  })
+
+  it('searches a renamed establishment by its original name without reverting the label', async () => {
+    const { db, sqlite, local } = await fixture()
+    sqlite.exec(readFileSync('migrations/0209_shared_location_corrections.sql', 'utf8'))
+    const { prepareSharedLocationCorrection } = await import(
+      '#lib/db/services/locationShared.js'
+    )
+    const { executeRevisionBatch } = await import('#lib/db/services/revisionBatch.js')
+    const write = await prepareSharedLocationCorrection(db, {
+      locationId: local.locationId,
+      sourceRevisionId: local.revisionId,
+      expectedRevision: null,
+      actorId: 'superadmin',
+      rights: { canEdit: true, superAdmin: true },
+      guard: sql`1`,
+      patch: { names: { mode: 'override', value: { en: 'Community Living Room' } } },
+    })
+    expect(await executeRevisionBatch(db, write.guard, write.queries)).toBeTruthy()
+    const result = await listLocationResources(db, {
+      kind: 'establishment',
+      organisationId: 'p',
+      searchEstablishmentAliases: true,
+      q: 'Bakery',
+    })
+    expect(result.data.find(row => row.id === local.locationId)?.facts?.names.en).toBe(
+      'Community Living Room',
+    )
+  })
+
   it('queues and adopts distinct Hype shared revisions without changing the publisher snapshot', async () => {
     const { db, sqlite, local, link } = await fixture()
     sqlite.exec(readFileSync('migrations/0209_shared_location_corrections.sql', 'utf8'))
     await link('g', 'other')
-    await saveProjectLocationSettings(
-      db,
-      'other',
-      {
-        ...DEFAULT_PROJECT_LOCATION_POLICY,
-        sameSources: true,
-        coordinates: { mode: 'follow' },
-        address: 'follow',
-        unit: 'follow',
-        establishment: 'follow',
-      },
-      0,
-    )
+    // Existing projects without saved rules follow each new shared revision.
     const { prepareSharedLocationCorrection } = await import(
       '#lib/db/services/locationShared.js'
     )
@@ -6870,6 +7154,34 @@ describe('Feature-owned names on a linked Place', () => {
     )
     return { db, sqlite, local }
   }
+  it('inherits catalogue brands and phones when an independent Feature has no contact values', async () => {
+    const { db, sqlite } = await namedFeature()
+    const brands = [{ identifiers: { wikidata: 'Q42' }, names: { en: 'Gallery' } }]
+    const source = await createLocalLocation(
+      db,
+      'p',
+      { state: 'unresolved', facts: { ...facts, brands } },
+      'actor',
+    )
+    const linked = await linkInitialFeatureLocation(db, {
+      featureId: 'f',
+      projectId: 'p',
+      ...source,
+      expectedFeatureModifiedAt: 'original',
+      actorId: 'actor',
+      nameMode: 'independent',
+    })
+    expect(linked.status).toBe('linked')
+    const accepted = await getAcceptedFeatureLocation(db, 'f', 'p')
+    expect(accepted?.effective.brands).toEqual(brands)
+    expect(accepted?.effective.phoneNumber).toEqual(facts.phoneNumber)
+    const row = sqlite
+      .prepare("SELECT acceptedOverrides FROM featureLocation WHERE featureId='f'")
+      .get()!
+    const overrides = JSON.parse(String(row.acceptedOverrides))
+    expect(overrides.brands).toBeUndefined()
+    expect(overrides.phoneNumber).toBeUndefined()
+  })
   it('keeps names independent during initial linking, later projections and Feature edits', async () => {
     const { db, sqlite, local } = await namedFeature()
     const linked = await linkInitialFeatureLocation(db, {
@@ -7585,6 +7897,42 @@ describe('separate shared Location correction review', () => {
 })
 
 describe('Hype shared correction storage', () => {
+  it('round trips a standalone marker-only edit without altering the shared address', async () => {
+    const { db, sqlite } = setup()
+    sqlite.exec(readFileSync('migrations/0209_shared_location_corrections.sql', 'utf8'))
+    const { prepareSharedLocationCorrection } = await import(
+      '#lib/db/services/locationShared.js'
+    )
+    const { executeRevisionBatch } = await import('#lib/db/services/revisionBatch.js')
+    const created = await createLocalLocation(
+      db,
+      'p',
+      { state: 'unresolved', facts },
+      'editor',
+    )
+    const next = {
+      ...facts.location,
+      geometry: {
+        type: 'Point' as const,
+        coordinates: [114.17001, 22.30001] as [number, number],
+      },
+    }
+    const input = {
+      locationId: created.locationId,
+      sourceRevisionId: created.revisionId,
+      expectedRevision: null,
+      actorId: 'editor',
+      rights: { canEdit: true, superAdmin: false },
+      guard: sql`1`,
+      patch: { location: { mode: 'override' as const, value: next } },
+    }
+    const write = await prepareSharedLocationCorrection(db, input)
+    await executeRevisionBatch(db, write.guard, write.queries)
+    const reloaded = (await listLocationResources(db, { id: created.locationId }))
+      .data[0]
+    expect(reloaded.facts?.location).toEqual(next)
+    await expect(prepareSharedLocationCorrection(db, input)).rejects.toThrow()
+  })
   it('searches shared corrections and scoped Organisation names before pagination', async () => {
     const { db, sqlite } = setup()
     sqlite.exec(readFileSync('migrations/0209_shared_location_corrections.sql', 'utf8'))

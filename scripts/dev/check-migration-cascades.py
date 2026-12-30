@@ -32,7 +32,7 @@ def schema_statements(sql: str) -> str:
 
 
 def check(schema: Path, migrations: list[Path]) -> None:
-    """Carry the schema forward in Wrangler order, stopping before a destructive drop."""
+    """Carry the schema forward in CF order, stopping before a destructive drop."""
     with closing(sqlite3.connect(":memory:", cached_statements=0)) as db:
         db.executescript(schema.read_text(encoding="utf-8"))
         db.execute("PRAGMA foreign_keys = ON")

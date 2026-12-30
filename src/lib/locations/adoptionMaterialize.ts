@@ -52,7 +52,17 @@ export function materializeLocationAdoption(input: {
     }
     if ((overrides.phoneNumber?.mode ?? 'inherit') === 'inherit')
       phones = facts.phoneNumber
-  } else if ((overrides.location?.mode ?? 'inherit') === 'inherit') {
+  } else if (
+    overrides.location?.mode === 'override' &&
+    overrides.location.scope === 'address'
+  ) {
+    data.geometry = location.geometry
+  } else if (
+    (overrides.location?.mode ?? 'inherit') === 'inherit' ||
+    (overrides.location?.mode === 'override' && overrides.location.scope === 'geometry')
+  ) {
+    if (overrides.location?.mode === 'override')
+      location.geometry = overrides.location.value.geometry
     const reference = location.address
     if (
       reference.status !== 'resolved' &&

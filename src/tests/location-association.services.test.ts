@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { readFileSync } from 'node:fs'
 import { afterEach, expect, it } from 'vitest'
 import { setupLifecycleDatabase } from './fixtures/locationLifecycleDatabase'
 import { createLocalLocation } from '#lib/db/services/locationLocal.js'
@@ -15,6 +16,10 @@ afterEach(() => {
 it('finds matching kinds within 100 metres and excludes private records belonging to another owner', async () => {
   const store = setupLifecycleDatabase(true, true, undefined, 'current-taxonomy')
   stores.push(store)
+  // Exercise the full shared projection under the fixture’s 100-binding D1 limit.
+  store.sqlite.exec(
+    readFileSync('migrations/0209_shared_location_corrections.sql', 'utf8'),
+  )
   const address = {
     ...emptyFeatureAddress(),
     coordinates: [114.15, 22.3] as [number, number],
@@ -347,4 +352,50 @@ it('links a new Location to a historical Feature without changing its historical
   expect(await linkInitialFeatureLocation(store.db, input)).toEqual({
     status: 'conflict',
   })
+})
+
+it('finds local establishments by source, complex and building within the requested radius', async () => {
+  const store = setupLifecycleDatabase(true, true, undefined, 'current-taxonomy')
+  stores.push(store)
+  store.sqlite.exec(
+    readFileSync('migrations/0209_shared_location_corrections.sql', 'utf8'),
+  )
+  const address = {
+    ...emptyFeatureAddress(),
+    coordinates: [114.15, 22.3] as [number, number],
+    overrides: {
+      en: {
+        streetName: 'Example Street',
+        buildingNumberExpression: '35',
+        buildingName: 'Tower East',
+        premisesName: 'Bridge Gardens',
+      },
+    },
+  }
+  const room = await createLocalLocation(
+    store.db,
+    'p',
+    localIdentityFromAddress(
+      'establishment',
+      { en: 'Habyt Living Room' },
+      address,
+      'shared',
+    ),
+    'actor',
+  )
+  const search = (q: string, radius = 300) =>
+    nearbyAssociationLocations(store.db, {
+      projectId: 'p',
+      kind: 'establishment',
+      coordinates: [114.15, 22.302],
+      discovery: { radius, q },
+    })
+  for (const q of ['', 'habyt', 'tower east', 'bridge gardens']) {
+    expect(
+      (await search(q)).rows.map(row => row.locationId),
+      q,
+    ).toEqual([room.locationId])
+  }
+  expect((await search('', 100)).rows).toEqual([])
+  expect((await search('35 Example Street')).rows).toHaveLength(1)
 })

@@ -8,6 +8,7 @@ export type FormFeatureVisualSectionContributor = {
 }
 
 export type FormFeatureVisualSectionProps = {
+  heightLimit?: number
   minimumHeight?: number
   expandedHeight?: number
   showImage?: boolean

@@ -8,14 +8,14 @@ import { eq, sql } from 'drizzle-orm'
 // DOMAIN
 import { equalLocationValue } from '#lib/locations/baseline.js'
 import { CURATION_IDENTITY_FIELDS } from '#lib/locations/curationIdentity.js'
-import { readLocationFacts } from '#lib/locations/factsSnapshot.js'
+
 // SCHEMA
 import { locationAdoptionProposal } from '../schema/location'
 import { feature as featureTable } from '../schema/feature'
 // SERVICES
 import { readLocationAdoptionReview } from './locationAdoptionReview'
 import { previewFeatureLocationAdoption } from './locationAdoption'
-import { readSharedLocationCorrection, sharedLocationFacts } from './locationShared'
+import { readSharedLocationCorrection } from './locationShared'
 import { prepareSharedFeatureAdoption } from './locationSharedFeature'
 import {
   readOrganisationLocation,
@@ -37,6 +37,7 @@ const factFields = [
   'brands',
   ...CURATION_IDENTITY_FIELDS,
   'phoneNumber',
+  'emails',
   'websites',
   'socials',
   'accessibility',
@@ -101,12 +102,22 @@ export async function applyOrganisationLocationAdoption(
       status: 'review',
       reason: 'Source evidence or dependencies are incomplete',
     }
+  // A policy save rotates the link. Only a previously applied sibling group may advance the inspected version.
+  if (
+    input.mode === 'automatic' &&
+    proposal.associationRevision !== input.expectedRevision &&
+    !review.decisions.some(
+      decision =>
+        decision.action === 'applied' &&
+        decision.associationRevision === input.expectedRevision,
+    )
+  )
+    return { status: 'review', reason: 'The link changed after assessment' }
   if (
     input.mode === 'automatic' &&
     (keepCurrent ||
       preview.settings.revision !== proposal.policyRevision ||
-      JSON.stringify(preview.settings.policy) !==
-        JSON.stringify(proposal.evidence.policy) ||
+      !equalLocationValue(preview.settings.policy, proposal.evidence.policy) ||
       preview.plan.decision[input.fieldGroup] !== 'adopt' ||
       proposal.evidence.plan.decision[input.fieldGroup] !== 'adopt')
   )
@@ -125,14 +136,7 @@ export async function applyOrganisationLocationAdoption(
   const shared = await readSharedLocationCorrection(db, proposal.locationId)
   if (!source || (shared?.id ?? null) !== (proposal.evidence.sharedRevision ?? null))
     return { status: 'conflict' }
-  const candidate = (
-    await sharedLocationFacts(
-      db,
-      proposal.locationId,
-      readLocationFacts(source.facts),
-      shared?.id ?? null,
-    )
-  ).facts
+  const candidate = preview.plan.source.candidate
   const initiating = await readCurrentFeatureRevision(db, {
     featureId: input.featureId,
     guard: sql`1`,
@@ -143,6 +147,15 @@ export async function applyOrganisationLocationAdoption(
     initiatingBinding.associationVersion !== input.expectedRevision
   )
     return { status: 'conflict' }
+  // A canonical placement has its own evidence and review. Never retire its overrides through the source queue.
+  if (
+    input.fieldGroup === 'location' &&
+    (initiatingBinding.occupancyRevisionId || initiatingBinding.addressRevisionId)
+  )
+    return {
+      status: 'review',
+      reason: 'Review the accepted placement before changing its position',
+    }
   const current = await readOrganisationLocation(
     db,
     organisationId,
@@ -157,11 +170,12 @@ export async function applyOrganisationLocationAdoption(
     null
   if ((current?.revision ?? null) !== displayedOrganisationRevision)
     return { status: 'conflict' }
-  const subjects = sql`SELECT f.id,f.projectId,f.modifiedAt,b.version,p.locationPolicy,p.locationPolicyRevision,o.settings AS organisationSettings FROM feature f JOIN project p ON p.id=f.projectId JOIN organisation o ON o.id=p.organisationId JOIN featureLocation b ON b.featureId=f.id WHERE p.organisationId=${organisationId} AND b.locationId=${proposal.locationId} AND f.isDraft=0 ORDER BY f.id`
+  const subjects = sql`SELECT f.id,f.projectId,f.modifiedAt,b.version,json_type(b.acceptancePolicy,'$.linkRules') IS NOT NULL AS hasPolicy,p.locationPolicy,p.locationPolicyRevision,o.settings AS organisationSettings FROM feature f JOIN project p ON p.id=f.projectId JOIN organisation o ON o.id=p.organisationId JOIN featureLocation b ON b.featureId=f.id WHERE p.organisationId=${organisationId} AND b.locationId=${proposal.locationId} AND f.isDraft=0 ORDER BY f.id`
   const consumers = await db.all<{
     id: string
     projectId: string
     modifiedAt: string
+    hasPolicy: number
     version: string
     locationPolicy: string | null
     locationPolicyRevision: number
@@ -196,19 +210,53 @@ export async function applyOrganisationLocationAdoption(
         field === 'location'
           ? preview.plan.source.beforeLocation
           : preview.plan.source.beforeFacts[field as keyof typeof candidate]
-      return !equalLocationValue(before, candidate[field as keyof typeof candidate])
+      const key = field as keyof FeatureLocationOverrides
+      return (
+        !equalLocationValue(before, candidate[field as keyof typeof candidate]) ||
+        ((input.mode === 'automatic' ||
+          Boolean(initiatingBinding.acceptancePolicy?.linkRules)) &&
+          !equalLocationValue(
+            initiatingBinding.acceptedOverrides[key],
+            preview.candidateOverrides[key],
+          ))
+      )
     },
   )
-  const overrides: FeatureLocationOverrides = structuredClone(current?.overrides ?? {})
-  for (const field of fields) {
-    const before =
-      field === 'location'
-        ? preview.plan.source.beforeLocation
-        : preview.plan.source.beforeFacts[field as keyof typeof candidate]
-    if (equalLocationValue(before, candidate[field as keyof typeof candidate])) continue
-    delete (overrides as Record<string, unknown>)[field]
-    if (overrides.freshness) delete overrides.freshness[field]
+  // An automatic source decision belongs only to the assessed link, even in a shared Organisation.
+  const automaticLink = input.mode === 'automatic'
+  // A customized link is reviewed individually, without releasing sibling locks.
+  const individual =
+    automaticLink ||
+    Boolean(initiatingBinding.acceptancePolicy?.linkRules) ||
+    Object.keys(preview.retainedFacts).length > 0 ||
+    Object.keys(preview.retainedPosition).length > 0
+  let overrides: FeatureLocationOverrides = structuredClone(current?.overrides ?? {})
+  if (individual) {
+    // Apply just the assessed group. A different pending group retains its own customization.
+    const accepted = structuredClone(
+      initiatingBinding.acceptedOverrides,
+    ) as FeatureLocationOverrides
+    for (const field of keepCurrent ? [] : fields) {
+      delete (accepted as Record<string, unknown>)[field]
+      const selected =
+        preview.candidateOverrides[field as keyof FeatureLocationOverrides]
+      if (selected !== undefined) Object.assign(accepted, { [field]: selected })
+      if (accepted.freshness && !preview.candidateOverrides.freshness?.[field])
+        delete accepted.freshness[field]
+    }
+    overrides = accepted
   }
+  if (!individual)
+    for (const field of fields) {
+      const before =
+        field === 'location'
+          ? preview.plan.source.beforeLocation
+          : preview.plan.source.beforeFacts[field as keyof typeof candidate]
+      if (equalLocationValue(before, candidate[field as keyof typeof candidate]))
+        continue
+      delete (overrides as Record<string, unknown>)[field]
+      if (overrides.freshness) delete overrides.freshness[field]
+    }
   if (keepCurrent) {
     const before = preview.plan.before
     for (const field of fields) {
@@ -241,20 +289,23 @@ export async function applyOrganisationLocationAdoption(
         })
     }
   }
-  const authored = await prepareOrganisationLocationWrite(db, {
-    organisationId,
-    locationId: proposal.locationId,
-    actorId: input.actorId,
-    overrides,
-    guard,
-    provenance: {
-      kind: keepCurrent ? 'location-keep-current' : 'location-acceptance',
-      proposalId: proposal.id,
-      fields,
-    },
-  })
+  const authored = individual
+    ? { revision: current?.revision ?? null, queries: [] }
+    : await prepareOrganisationLocationWrite(db, {
+        organisationId,
+        locationId: proposal.locationId,
+        actorId: input.actorId,
+        overrides,
+        guard,
+        provenance: {
+          kind: keepCurrent ? 'location-keep-current' : 'location-acceptance',
+          proposalId: proposal.id,
+          fields,
+        },
+      })
   const statements: BatchItem<'sqlite'>[] = [...authored.queries]
   for (const consumer of consumers) {
+    if (consumer.id !== input.featureId && (individual || consumer.hasPolicy)) continue
     const prepared = await prepareSharedFeatureAdoption(db, {
       featureId: consumer.id,
       projectId: consumer.projectId,
@@ -265,9 +316,12 @@ export async function applyOrganisationLocationAdoption(
       sharedRevisionId: shared?.id ?? null,
       sourceRevisionId: proposal.candidateRevisionId,
       facts: candidate,
+      retainedFacts: preview.retainedFacts,
+      retainedPosition: preview.retainedPosition,
       fields,
       includeLocation: input.fieldGroup === 'location',
       acceptSourceFacts: input.fieldGroup === 'facts',
+      // Keep a legacy link's own accepted overrides when there is no Organisation snapshot.
       organisation: { revision: authored.revision, overrides },
       guard: sql`EXISTS(SELECT 1 FROM feature f JOIN featureLocation b ON b.featureId=f.id WHERE f.id=${consumer.id} AND f.projectId=${consumer.projectId} AND f.modifiedAt=${consumer.modifiedAt} AND b.locationId=${proposal.locationId} AND b.version=${consumer.version})`,
     })
@@ -286,6 +340,7 @@ export async function applyOrganisationLocationAdoption(
       .where(sql`locationId=${proposal.locationId} AND candidateRevisionId=${proposal.candidateRevisionId}
     AND json_extract(evidence,'$.sharedRevision') IS ${shared?.id ?? null}
     AND ${input.fieldGroup === 'facts' ? sql`factsDecision` : sql`locationDecision`} IS NULL
+    AND ((${Number(!individual)} AND featureId IN (SELECT featureId FROM featureLocation WHERE json_type(acceptancePolicy,'$.linkRules') IS NULL)) OR id=${proposal.id})
     AND featureId IN (SELECT f.id FROM feature f JOIN project p ON p.id=f.projectId WHERE p.organisationId=${organisationId})`),
   )
   if (!(await executeRevisionBatch(db, guard, statements)))

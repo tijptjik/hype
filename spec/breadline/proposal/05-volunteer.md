@@ -180,3 +180,13 @@ it does not publish records or replace public thumbnail assets. See
 for the boundary and [Roles](../../../docs/auth/Roles.md#effects) for role visibility.
 The event-availability and complete operational-state acceptance items in #199 remain
 separate requirements; this shared preview feature does not complete that issue.
+
+## Persistent donor markers
+
+The
+[project event implementation](04-project-events.md#donor-availability-and-reservations)
+extends [#199](https://github.com/tijptjik/hype/issues/199). Keep a published donor
+visible when it has no available windows. Filter the pickup rows by claimability. The
+donor card and calendar show Available now, Next available, or No upcoming pickups
+within a labelled 31-day horizon. Refresh on either claim outcome. The map never
+receives other volunteers' identifiers.

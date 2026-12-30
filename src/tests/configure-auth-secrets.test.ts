@@ -20,23 +20,14 @@ describe('authentication secret configuration', () => {
     )
   })
 
-  it('uses the scheduler Wrangler configuration for the shared cleanup token', () => {
+  it('pins the app and scheduler without passing credentials in arguments', () => {
     expect(
-      buildSecretPutCommand(
-        'ANONYMOUS_CLEANUP_TOKEN',
-        'production',
-        'workers/maintenance-scheduler/wrangler.toml',
-      ),
-    ).toEqual([
-      'bun',
-      'wrangler',
-      'secret',
-      'put',
-      'ANONYMOUS_CLEANUP_TOKEN',
-      '--config',
-      'workers/maintenance-scheduler/wrangler.toml',
-      '--env',
-      'production',
+      buildSecretPutCommand('ANONYMOUS_CLEANUP_TOKEN', 'production', true).slice(-2),
+    ).toEqual(['hype-scheduler-production', 'ANONYMOUS_CLEANUP_TOKEN'])
+    expect(buildSecretPutCommand('AUTH_SECRET', 'preview').slice(-2)).toEqual([
+      'hype-preview',
+      'AUTH_SECRET',
     ])
+    expect(() => buildSecretPutCommand('AUTH_SECRET', 'production', true)).toThrow()
   })
 })

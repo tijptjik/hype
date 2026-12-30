@@ -55,7 +55,8 @@ const mocks = vi.hoisted(() => ({
   readLocation: vi.fn(),
   readDetached: vi.fn(),
   context: {
-    db: {},
+    // Standalone Location reads probe venueArea membership before permission checks.
+    db: { get: vi.fn(async () => undefined) },
     user: { id: 'u', isAnonymous: false },
     userRoles: [] as UserRoleDisco[],
     event: {
@@ -358,6 +359,37 @@ describe('Location remote boundaries', () => {
     })
     expect(mocks.readLocation).toHaveBeenCalledWith(mocks.context.db, 'f', 'p')
   })
+  it.each([{ overrideFields: [] }, { overrideFields: ['location'] }])(
+    'requires both rights for outward actions with overrides $overrideFields',
+    async ({ overrideFields }) => {
+      mocks.probeFeature.mockResolvedValue({
+        id: 'f',
+        projectId: 'p',
+        organisationId: 'org',
+      })
+      mocks.readLocation.mockResolvedValue({
+        locationId: 'location',
+        state: 'linked',
+        overrideFields,
+      })
+      mocks.authorizeOrganisation.mockReturnValue({ allowed: false })
+      expect(await getFeatureLocation({ featureId: 'f' })).toMatchObject({
+        canRelease: false,
+        canContribute: false,
+      })
+      mocks.authorizeOrganisation.mockReturnValue({ allowed: true })
+      mocks.authorizeProject.mockReturnValue({ allowed: false })
+      expect(await getFeatureLocation({ featureId: 'f' })).toMatchObject({
+        canRelease: true,
+        canContribute: false,
+      })
+      mocks.authorizeProject.mockReturnValue({ allowed: true })
+      expect(await getFeatureLocation({ featureId: 'f' })).toMatchObject({
+        canRelease: true,
+        canContribute: true,
+      })
+    },
+  )
   it('returns null without loading a Location when the Feature is absent', async () => {
     mocks.probeFeature.mockResolvedValue(null)
     expect(await getFeatureLocation({ featureId: 'missing' })).toBeNull()

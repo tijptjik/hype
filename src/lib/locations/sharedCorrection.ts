@@ -1,3 +1,4 @@
+import { canonicalLocationNames } from './canonicalNames'
 import { curationTextStorage } from './curationIdentity'
 import type { IdentityCatalogueRecord } from './identityCatalogue'
 import { normalizePhoneNumber } from '#lib/utils/phone-property.js'
@@ -15,13 +16,15 @@ export const ContactUrlSchema = z
   .url()
   .max(2000)
   .refine(value => {
-    const url = new URL(value)
+    const url = URL.parse(value)
+    if (!url) return false
     return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password
   }, 'Use a public HTTP or HTTPS URL')
 export const WebsitesSchema = z.array(ContactUrlSchema).max(30)
 export const SocialsSchema = z.record(z.string().min(1).max(50), ContactUrlSchema)
 export const SHARED_CONTACT_FIELDS = [
   'phoneNumber',
+  'emails',
   'websites',
   'socials',
   'accessibility',
@@ -149,13 +152,17 @@ export function amendSharedCorrections(
       choice:
         change.mode === 'override' && (key === 'branch' || key === 'format')
           ? { mode: 'override', value: curationTextStorage(change.value) }
-          : change,
+          : structuredClone(change),
       original:
         !metadata.omittedFields?.includes(key) && Object.hasOwn(source, key)
           ? { present: true, value: source[key] }
           : { present: false },
     }
   }
+  if (result.names?.choice.mode === 'override')
+    result.names.choice.value = canonicalLocationNames(
+      result.names.choice.value as Record<string, string>,
+    )
   return result
 }
 
@@ -215,7 +222,10 @@ export function resolveSharedCorrections(
           ? ''
           : key === 'branch' || key === 'format'
             ? {}
-            : key === 'phoneNumber' || key === 'brands' || key === 'websites'
+            : key === 'phoneNumber' ||
+                key === 'brands' ||
+                key === 'emails' ||
+                key === 'websites'
               ? []
               : key === 'names' || key === 'socials'
                 ? {}
@@ -232,7 +242,13 @@ export function resolveSharedCorrections(
   )
     facts.group = group.catalogue
   else delete facts.group
-  return { facts: LocationFactsSchema.parse(facts), status }
+  return {
+    facts: LocationFactsSchema.parse({
+      ...facts,
+      names: canonicalLocationNames(facts.names),
+    }),
+    status,
+  }
 }
 
 /** Preserve publisher omission separately from the normalized empty display array.
@@ -244,10 +260,85 @@ export function omittedSourceContacts(raw: unknown): string[] {
   if (!attrs) return []
   return [
     ['phoneNumber', 'phones'],
+    ['emails', 'emails'],
     ['websites', 'websites'],
     ['socials', 'socials'],
     ['accessibility', 'accessibility'],
   ]
     .filter(([, key]) => attrs[key] == null)
     .map(([field]) => field)
+}
+
+/** Expose only provider values actually replaced by an active shared edit.
+ * @param corrections Saved community choices with their original evidence.
+ * @param facts Effective community record, before any consumer overrides.
+ * @returns Canonical per-language originals and the original longitude/latitude, if changed.
+ */
+export function providerOriginals(
+  corrections: SharedCorrections,
+  facts: LocationFacts,
+): {
+  values?: Partial<
+    Pick<
+      LocationFacts,
+      'emails' | 'websites' | 'phoneNumber' | 'socials' | 'brands' | 'branch' | 'format'
+    >
+  >
+  names: Record<string, string>
+  coordinates?: [number, number]
+} {
+  const names: Record<string, string> = {}
+  const entry = corrections.names
+  if (
+    entry?.choice.mode === 'override' &&
+    !entry.supersededBy &&
+    entry.original.present
+  ) {
+    const originals = canonicalLocationNames(
+      entry.original.value as Record<string, string>,
+    )
+    const current = canonicalLocationNames(facts.names)
+    for (const [locale, original] of Object.entries(originals)) {
+      if (original?.trim() && current[locale]?.trim() && original !== current[locale])
+        names[locale] = original
+    }
+  }
+  // Only expose active supplied values, never revision metadata or superseded contacts.
+  const values: Partial<LocationFacts> = {}
+  for (const field of [
+    'emails',
+    'websites',
+    'phoneNumber',
+    'socials',
+    'brands',
+    'branch',
+    'format',
+  ] as const) {
+    const correction = corrections[field]
+    if (
+      correction?.choice.mode === 'override' &&
+      !correction.supersededBy &&
+      correction.original.present &&
+      !equalLocationValue(correction.original.value, facts[field])
+    ) {
+      const valid = SharedCorrectionValuesSchema.shape[field].safeParse(
+        correction.original.value,
+      )
+      if (valid.success && valid.data) Object.assign(values, { [field]: valid.data })
+    }
+  }
+  const originals = Object.keys(values).length ? { names, values } : { names }
+  const marker = corrections.location
+  if (
+    marker?.choice.mode === 'override' &&
+    !marker.supersededBy &&
+    marker.original.present
+  ) {
+    const original = (marker.original.value as LocationFacts['location'])?.geometry
+      ?.coordinates
+    const current = facts.location.geometry.coordinates
+    if (original && (original[0] !== current[0] || original[1] !== current[1]))
+      return { ...originals, coordinates: [original[0], original[1]] }
+  }
+  return originals
 }

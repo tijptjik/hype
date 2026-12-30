@@ -1,3 +1,4 @@
+import { checkLogoPaste } from './paste.mjs'
 import { test, expect } from '@playwright/test'
 import { join } from 'node:path'
 test('local catalogue shows active logos with concise labels and no research controls', async ({
@@ -39,7 +40,9 @@ test('local catalogue shows active logos with concise labels and no research con
   await expect(
     library.getByText('Marker fallback preview', { exact: true }),
   ).toHaveCount(0)
-  await expect(library.getByRole('link', { name: 'Source ↗' })).toBeVisible()
+  await expect(
+    library.getByRole('link', { name: 'Open source for logo', exact: true }),
+  ).toBeVisible()
   const profile = page.locator('[data-catalogue-logo-picker] img').first()
   await expect(profile).toHaveAttribute('src', originalSrc)
   await page.screenshot({
@@ -47,12 +50,13 @@ test('local catalogue shows active logos with concise labels and no research con
     path: join(process.env.DEV_RUNNER_ARTIFACTS, 'catalogue-logo-library.png'),
   })
   await page.getByRole('button', { name: 'Edit', exact: true }).click()
-  await expect(library.getByLabel('Variant code')).toBeVisible()
+  await expect(library.getByLabel('Add variant')).toBeVisible()
+  await checkLogoPaste(page, library.getByLabel('Source URL'), library)
   await expect(
     library.getByRole('button', { name: 'Approve', exact: true }),
   ).toHaveCount(0)
   await expect(
-    library.getByRole('button', { name: 'Remove', exact: true }),
+    library.getByRole('button', { name: 'Remove logo', exact: true }),
   ).toBeVisible()
   await page.reload()
   await expect(library).toBeVisible({ timeout: 60000 })

@@ -9,6 +9,7 @@ import {
   invalidateAddressLocation,
   setAddressOverride,
 } from '#lib/addresses/featureAddress.js'
+import { localAddressContent, localAddressDraft } from '#lib/addresses/locationDraft.js'
 import { parseGeocodeResult } from '#lib/api/external/geocoding.js'
 
 function fixture() {
@@ -195,6 +196,20 @@ describe('canonical feature addresses', () => {
     expect(result.addressMeta.address?.source.status).toBe('unresolved')
     expect(result.addressMeta.address?.matchStatus).toBe('ambiguous')
     expect(result.i18n.en.addressProperties).toEqual({})
+  })
+  it('retains uppercase building and complex names through Location edits and reloads', () => {
+    let draft = emptyFeatureAddress()
+    draft = setAddressOverride(draft, 'en', 'buildingName', 'ABC WEST')
+    draft = setAddressOverride(draft, 'en', 'premisesName', 'PMQ')
+    draft = setAddressOverride(draft, 'en', 'streetName', 'ABERDEEN STREET')
+    const saved = localAddressContent(draft)
+    const reopened = localAddressDraft(JSON.parse(JSON.stringify(saved)))
+    expect(getAddressLocale(reopened, 'en')).toMatchObject({
+      buildingName: 'ABC WEST',
+      premisesName: 'PMQ',
+    })
+    expect(getAddressDisplay(reopened, 'en')).toBe('ABC WEST, PMQ, Aberdeen Street')
+    expect(localAddressContent(reopened).i18n.en).toEqual(saved.i18n.en)
   })
   it('normalizes provider building and premises names before fields and composed output consume them', () => {
     const address = emptyFeatureAddress()
@@ -609,4 +624,44 @@ it('never attaches marker localities to retained free-form display addresses', (
     expect(getAddressDisplay(address, 'zhHans', [locality])).toBe(display['zh-hans'])
   }
   expect(JSON.stringify(address)).toBe(before)
+})
+
+it('renders a shared street number on the first Chinese display without mutating translations', () => {
+  const address = localAddressDraft({
+    scope: 'unknown',
+    unit: null,
+    unitI18n: {},
+    i18n: {
+      en: {
+        formattedAddress: '',
+        buildingNumberExpression: '29',
+        streetName: 'Des Voeux Road Central',
+      },
+      'zh-hant': { formattedAddress: '', streetName: '德輔道中' },
+      'zh-hans': { formattedAddress: '', streetName: '德辅道中' },
+    },
+  })
+  expect(getAddressDisplay(address, 'zhHant')).toBe('德輔道中29號')
+  expect(getAddressDisplay(address, 'zhHans')).toBe('德辅道中29号')
+  expect(getAddressLocale(address, 'zhHans').buildingNumberExpression).toBeUndefined()
+  const changed = setAddressOverride(address, 'en', 'buildingNumberExpression', '31')
+  expect(getAddressDisplay(changed, 'zhHant')).toBe('德輔道中31號')
+  expect(
+    getAddressDisplay(
+      setAddressOverride(changed, 'zhHant', 'buildingNumberExpression', ''),
+      'zhHant',
+    ),
+  ).toBe('德輔道中')
+  expect(
+    getAddressDisplay(
+      setAddressOverride(changed, 'zhHans', 'buildingNumberExpression', '33'),
+      'zhHans',
+    ),
+  ).toBe('德辅道中33号')
+  expect(
+    getAddressDisplay(
+      setAddressOverride(changed, 'zhHant', 'formattedAddress', '自訂'),
+      'zhHant',
+    ),
+  ).toBe('自訂')
 })

@@ -19,7 +19,11 @@ import {
   selectedPropertyValueIds,
 } from '#lib/properties/selection.js'
 import { isRangeProperty, normalizeRangeValue } from '#lib/properties/range.js'
-import { normalizeLinkValue } from '#lib/properties/value.js'
+import {
+  normalizeLinkValue,
+  normalizeDate,
+  propertyValueRegistry,
+} from '#lib/properties/value.js'
 // SCHEMA
 import { feature } from '../schema/feature'
 import { fieldResearchRecord, fieldResearchSession } from '../schema/fieldResearch'
@@ -472,6 +476,10 @@ export function recorderFieldContent(
     selection.propertyValueId = String(value)
   else if (isRangeProperty(field))
     selection.valueJson = normalizeRangeValue(field, String(value))
+  else if (field.dataType === 'list')
+    selection.value = propertyValueRegistry.list.normalize(String(value))
+  else if (field.dataType === 'date')
+    selection.value = normalizeDate(String(value), field.dateResolution)
   else if (field.dataType === 'link')
     selection.valueJson = normalizeLinkValue(field, String(value))
   else if (

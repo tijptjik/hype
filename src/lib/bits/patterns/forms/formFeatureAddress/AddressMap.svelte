@@ -229,6 +229,7 @@ function measureToolbar(
     toolbarMeasured = true
   }
   // Wait for initial DOM and font metrics before revealing the chosen layout.
+  // A linked Feature toolbar stays visible while its keyed editor measures the destination.
   let ready = false
   void tick()
     .then(() => document.fonts?.ready)
@@ -343,7 +344,11 @@ function measureToolbar(
   {/if}
   <div
     use:measureToolbar={`${singleRowToolbar}:${measurementKey}`}
-    style:visibility={singleRowToolbar && !toolbarMeasured ? 'hidden' : undefined}
+    style:visibility={singleRowToolbar &&
+    !(toolbarControls && toolbarInfo) &&
+    !toolbarMeasured
+      ? 'hidden'
+      : undefined}
     data-compact={toolbarWidth > 0 && toolbarWidth < 800}
     style:grid-template-columns={singleRowToolbar &&
     toolbarWidth >= 640 &&
@@ -356,8 +361,9 @@ function measureToolbar(
       ? 'grid grid-cols-[minmax(0,1fr)_auto]'
       : singleRowToolbar && balancedSideWidth !== null
         ? 'grid'
-        : 'flex'} items-center justify-between gap-x-[clamp(0.5rem,2vw,2rem)] gap-y-3 border-b border-border/60 bg-panel px-6 py-3 {!singleRowToolbar &&
-    (locationControl || (isEditing && showLookup))
+        : 'flex'} items-center justify-between gap-x-[clamp(0.5rem,2vw,2rem)] gap-y-3 border-b border-border/60 bg-panel px-6 {singleRowToolbar
+      ? 'py-1'
+      : 'py-3'} {!singleRowToolbar && (locationControl || (isEditing && showLookup))
       ? 'flex-wrap'
       : 'flex-nowrap'}"
   >

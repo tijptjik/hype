@@ -23,6 +23,7 @@ export type LocationReview = {
 
 export type LocationCreationDraft = LocationReview & {
   accountId: string
+  featureSearch?: string
   checkpoint: object
 }
 

@@ -98,7 +98,15 @@ export const GET: RequestHandler = async ({ params, locals, url, request }) => {
       })
   }
   const bucket = getOriginalsBucketForStage(locals.platform, pin.storageNamespace)
-  const object = await bucket.get(pin.storageKey)
+  // Hosted dev bindings share the simulated raw bucket through this local alias.
+  const localEln =
+    dev &&
+    pin.storageNamespace === 'local' &&
+    pin.storageKey.startsWith('h/cgczhk/eln/local/')
+      ? locals.platform?.env?.LOCAL_EXTERIOR_COMPARISONS
+      : undefined
+  const object =
+    (await localEln?.get(pin.storageKey)) ?? (await bucket.get(pin.storageKey))
   if (!object) throw error(404, 'Image revision object not available')
   if (!/^image\/(jpeg|png|webp|avif|gif)$/.test(pin.mediaType))
     throw error(415, 'Unsupported image revision media type')
@@ -129,9 +137,16 @@ export const GET: RequestHandler = async ({ params, locals, url, request }) => {
       cause instanceof Error && cause.message.includes('Worker exceeded memory limit')
     if (
       (localUnavailable || exceededMemory) &&
-      pin.storageKey.includes('/recorder/') &&
+      (pin.storageKey.includes('/recorder/') ||
+        (dev &&
+          pin.storageNamespace === 'local' &&
+          pin.storageKey.startsWith('h/cgczhk/eln/local/'))) &&
       request.headers.get('sec-fetch-dest') === 'image' &&
-      standardDisplay &&
+      (standardDisplay ||
+        (dev &&
+          pin.storageNamespace === 'local' &&
+          pin.storageKey.startsWith('h/cgczhk/eln/local/') &&
+          displayTransform === 'c_fill,h_512,w_512')) &&
       derivativeKey
     ) {
       return new Response(null, {

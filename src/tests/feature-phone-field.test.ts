@@ -67,3 +67,18 @@ it('displays local and international numbers with flags and spaced dial links wi
   expect(screen.getByRole('img', { name: 'HK' }).textContent).toBe('🇭🇰')
   expect(screen.getByRole('img', { name: 'US' }).textContent).toBe('🇺🇸')
 })
+
+it('keeps the international dial target and exposes legacy text without a link in compact view', () => {
+  render(Phone, {
+    id: 'contact-phone',
+    value: '["23456789","legacy"]',
+    compact: true,
+    isEditing: false,
+    onChange: vi.fn(),
+  })
+  const link = screen.getByRole('link', { name: '+852 2345 6789' })
+  expect(link.textContent).toBe('2345 6789')
+  expect(link.title).toBe('+852 2345 6789')
+  expect(link.getAttribute('href')).toBe('tel:+85223456789')
+  expect(screen.getByText('legacy').closest('a')).toBeNull()
+})

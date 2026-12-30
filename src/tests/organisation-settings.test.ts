@@ -113,7 +113,7 @@ it('retains independent Location defaults and supports resetting them', () => {
     address: 'review' as const,
     unit: 'review' as const,
     establishment: 'review' as const,
-    relocation: 'review' as const,
+    communications: 'review' as const,
     sameSources: false,
   }
   const settings = applyOrganisationSettingsPatch({}, { locationPolicy })

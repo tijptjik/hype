@@ -32,6 +32,7 @@ let {
   permissionAttrs,
   canManagePermissions,
   onPermissionChange,
+  onPeoplePermissionChange,
   onTranslationPromptOnceChange = () => {},
   onContentLocalesChange,
   onMultilingualDefaultsChange,
@@ -49,6 +50,7 @@ let {
   permitted: boolean
   permissionAttrs?: Record<string, unknown>
   canManagePermissions: boolean
+  onPeoplePermissionChange?: (value: boolean) => void
   onPermissionChange: (value: boolean) => void
   onContentLocalesChange: (value: string[] | undefined) => void
   onMultilingualDefaultsChange: (
@@ -126,6 +128,8 @@ let {
     <div class="mx-6 min-w-0">
       <OrganisationPermissions
         {permitted}
+        peoplePermitted={settings.permitPeopleEdit ?? true}
+        onPeopleChange={onPeoplePermissionChange}
         canManage={canManagePermissions}
         {disabled}
         onChange={onPermissionChange}

@@ -323,36 +323,38 @@ export default async function seed(
   )
 
   if (env.VITE_WRANGLER_ENV === 'local') {
-    // This is an ugly hack to avoid Vite loading in the wrangler dep regardless
-    // of the conditional import, and throwing errors when building for CF workers
-    // as wrangler itself has node requirements :doh:
-    const wrangler = 'wrangler'
-    // When developing, this hook will add proxy objects to the `platform` object
-    // which will emulate any bindings defined in `wrangler.toml`.
-    const { getPlatformProxy } = await import(/* @vite-ignore */ wrangler)
-    const platform = await getPlatformProxy()
-    const db = connect(platform.env.DB)
+    // Keep the Node-only local runtime out of the Cloudflare Worker bundle.
+    const localRuntime = '../../../scripts/cloud/local.ts'
+    // Emulate the local inventory only during development and release workerd after seeding.
+    const { openLocal }: typeof import('../../../scripts/cloud/local.ts') =
+      await import(/* @vite-ignore */ localRuntime)
+    const platform = await openLocal<{ DB: Parameters<typeof connect>[0] }>()
+    try {
+      const db = connect(platform.env.DB)
 
-    let hasSeedingStarted = false
+      let hasSeedingStarted = false
 
-    for (const item of Object.values(SuperSeedBank)) {
-      // DB : Only insert data if there is no data present in the table
-      // @ts-expect-error
-      if (await isEmpty(db, item.table)) {
-        if (!hasSeedingStarted) {
-          console.info('\n🌱 SEEDING\n')
-          hasSeedingStarted = true
-        }
+      for (const item of Object.values(SuperSeedBank)) {
+        // DB : Only insert data if there is no data present in the table
         // @ts-expect-error
-        await insertData(db, item.name, item.table, item.data, item.chunk)
-      } else {
-        if (hasSeedingStarted) {
-          console.info(`> ${item.name} skipped`)
+        if (await isEmpty(db, item.table)) {
+          if (!hasSeedingStarted) {
+            console.info('\n🌱 SEEDING\n')
+            hasSeedingStarted = true
+          }
+          // @ts-expect-error
+          await insertData(db, item.name, item.table, item.data, item.chunk)
+        } else {
+          if (hasSeedingStarted) {
+            console.info(`> ${item.name} skipped`)
+          }
         }
       }
-    }
-    if (hasSeedingStarted) {
-      console.info('\n🌼 ALL FLOURISHING\n')
+      if (hasSeedingStarted) {
+        console.info('\n🌼 ALL FLOURISHING\n')
+      }
+    } finally {
+      await platform.dispose()
     }
   }
 }

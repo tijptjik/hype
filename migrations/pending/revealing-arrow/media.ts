@@ -11,7 +11,9 @@ import manifest from './media-manifest.json'
  */
 export async function verifyRecordingMedia(stage: boolean) {
   const account = process.env.CLOUDFLARE_ACCOUNT_ID
-  const config = Bun.TOML.parse(readFileSync('wrangler.toml', 'utf8'))
+  const config = Bun.JSONC.parse(
+    readFileSync('cloudflare.resources.jsonc', 'utf8'),
+  ) as { account_id: string }
   const accessKeyId = process.env.R2_S3_ACCESS_KEY_ID
   const secretAccessKey = process.env.R2_S3_SECRET_ACCESS_KEY
   if (!account || config.account_id !== account || !accessKeyId || !secretAccessKey)

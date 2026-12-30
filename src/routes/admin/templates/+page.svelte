@@ -2,6 +2,7 @@
 // SVELTE
 import { untrack, onDestroy } from 'svelte'
 import { page } from '$app/state'
+import { Dialog } from 'bits-ui'
 // ICONS
 import Braces from '#lib/bits/custom/icon/TemplateIcon.svelte'
 // CONTEXT
@@ -10,7 +11,8 @@ import { getHeaderCtrl } from '#lib/context/header.svelte.js'
 // API
 import {
   getFeatureDisplayTemplate,
-  setFeatureDisplayTemplate,
+  reviewDisplayTemplate,
+  regenerateDisplayTemplate,
   getDisplayTemplates,
   publishDisplayTemplate,
 } from '#lib/api/displayTemplates.remote.js'
@@ -31,6 +33,7 @@ import { SectionHeader, TextInput, SelectField } from '#lib/bits/custom/form/ind
 import type { FeatureIntentScope } from '#lib/db/services/featureIntentPolicy.js'
 import type { TemplateProperty } from '#lib/templates/propertyPresentation.js'
 // I18N
+import { shortLocaleLabel } from '#lib/bits/custom/localeControls/localeControls.js'
 import { m } from '#lib/i18n.js'
 import { FEATURE_TEMPLATE_FIELDS } from '#lib/templates/namingRule.js'
 // DOMAIN
@@ -101,6 +104,7 @@ const canEdit = $derived(
 )
 const isEditing = $derived(header.state.isEditing && canEdit)
 let locale = $state('en')
+let examplesLoading = $state(false)
 let refresh = $state(0)
 let fieldProperties = $state<TemplateProperty[]>([])
 const locationProperties = [
@@ -159,8 +163,11 @@ $effect(() => {
 onDestroy(() => header.setCreateAction(null))
 $effect(() => {
   refresh
+  dismiss()
   const currentFeatureId = featureId
   const owner = page.url.searchParams.get('organisation')
+  const requestedTemplate = page.url.searchParams.get('template')
+  const openEditor = page.url.searchParams.get('edit') === 'true'
   let cancelled = false
   loading = true
   scopeLoaded = false
@@ -205,10 +212,9 @@ $effect(() => {
         loading = false
         if (!failed) {
           scopeLoaded = true
-          edit(
-            records.find(item => item.id === page.url.searchParams.get('template')) ??
-              SYSTEM_DISPLAY_TEMPLATES[0],
-          )
+          const requested = records.find(item => item.id === requestedTemplate)
+          edit(requested ?? SYSTEM_DISPLAY_TEMPLATES[0])
+          if (requested && openEditor && canEdit) header.setEditing(true)
         }
       }
     }
@@ -218,30 +224,72 @@ $effect(() => {
     cancelled = true
   }
 })
-/** Adopt this version for the selected Feature and regenerate its accepted display text.
- * @returns Completion after the atomic assignment or a retained error state.
+let reviewing = $state(false)
+let reviewingOne = $state(false)
+let pending = $state(false)
+let reviewFailed = $state(false)
+let updated = $state<number>()
+let review = $state<Awaited<ReturnType<typeof reviewDisplayTemplate>>>()
+let generation = 0
+const projectId = $derived(
+  selected && !('system' in selected)
+    ? (selected.projectId ?? contextProjectId)
+    : contextProjectId,
+)
+const proposal = $derived(
+  draft?.target === 'feature' && selected && !('system' in selected) && organisationId
+    ? {
+        id: selected.id,
+        expectedVersion: selected.version,
+        definition: draft,
+        organisationId,
+        projectId,
+        featureId: reviewingOne ? featureId : null,
+        layerId: exampleScope?.type === 'layer' ? exampleScope.id : null,
+      }
+    : null,
+)
+
+/** Inspect only the chosen scope, ignoring late responses after switching or cancelling.
+ * @param one Restrict review to the originating Feature. @returns Completion of the preview.
  */
-async function applyTemplate(): Promise<void> {
-  if (!featureId || !featureState || !selected || 'system' in selected || busy) return
-  busy = true
-  failed = false
-  saved = false
+async function inspect(one: boolean): Promise<void> {
+  reviewingOne = one
+  const input = proposal
+  if (!input) return
+  const request = ++generation
+  review = undefined
+  pending = true
+  reviewFailed = false
   try {
-    await setFeatureDisplayTemplate({
-      featureId,
-      expectedRevisionId: featureState.revisionId,
-      expectedVersion: featureState.version,
-      reference: { id: selected.id, version: selected.version },
-    })
-    await getFeatureDisplayTemplate({ featureId }).refresh()
-    // Refresh the inspected revision before another adoption can be submitted.
-    featureState = await getFeatureDisplayTemplate({ featureId })
-    saved = true
+    const result = await reviewDisplayTemplate(input)
+    if (request === generation) review = result
   } catch {
-    failed = true
+    if (request === generation) reviewFailed = true
   } finally {
-    busy = false
+    if (request === generation) pending = false
   }
+}
+
+/** Dismiss the confirmation without changing the draft or publishing a version.
+ * @returns Nothing.
+ */
+function dismiss(): void {
+  generation++
+  reviewing = false
+  pending = false
+  review = undefined
+  reviewFailed = false
+}
+
+/** Review an existing naming template before publishing it.
+ * @returns Completion of a preview, or the ordinary save for a new or non-Feature template.
+ */
+async function save(): Promise<void> {
+  if (!dirty || busy || reviewing || !canEdit || !valid) return
+  if (!proposal) return publish(false)
+  reviewing = true
+  await inspect(Boolean(featureId))
 }
 /** Select an immutable version for editing.
  * @param record Selected version, or null for a new identity. @returns Nothing.
@@ -293,40 +341,46 @@ function edit(record: CatalogueTemplate | null): void {
   header.setEditing(record === null)
   saved = false
 }
-/** Publish a version without altering existing assignments.
+/** Publish a version, optionally including explicitly reviewed assignments.
+ * @param regenerate Whether to apply the reviewed changes in the same transaction.
  * @returns Completion after a successful version-fenced save or an actionable error.
  */
-async function save(): Promise<void> {
+async function publish(regenerate: boolean): Promise<void> {
   if (!draft || !valid || busy || !dirty || !canEdit) return
   busy = true
   saved = false
   failed = false
   try {
-    const result = await publishDisplayTemplate({
-      organisationId,
-      projectId:
-        selected && !('system' in selected)
-          ? (selected.projectId ?? contextProjectId)
-          : contextProjectId,
-      id: selected?.id ?? crypto.randomUUID(),
-      expectedVersion: selected?.version ?? 0,
-      definition: draft,
-    })
+    if (regenerate && (!reviewing || !review?.count || !proposal)) return
+    const result =
+      regenerate && proposal && review
+        ? await regenerateDisplayTemplate({ ...proposal, token: review.token })
+        : await publishDisplayTemplate({
+            organisationId,
+            projectId,
+            id: selected?.id ?? crypto.randomUUID(),
+            expectedVersion: selected?.version ?? 0,
+            definition: draft,
+          })
+    updated = 'count' in result ? Number(result.count) : undefined
     const record = {
       ...draft,
-      ...result,
+      id: result.id,
+      version: result.version,
       organisationId,
-      projectId:
-        selected && !('system' in selected)
-          ? (selected.projectId ?? contextProjectId)
-          : contextProjectId,
+      projectId,
     }
+    dismiss()
     selected = record
     records = [...records.filter(item => item.id !== record.id), record]
     baseline = JSON.stringify(draft)
     header.setEditing(false)
     saved = true
   } catch {
+    if (reviewing) {
+      review = undefined
+      reviewFailed = true
+    }
     failed = true
   } finally {
     busy = false
@@ -456,8 +510,13 @@ async function save(): Promise<void> {
                       size="sm"
                       style={locale === tag ? 'soft' : 'ghost'}
                       onClick={() => (locale = tag)}
-                      text={tag}
-                      attrs={{ 'aria-pressed': locale === tag }}
+                      text={shortLocaleLabel(tag)}
+                      class="decoration-pink-500 decoration-2 underline-offset-4 aria-pressed:underline motion-safe:aria-busy:animate-pulse"
+                      attrs={{
+                        'aria-pressed': locale === tag,
+                        'aria-busy': locale === tag && examplesLoading,
+                        'data-template-locale': tag,
+                      }}
                     />
                   {/each}
                 </fieldset>
@@ -470,6 +529,7 @@ async function save(): Promise<void> {
                 that project; system fields can be used across projects.
               </p>
               <DisplayTemplateEditor
+                bind:examplesLoading
                 exampleScope={draft.target === 'feature' ? exampleScope : undefined}
                 loadExamples={input =>
                   exampleScope
@@ -492,16 +552,12 @@ async function save(): Promise<void> {
             </div>
           </section>
         {/if}
-        {#if selected && !isSystem && featureState}
-          <Button
-            text={m.display_templates_apply()}
-            style="outline"
-            disabled={busy || dirty}
-            onClick={applyTemplate}
-          />
-        {/if}
         {#if saved && !dirty}
-          <p role="status" class="text-sm">{m.display_templates_saved()}</p>
+          <p role="status" class="text-sm">
+            {updated === undefined
+              ? m.display_templates_saved()
+              : m.display_templates_changed({ count: String(updated) })}
+          </p>
         {/if}
         {#if selected && !('system' in selected) && organisationId && !featureId}
           {#key `${organisationId}:${selected.id}:${selected.version}`}
@@ -515,3 +571,94 @@ async function save(): Promise<void> {
     </div>
   </FormSurface>
 </Main.Root>
+
+<Dialog.Root
+  open={reviewing}
+  onOpenChange={open => {
+    if (!open && !busy) dismiss()
+  }}
+>
+  <Dialog.Portal>
+    <Dialog.Overlay class="bits-dialog__overlay" />
+    <Dialog.Content
+      class="bits-dialog__content bits-theme max-h-[85dvh] w-[calc(100vw-2rem)] max-w-xl overflow-y-auto"
+    >
+      <Dialog.Title class="bits-dialog__title"
+        >{m.display_templates_review()}</Dialog.Title
+      >
+      <Dialog.Description class="text-muted-foreground text-sm"
+        >{m.display_templates_choices()}</Dialog.Description
+      >
+      <div class="my-4 grid gap-3 text-sm">
+        {#if featureId}
+          {#each [true, false] as one}
+            <label class="flex items-center gap-2">
+              <input
+                type="radio"
+                name="template-scope"
+                checked={reviewingOne === one}
+                disabled={busy}
+                onchange={() => void inspect(one)}
+              >
+              {one ? m.display_templates_one() : m.display_templates_project()}
+            </label>
+          {/each}
+        {:else}
+          <p>
+            {proposal?.layerId
+              ? m.display_templates_layer()
+              : projectId
+                ? m.display_templates_project()
+                : m.display_templates_organisation()}
+          </p>
+        {/if}
+        {#if pending}
+          <div
+            aria-busy="true"
+            class="bg-muted h-28 rounded-lg motion-safe:animate-pulse"
+          ></div>
+        {:else if reviewFailed}
+          <p role="alert" class="text-destructive">
+            {m.display_templates_review_error()}
+          </p>
+          <Button
+            text={m.retry()}
+            style="outline"
+            onClick={() => void inspect(reviewingOne)}
+          />
+        {:else if review}
+          <strong role="status"
+            >{m.display_templates_count({ count: String(review.count) })}</strong
+          >
+          {#each review.examples as example}
+            <div class="border-border grid gap-1 border-t pt-2 break-words">
+              <span class="text-muted-foreground text-xs"
+                >{shortLocaleLabel(example.locale)}</span
+              >
+              <p>
+                <strong>{m.display_templates_before()}</strong> {example.before || '—'}
+              </p>
+              <p>
+                <strong>{m.display_templates_after()}</strong> {example.after || '—'}
+              </p>
+            </div>
+          {/each}
+        {/if}
+      </div>
+      <div class="flex flex-wrap justify-end gap-2">
+        <Button style="ghost" disabled={busy} text={m.cancel()} onClick={dismiss} />
+        <Button
+          disabled={busy}
+          text={m.display_templates_only()}
+          onClick={() => void publish(false)}
+        />
+        <Button
+          style="outline"
+          disabled={busy || pending || !review?.count}
+          text={m.display_templates_regenerate()}
+          onClick={() => void publish(true)}
+        />
+      </div>
+    </Dialog.Content>
+  </Dialog.Portal>
+</Dialog.Root>

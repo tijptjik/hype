@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs'
-import ts from 'typescript'
+import ts from 'typescript-legacy'
 import { describe, expect, it, vi } from 'vitest'
 import {
   create_field_proxy,

@@ -1,7 +1,7 @@
 // NODE
 import { readFileSync, writeFileSync } from 'node:fs'
 // CLOUDFLARE
-import { getPlatformProxy } from 'wrangler'
+import { openRemote } from '../cloud/remote.ts'
 // PIPELINE
 import {
   applyRemoteAdoption,
@@ -58,11 +58,8 @@ async function main(): Promise<void> {
     throw new Error('Adoption target or plan hash differs')
   if (!['verify', 'apply'].includes(required('--mode')))
     throw new Error('Invalid adoption mode')
-  const proxy = await getPlatformProxy<{ DB: D1Database }>({
+  const proxy = await openRemote<{ DB: D1Database }>({
     configPath: required('--config'),
-    envFiles: [],
-    persist: false,
-    remoteBindings: true,
   })
   try {
     const outcome =

@@ -243,8 +243,8 @@ export function localityPathOverrides(
 /** Separate administrative ancestry, locality membership and physical islands.
  * @param divisions Effective marker memberships, including explicit locality corrections.
  * @returns Independent groups with broad-to-specific paths supported by source ancestry.
- * @remarks Levels and matching names never establish parentage. Partial or unknown
- * source containment stays unconnected unless the user explicitly selects that source branch;
+ * @remarks Levels and matching names never establish parentage. Partial locality overlap
+ * needs a complete source branch at this marker. Unknown containment stays disconnected;
  * overridden ancestors are not reintroduced.
  */
 export function groupAddressDivisions(
@@ -267,16 +267,20 @@ export function groupAddressDivisions(
     )
     const byId = new Map(members.map(item => [item.id, item]))
     const paths = new Map<string, AddressDivision[]>()
-    // Connect only effective members with explicit, fully contained source ancestry.
+    // A partial polygon overlap can still describe the exact locality path at this marker.
     for (const member of members) {
       const ancestors =
         key === 'locality' && member.selectedLocalityAncestors
           ? [member.selectedLocalityAncestors]
-          : (member.hierarchies?.[key] ?? []).map(branch =>
-              branch
-                .filter(item => item.class !== 'city' && item.fullContainment === true)
-                .map(item => item.id),
-            )
+          : (member.hierarchies?.[key] ?? []).map(branch => {
+              const parents = branch.filter(item => item.class !== 'city')
+              const matched =
+                key === 'locality' &&
+                parents.every(item => item.fullContainment != null && byId.has(item.id))
+              return parents
+                .filter(item => matched || item.fullContainment === true)
+                .map(item => item.id)
+            })
       for (const branch of ancestors.length ? ancestors : [[]]) {
         const ids = [
           ...new Set([

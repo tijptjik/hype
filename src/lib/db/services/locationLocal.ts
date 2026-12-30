@@ -88,6 +88,8 @@ export async function createLocalLocation(
   buildingEvidence?: { references: unknown[]; review: 'explicit-physical-building' },
 ): Promise<{ locationId: string; revisionId: string }> {
   const parsed = LocalLocationInputSchema.parse(input)
+  if (parsed.kind === 'area')
+    throw new Error('Create areas through their establishment')
   // A newly authored historic record may point only to a visible existing successor.
   if (parsed.facts.successorLocationId) {
     const successor = await db

@@ -25,13 +25,51 @@ import type {
 /** Reset intent contains field identities only; source values are always read server-side. */
 export const LocationResetSchema = z
   .strictObject({
+    associationOnly: z.literal(true).optional(),
+    brands: z.boolean().optional(),
+    accessibility: z.boolean().optional(),
+    propagate: z
+      .strictObject({
+        names: z.array(ContentTagInput).max(100),
+        fields: z
+          .array(
+            z.enum([
+              'phoneNumber',
+              'emails',
+              'websites',
+              'socials',
+              'brands',
+              'accessibility',
+              'address',
+              'geometry',
+            ]),
+          )
+          .max(8),
+      })
+      .optional(),
     expectedRevision: z.string().min(1),
     names: z.array(ContentTagInput).max(100).default([]),
     phoneNumber: z.boolean().default(false),
+    emails: z.boolean().optional(),
+    websites: z.boolean().optional(),
+    socials: z.boolean().optional(),
     location: z.boolean().default(false),
+    address: z.boolean().optional(),
+    geometry: z.boolean().optional(),
   })
   .refine(
-    value => value.names.length > 0 || value.phoneNumber || value.location,
+    value =>
+      Boolean(value.propagate?.fields.length || value.propagate?.names.length) ||
+      value.brands ||
+      value.accessibility ||
+      value.names.length > 0 ||
+      value.phoneNumber ||
+      value.emails ||
+      value.websites ||
+      value.socials ||
+      value.location ||
+      value.address ||
+      value.geometry,
     'Choose at least one Location field to reset',
   )
 export type LocationReset = z.infer<typeof LocationResetSchema>
@@ -75,9 +113,30 @@ export function materializeLocationReset(input: {
     overrides.names ??= {}
     overrides.names[tag] = { mode: 'inherit' }
   }
-  if (input.reset.phoneNumber) overrides.phoneNumber = { mode: 'inherit' }
-  if (input.reset.location) {
-    // Geometry and canonical address are one unit; clear all local address corrections.
+  for (const field of [
+    'phoneNumber',
+    'emails',
+    'websites',
+    'socials',
+    'brands',
+    'accessibility',
+  ] as const)
+    if (input.reset[field]) overrides[field] = { mode: 'inherit' }
+  const resetMarker = input.reset.location || input.reset.geometry
+  const resetAddress = input.reset.location || input.reset.address
+  if (resetMarker) data.geometry = location.geometry
+  if (resetAddress || resetMarker) {
+    const old = overrides.location
+    const retain = resetAddress ? 'geometry' : 'address'
+    overrides.location =
+      !(resetAddress && resetMarker) &&
+      old?.mode === 'override' &&
+      (!old.scope || old.scope === retain)
+        ? { ...old, scope: retain }
+        : { mode: 'inherit' }
+  }
+  if (resetAddress) {
+    // Clear all local address corrections while preserving an independent pin.
     const address = FeatureAddressSchema.parse({
       version: 1,
       ...(data.addressMeta?.address?.locationDisplayMode === undefined
@@ -88,7 +147,6 @@ export function materializeLocationReset(input: {
       matchStatus: location.address.status,
       overrides: {},
     })
-    data.geometry = location.geometry
     data.addressMeta = { ...data.addressMeta, address }
     for (const locale of Object.keys(ADDRESS_LOCALES) as Array<
       keyof typeof ADDRESS_LOCALES
@@ -101,13 +159,14 @@ export function materializeLocationReset(input: {
           locale,
           [],
           facts.entity?.kind,
-          location.geometry.coordinates,
+          data.geometry?.type === 'Point'
+            ? data.geometry.coordinates
+            : location.geometry.coordinates,
         ),
         displayAddressGen: true,
         addressProperties: {},
       }
     }
-    overrides.location = { mode: 'inherit' }
   }
   return {
     data,

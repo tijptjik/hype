@@ -27,6 +27,7 @@ const icons = {
   coastal_feature: NatureIcon,
   water_feature: NatureIcon,
   establishment: StoreIcon,
+  area: PartIcon,
   service_point: PinIcon,
   building: BuildingIcon,
   building_part: PartIcon,

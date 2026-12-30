@@ -18,14 +18,19 @@ import {
 } from '#lib/bits/patterns/forms/contentLocaleDefaults/contentLocaleForm.js'
 import { applyContentLocaleSettingsPatch } from '#lib/content-locales/settings.js'
 
+const originalAnimate = Element.prototype.animate
 afterEach(() => {
   cleanup()
+  if (originalAnimate) Element.prototype.animate = originalAnimate
+  else Reflect.deleteProperty(Element.prototype, 'animate')
   vi.unstubAllGlobals()
 })
 beforeEach(() => {
   vi.useRealTimers()
   if (!Element.prototype.getAnimations) Element.prototype.getAnimations = () => []
   // JSDOM has no Web Animations API; exercise motion in the real-browser checks.
+  // Svelte applies the final outro frame even with zero-duration motion.
+  Element.prototype.animate ??= () => ({ cancel() {} }) as Animation
   vi.stubGlobal('matchMedia', () => ({
     matches: true,
     addEventListener() {},

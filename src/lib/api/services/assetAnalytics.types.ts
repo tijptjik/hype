@@ -7,11 +7,7 @@
 export type AssetAnalyticsWindowKey = '1h' | '24h' | '7d' | '30d'
 
 export type AssetAnalyticsSeriesKey =
-  | 'cache'
-  | 'derivedHit'
-  | 'derivedMiss'
-  | 'notFound'
-  | 'serverError'
+  'cache' | 'derivedHit' | 'derivedMiss' | 'notFound' | 'serverError'
 
 export type AssetAnalyticsLatencyBucket = {
   cache: number | null

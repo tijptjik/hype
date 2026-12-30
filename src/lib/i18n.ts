@@ -8,7 +8,11 @@ import { adaptContentMap, contentFormKey } from '#lib/i18n/contentRecords.js'
 import { contentLocaleOrder, resolveContentField } from '#lib/i18n/automatic.js'
 // PROPERTY VALUES
 import { isRangeProperty, rangeText, singleDateText } from '#lib/properties/range.js'
-import { displayLinkValue, type PropertyDisplay } from '#lib/properties/value.js'
+import {
+  listItems,
+  displayLinkValue,
+  type PropertyDisplay,
+} from '#lib/properties/value.js'
 import { phoneDisplay, readPhoneNumbers } from '#lib/utils/phone-property.js'
 // I18N
 import { toLocaleKebab } from '#lib/i18n/localeRecords.js'
@@ -334,6 +338,8 @@ export function getFPI18n(
   obj: Omit<FeatureProperty, 'featureId'>,
   userPreferences: UserPreferences,
 ): string {
+  if (obj.property?.dataType === 'list' && !obj.property.isTranslatable)
+    return listItems(obj.value).join('\n')
   if (obj.property?.dataType === 'date')
     return singleDateText(obj.value ?? '') || m.great_crazy_squid_promise()
   if (obj.property && isRangeProperty(obj.property))
@@ -507,6 +513,19 @@ export function getFeaturePropertyDisplay(
   obj: Omit<FeatureProperty, 'featureId'>,
   userPreferences: UserPreferences,
 ): PropertyDisplay {
+  if (obj.property?.dataType === 'list') {
+    const items = listItems(
+      obj.property.isTranslatable
+        ? getI18n<FeaturePropertyI18nDB>(
+            obj.i18n as Record<LocaleKey, FeaturePropertyI18nDB>,
+            'value',
+            userPreferences,
+            '',
+          )
+        : obj.value,
+    )
+    return { kind: 'list', items, text: items.join('\n') }
+  }
   if (obj.property?.component === 'PhoneField') {
     const text = getFPI18n(obj, userPreferences)
     const numbers =

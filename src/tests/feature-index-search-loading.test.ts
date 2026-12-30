@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs'
-import ts from 'typescript'
+import ts from 'typescript-legacy'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushSync, untrack } from 'svelte'
 import { compileModule } from 'svelte/compiler'

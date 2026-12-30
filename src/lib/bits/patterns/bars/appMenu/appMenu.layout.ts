@@ -3,10 +3,7 @@ import { getElevatedChromeXGutter } from '#lib/bits/patterns/bars/omnibar/Omniba
 import { MOBILE_MAX_WIDTH } from '#lib/constants.js'
 
 export type AppMenuLayoutMode =
-  | 'shortMenu'
-  | 'tallMenu'
-  | 'narrowPillMenu'
-  | 'widePillMenu'
+  'shortMenu' | 'tallMenu' | 'narrowPillMenu' | 'widePillMenu'
 
 export const APP_MENU_LAYOUT_COMPACT_MAX_WIDTH = 520
 export const APP_MENU_LAYOUT_COMPACT_TALL_MIN_HEIGHT = 1024

@@ -187,6 +187,7 @@ it('relinks an existing nameless identity without creation input and fences retr
   expect(mocks.relink).toHaveBeenLastCalledWith({
     featureId: 'feature',
     locationId: 'new',
+    sharedMatch: true,
     revisionId: 'r2',
     expectedFeatureModifiedAt: 'saved',
     expectedRevision: 'after-save',

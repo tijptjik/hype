@@ -29,10 +29,11 @@ let contentWidth = $state<number | undefined>(undefined)
   style:width={contentWidth ? `${contentWidth}px` : undefined}
 >
   <div class={`${HEADER_VIEW_ACTIONS_CLASSES} w-max`} bind:clientWidth={contentWidth}>
+    <!-- An outgoing filter can still read its props after route cleanup clears the region. -->
     {#if content?.component}
-      {@const InlineContent = content.component}
+      {@const InlineContent = content?.component}
       <div class="mr-2 flex items-center">
-        <InlineContent {...content.props ?? {}} />
+        <InlineContent {...content?.props ?? {}} />
       </div>
     {/if}
 
@@ -97,8 +98,8 @@ let contentWidth = $state<number | undefined>(undefined)
       />
     {/if}
     {#if trailingContent?.component}
-      {@const TrailingContent = trailingContent.component}
-      <TrailingContent {...trailingContent.props ?? {}} />
+      {@const TrailingContent = trailingContent?.component}
+      <TrailingContent {...trailingContent?.props ?? {}} />
     {/if}
   </div>
 </div>

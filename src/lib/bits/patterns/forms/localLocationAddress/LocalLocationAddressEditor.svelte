@@ -1,4 +1,13 @@
 <script lang="ts">
+// ICONS
+import LifecycleIcon from 'virtual:icons/lucide/history'
+import BrandIcon from 'virtual:icons/lucide/tag'
+import IdentityIcon from 'virtual:icons/lucide/id-card'
+// LOCATION EVIDENCE
+import { setOriginals } from '#lib/bits/patterns/forms/localLocationAddress/originals.js'
+
+// CONTEXT
+import { provideLocationParts } from '../linkedFields/linkedFields.svelte.js'
 // COMPONENTS
 import BuildingConstituents from '#lib/bits/patterns/forms/locationRelationships/BuildingConstituents.svelte'
 let reviewForm: HTMLFormElement
@@ -6,22 +15,35 @@ let reviewForm: HTMLFormElement
 import IdentityCataloguePicker from '../identityCatalogue/IdentityCataloguePicker.svelte'
 import { saveSharedLocationDirectoryCorrection } from '#lib/api/locationShared.remote.js'
 import type { SharedCorrectionPatch } from '#lib/locations/sharedCorrection.js'
-import type { LocationBrandEdit } from '#lib/locations/brandEdit.js'
-import LocationBrandEditor from '../featureLocation/LocationBrandEditor.svelte'
+import LocationValueAction from '../featureLocation/LocationValueAction.svelte'
+import { equalLocationValue } from '#lib/locations/baseline.js'
 // COMPONENTS
 import Tabs from '#lib/bits/core/tabs/Tabs.svelte'
 import CommunityCurationLocks from './CommunityCurationLocks.svelte'
+import LocationBrands from '../featureLocation/LocationBrands.svelte'
 import LocationCommunications from '../featureLocation/LocationCommunications.svelte'
 import { UNKNOWN_ACCESSIBILITY } from '#lib/locations/accessibility.js'
 import type { LocationProfileEdit } from '#lib/locations/profileEdit.js'
 import LocationAccessibility from '../featureLocation/LocationAccessibility.svelte'
 // SVELTE
-import { onDestroy, untrack } from 'svelte'
+import { onDestroy, tick, untrack } from 'svelte'
+import { Button } from '#lib/bits/core/index.js'
 // COMPONENTS
 import FormFeatureAddress from '../formFeatureAddress/FormFeatureAddress.svelte'
 import LocationRelationships from '../locationRelationships/LocationRelationships.svelte'
 import AddressEditorLayout from '../formFeatureAddress/AddressEditorLayout.svelte'
 import LocalAddressParseReview from './LocalAddressParseReview.svelte'
+import ProviderOriginalDot from './ProviderOriginalDot.svelte'
+import { getVenueAreas, updateVenueLevels } from '#lib/api/venueArea.remote.js'
+import {
+  displayFloors,
+  expandVenueLevels,
+  compareVenueLevels,
+  type Level,
+} from '#lib/addresses/levels.js'
+import FloorStack from '../formFeatureAddress/FloorStack.svelte'
+import VenueAreas from './VenueAreas.svelte'
+import LocationSidePanel from './LocationSidePanel.svelte'
 import LocationRecordDetails from './LocationRecordDetails.svelte'
 import LocationLocaleField from './LocationLocaleField.svelte'
 import { TextInput } from '#lib/bits/custom/form/index.js'
@@ -63,6 +85,9 @@ import {
   searchDirectoryLocationPlaces,
 } from '#lib/api/locationDirectory.remote.js'
 import { discoverLocationKind } from '#lib/locations/combinedDiscovery.js'
+import type { AddressDivision } from '#lib/addresses/divisions.js'
+import { canonicalLocationNames } from '#lib/locations/canonicalNames.js'
+import { canonicalContentTag } from '#lib/i18n/contentRecords.js'
 import { locationNamesEditSchema } from '#lib/locations/validation.js'
 import { buildingNameLabel, locationKindLabel } from '#lib/locations/kinds.i18n.js'
 import { facilitySymbol } from '#lib/indoor/facilities.js'
@@ -135,18 +160,122 @@ function communityClosed(field: CurationLockField): boolean {
   return communityRecord && place.communityLocks?.openFields[field] === false
 }
 let branch = $state<Record<string, string>>({})
-let format = $state<Record<string, string>>({})
 let branchId = $state('')
 let profileValues = $state<LocationProfileEdit['values']>({})
-let brandLink = $state<string | null>(null),
-  groupLink = $state<string | null>(null)
-let changedLinks = $state<{ brandId?: boolean; groupId?: boolean }>({})
-let sharedBrandEdit = $state<LocationBrandEdit | undefined>()
+let brandLink = $state<string | null>(null)
 const editableFacts = $derived(
   communityRecord ? (place.sharedFacts ?? place.facts) : place.facts,
 )
+const changedBrand = $derived(brandLink !== (editableFacts?.brandId ?? null))
+const retainedBrands = $derived(
+  !editableFacts?.brandId ? (editableFacts?.brands ?? []) : [],
+)
 let draft = $state<FeatureAddress | null>(null)
 let editing = $state(false)
+provideLocationParts()
+type IdentityField = 'brandId' | 'branch' | 'branchId'
+let shownIdentity = $state<Partial<Record<IdentityField, boolean>>>({})
+const identityLabels = $derived({
+  brandId: m.location_catalogue_brand(),
+  branch: m.location_field_branch(),
+  branchId: m.location_field_branch_id(),
+})
+let clearedIdentity = $state<Partial<Record<IdentityField, boolean>>>({})
+const identityValues = $derived({
+  brandId: brandLink,
+  branch,
+  branchId,
+})
+const sourceIdentity = $derived({
+  brandId: editableFacts?.brandId ?? null,
+  branch: place.providerOriginals?.values?.branch ?? editableFacts?.branch ?? {},
+  branchId: editableFacts?.branchId ?? '',
+})
+function hasIdentity(value: string | null | Record<string, string>): boolean {
+  return typeof value === 'string'
+    ? Boolean(value.trim())
+    : Object.values(value ?? {}).some(name => name?.trim())
+}
+/** Only hide empty controls. A cleared catalogue link keeps its pending unlink. */
+function identityAction(
+  field: IdentityField,
+  action: 'reset' | 'clear' | 'remove',
+): void {
+  if (action === 'remove') {
+    shownIdentity[field] = false
+    return
+  }
+  const reset = action === 'reset'
+  clearedIdentity[field] = !reset
+  switch (field) {
+    case 'brandId':
+      brandLink = reset ? sourceIdentity.brandId : null
+      break
+    case 'branch':
+      branch = reset ? { ...sourceIdentity.branch } : {}
+      break
+    case 'branchId':
+      branchId = reset ? sourceIdentity.branchId : ''
+      break
+  }
+}
+/** Drop only the reverted contact, preserving unrelated pending changes. */
+function changeContacts(values: LocationProfileEdit['values']): void {
+  const next = { ...profileValues, ...values }
+  for (const field of ['emails', 'websites', 'socials', 'phoneNumber'] as const) {
+    if (
+      field in values &&
+      equalLocationValue(
+        values[field],
+        editableFacts?.[field] ?? (field === 'socials' ? {} : []),
+      )
+    )
+      delete next[field]
+  }
+  profileValues = next
+}
+const editableIdentity = $derived({
+  brandId:
+    communityRecord &&
+    place.canEditShared &&
+    !communityClosed('brandId') &&
+    !communityClosed('brands') &&
+    !communityClosed('groupId'),
+  branch: !communityClosed('branch'),
+  branchId: !communityRecord,
+})
+const availableIdentity = $derived(
+  (Object.keys(identityLabels) as IdentityField[]).filter(
+    key => editableIdentity[key] && !shownIdentity[key],
+  ),
+)
+/** Reveal an optional editor without changing its saved value. */
+async function revealIdentity(key: IdentityField): Promise<void> {
+  shownIdentity[key] = true
+  await tick()
+  reviewForm
+    ?.querySelector<HTMLElement>(
+      `[data-identity-field="${key}"] :is(input:not([type=hidden]),[role=button],button):not([disabled],[data-value-action])`,
+    )
+    ?.focus()
+}
+let statusCleared = $state(false)
+let showStatus = $state(false)
+let showSuccessor = $state(false)
+let successorCleared = $state(false)
+/** Show the status fields without staging any changes. */
+async function revealStatus(successor = false): Promise<void> {
+  if (successor) showSuccessor = true
+  else showStatus = true
+  await tick()
+  const section = reviewForm?.querySelector<HTMLElement>(
+    '[data-location-section="statuses"]',
+  )
+  const control = section?.querySelector<HTMLElement>(
+    successor ? 'input[role=combobox]' : 'button[role=combobox]',
+  )
+  ;(control ?? section)?.focus()
+}
 let kind = $state<LocationKind>('unknown')
 const activeKind = $derived(editing ? kind : place.kind)
 let streetDraft = $state<BuildingStreet[]>([])
@@ -199,6 +328,49 @@ let expectedKind = $state<LocationKind>('unknown')
 let numberMapController = $state.raw<
   import('#lib/map/controller.js').MapController | null
 >(null)
+const supplied = $derived(place.providerBaseline)
+setOriginals(() =>
+  supplied
+    ? {
+        shared: false,
+        position: supplied.location,
+        accessibility: supplied.accessibility,
+      }
+    : undefined,
+)
+const contactOriginals = $derived(
+  supplied
+    ? {
+        phoneNumber: supplied.phoneNumber,
+        emails: supplied.emails,
+        websites: supplied.websites,
+        socials: supplied.socials,
+      }
+    : place.providerOriginals?.values,
+)
+const providerPoint = $derived(
+  supplied?.location.geometry.coordinates ?? place.providerOriginals?.coordinates,
+)
+let releaseReference: (() => void) | undefined
+// A reference belongs to the displayed revision, mode and map instance only.
+$effect(() => {
+  void [place.id, place.sharedRevision, editing, recordView, numberMapController]
+  return () => {
+    releaseReference?.()
+    releaseReference = undefined
+  }
+})
+function showProviderPoint(): void {
+  const controller = numberMapController
+  if (!controller || !providerPoint) return
+  releaseReference?.()
+  const dot = document.createElement('span')
+  dot.dataset.providerReference = ''
+  dot.className =
+    'pointer-events-none absolute z-10 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-sky-600 shadow-md'
+  controller.jumpTo({ center: providerPoint })
+  releaseReference = controller.showReferencePoint?.(providerPoint, dot)
+}
 let coordinates = $state<[number, number]>([0, 0])
 let expectedRevisionId = $state('')
 let expectedOrganisationRevision = $state<string | null>(null)
@@ -222,6 +394,14 @@ let lookupVersion = 0
 let coordinateInvalid = $state(false)
 let initialSignature = $state('')
 let initialAddressSignature = $state('')
+/** Ignore empty locale maps left by reset while preserving deliberate null corrections. */
+function addressSignature(value: FeatureAddress | null): string {
+  if (!value) return ''
+  const overrides = Object.fromEntries(
+    Object.entries(value.overrides).filter(([, fields]) => Object.keys(fields).length),
+  )
+  return JSON.stringify({ ...value, overrides })
+}
 let initialNamesSignature = $state('')
 const lifecycleInvalid = $derived.by(() => {
   if (!editing) return false
@@ -265,8 +445,81 @@ const presentationAddress = $derived.by(() => {
   return preview
 })
 const address = $derived(editing && draft ? draft : presentationAddress)
+let toolbarGeography = $state.raw<{
+  id: string
+  coordinates: number[]
+  divisions: AddressDivision[]
+} | null>(null)
 const point = $derived(
   editing ? coordinates : (place.facts?.location.geometry.coordinates ?? [0, 0]),
+)
+const effectiveDivisions = $derived(
+  toolbarGeography?.id === place.id &&
+    toolbarGeography.coordinates[0] === point[0] &&
+    toolbarGeography.coordinates[1] === point[1]
+    ? toolbarGeography.divisions
+    : [],
+)
+const venueQuery = $derived(
+  activeKind === 'establishment'
+    ? getVenueAreas({
+        venueId: place.id,
+        organisationId: place.editingOrganisationId ?? null,
+      })
+    : undefined,
+)
+let pendingLevels = $state<Level[] | null>(null)
+let levelVersion = 0
+let levelRows = $state<HTMLFieldSetElement>()
+const venueLevels = $derived(
+  pendingLevels ?? venueQuery?.current?.levels.toSorted(compareVenueLevels) ?? [],
+)
+const expandedLevels = $derived(pendingLevels && expandVenueLevels(pendingLevels))
+const invalidLevels = $derived(pendingLevels !== null && !expandedLevels)
+
+/** Keep the original revision fence across changes to the discrete venue levels.
+ * @param levels Updated rows. @returns Nothing.
+ */
+function changeLevels(levels: Level[]): void {
+  if (pendingLevels === null) levelVersion = venueQuery?.current?.levelVersion ?? 0
+  pendingLevels = levels
+}
+/** Add a repeatable Level field without authoring a blanket floor on the shared street.
+ * @returns Completion after focusing the new reference.
+ */
+async function addLevel(): Promise<void> {
+  if (!venueQuery?.current?.canEdit || busy || venueLevels.length >= 100) return
+  const index = venueLevels.length
+  changeLevels([...venueLevels, { floorType: 'F', floorRef: '' }])
+  await tick()
+  levelRows
+    ?.querySelector<HTMLInputElement>(`input[aria-label="Venue level ${index + 1}"]`)
+    ?.focus()
+}
+/** Format the operational floors separately from the shared street address.
+ * @param tag Display language. @returns Localized venue address with discrete levels.
+ */
+function venueDisplay(tag: string): string {
+  const locale =
+    tag.toLowerCase() === 'zh-hant'
+      ? 'zhHant'
+      : tag.toLowerCase() === 'zh-hans'
+        ? 'zhHans'
+        : 'en'
+  return getAddressDisplay(
+    address,
+    locale,
+    effectiveDivisions,
+    activeKind,
+    point,
+    venueLevels,
+  )
+}
+
+let readPanelOpen = $state(true)
+const boundedEditor = $derived(
+  (!editing || (Boolean(place.facts) && !communityClosed('location.address'))) &&
+    recordView === 'core',
 )
 const buildingRoleLabels = $derived(
   activeKind === 'building'
@@ -293,15 +546,22 @@ function edit(): void {
     !place.revisionId
   )
     return
+  statusCleared = false
+  showStatus = Boolean(editableFacts.operatingStatus || editableFacts.buildingStatus)
+  showSuccessor = Boolean(editableFacts.successorLocationId)
+  successorCleared = false
   originalStreets = structuredClone(place.buildingStreets ?? [])
   streetDraft = structuredClone(place.buildingStreets ?? [])
   branch = structuredClone(editableFacts?.branch ?? {})
-  format = structuredClone(editableFacts?.format ?? {})
   branchId = editableFacts?.branchId ?? ''
   brandLink = editableFacts?.brandId ?? null
-  groupLink = editableFacts?.groupId ?? null
-  changedLinks = {}
-  sharedBrandEdit = undefined
+  // Keep populated fields mounted while clearing them, including non-current translations.
+  clearedIdentity = {}
+  shownIdentity = {
+    brandId: communityRecord && Boolean(brandLink),
+    branch: Object.values(branch).some(text => text.trim()),
+    branchId: !communityRecord && Boolean(branchId),
+  }
   profileValues = {}
   const retained = {
     ...$state.snapshot(retainedAddress),
@@ -325,7 +585,9 @@ function edit(): void {
   successorLocationId = editableFacts.successorLocationId ?? null
   initialLifecycleSignature = JSON.stringify(lifecycle) ?? ''
   explicitNames = Object.fromEntries(
-    Object.entries(editableFacts.names).filter(([, name]) => name?.trim()),
+    Object.entries(canonicalLocationNames(editableFacts.names))
+      .filter(([, name]) => name?.trim())
+      .map(([tag, value]) => [contentStorageTag(tag), value]),
   )
   unnamedChoice = editableFacts.confirmedUnnamed === true
   parseReview = undefined
@@ -333,7 +595,7 @@ function edit(): void {
   expectedOrganisationRevision = place.organisationRevision ?? null
   editing = true
   initialSignature = JSON.stringify([
-    draft,
+    addressSignature(draft),
     coordinates,
     explicitNames,
     confirmedUnnamed,
@@ -341,7 +603,7 @@ function edit(): void {
     lifecycle,
     successorLocationId,
   ])
-  initialAddressSignature = JSON.stringify(draft)
+  initialAddressSignature = addressSignature(draft)
   initialNamesSignature = JSON.stringify(explicitNames)
   lookupCandidates = []
   lookupUnavailable = []
@@ -488,6 +750,7 @@ async function save(): Promise<void> {
     !editedNames.success ||
     lifecycleInvalid ||
     invalidStreets ||
+    invalidLevels ||
     !draft
   )
     return
@@ -507,12 +770,12 @@ async function save(): Promise<void> {
       if (JSON.stringify(names) !== initialNamesSignature)
         patch.names = { mode: 'override', value: editedNames.data }
       if (
-        JSON.stringify(draft) !== initialAddressSignature ||
+        addressSignature(draft) !== initialAddressSignature ||
         JSON.stringify(coordinates) !==
           JSON.stringify(editableFacts.location.geometry.coordinates)
       ) {
         const address =
-          JSON.stringify(draft) !== initialAddressSignature
+          addressSignature(draft) !== initialAddressSignature
             ? {
                 status: 'unresolved' as const,
                 address2dId: null,
@@ -541,10 +804,9 @@ async function save(): Promise<void> {
         patch.successorLocationId = { mode: 'override', value: successorLocationId }
       if (JSON.stringify(branch) !== JSON.stringify(editableFacts?.branch ?? {}))
         patch.branch = { mode: 'override', value: branch }
-      if (JSON.stringify(format) !== JSON.stringify(editableFacts?.format ?? {}))
-        patch.format = { mode: 'override', value: $state.snapshot(format) }
       for (const field of [
         'phoneNumber',
+        'emails',
         'websites',
         'socials',
         'accessibility',
@@ -553,14 +815,9 @@ async function save(): Promise<void> {
         if (value !== undefined)
           Object.assign(patch, { [field]: { mode: 'override', value } })
       }
-      if (sharedBrandEdit) patch.brands = sharedBrandEdit.choice
-      if (changedLinks.brandId)
+      if (changedBrand)
         patch.brandId = brandLink
           ? { mode: 'override', value: brandLink }
-          : { mode: 'inherit' }
-      if (changedLinks.groupId)
-        patch.groupId = groupLink
-          ? { mode: 'override', value: groupLink }
           : { mode: 'inherit' }
       if (Object.keys(patch).length || streetChange)
         await saveSharedLocationDirectoryCorrection({
@@ -572,7 +829,20 @@ async function save(): Promise<void> {
           patch: Object.keys(patch).length ? patch : undefined,
           buildingStreets: streetChange && $state.snapshot(streetChange),
         })
-    } else
+    } else if (
+      !pendingLevels ||
+      JSON.stringify([
+        addressSignature(draft),
+        coordinates,
+        names,
+        confirmedUnnamed,
+        kind,
+        lifecycle,
+        successorLocationId,
+      ]) !== initialSignature ||
+      JSON.stringify(branch) !== JSON.stringify(editableFacts?.branch ?? {}) ||
+      branchId !== (editableFacts?.branchId ?? '')
+    )
       await saveLocalLocationAddress({
         locationId: place.id,
         organisationId: place.editingOrganisationId ?? undefined,
@@ -593,30 +863,36 @@ async function save(): Promise<void> {
           JSON.stringify(branch) !== JSON.stringify(editableFacts?.branch ?? {})
             ? $state.snapshot(branch)
             : undefined,
-        format:
-          JSON.stringify(format) !== JSON.stringify(editableFacts?.format ?? {})
-            ? $state.snapshot(format)
-            : undefined,
         branchId: branchId !== (editableFacts?.branchId ?? '') ? branchId : undefined,
         names:
           JSON.stringify(names) !== initialNamesSignature
             ? editedNames.data
             : undefined,
         address:
-          JSON.stringify(draft) !== initialAddressSignature
+          addressSignature(draft) !== initialAddressSignature
             ? localAddressContent($state.snapshot(draft))
             : undefined,
         displayOverrides:
-          JSON.stringify(draft) !== initialAddressSignature
+          addressSignature(draft) !== initialAddressSignature
             ? localAddressDisplayOverrides($state.snapshot(draft))
             : undefined,
         divisionOverrides:
-          JSON.stringify(draft) !== initialAddressSignature
+          addressSignature(draft) !== initialAddressSignature
             ? draft.divisionOverrides
             : undefined,
         coordinates,
         parseReview,
       })
+    if (expandedLevels && venueQuery) {
+      await updateVenueLevels({
+        venueId: place.id,
+        organisationId: place.editingOrganisationId ?? null,
+        version: levelVersion,
+        levels: $state.snapshot(expandedLevels),
+      })
+      pendingLevels = null
+      await venueQuery.refresh()
+    }
     await onSaved()
     editing = false
     onEditingChange(false)
@@ -633,12 +909,8 @@ const title = $derived(
         editing ? names : buildingProfileNames(place),
         editing ? confirmedUnnamed : place.facts?.confirmedUnnamed,
       )
-    : place.facts?.names[
-        getLocaleKey() === 'zhHant'
-          ? 'zh-hant'
-          : getLocaleKey() === 'zhHans'
-            ? 'zh-hans'
-            : 'en'
+    : canonicalLocationNames(place.facts?.names ?? {})[
+        canonicalContentTag(getLocaleKey())
       ] ||
         place.facts?.names.en ||
         Object.values(place.facts?.names ?? {}).find(Boolean) ||
@@ -678,6 +950,7 @@ const editorLocaleState = $derived({
  * @returns Nothing; accepted Location facts remain unchanged.
  */
 function cancel(): void {
+  pendingLevels = null
   editing = false
   draft = null
   explicitNames = {}
@@ -699,15 +972,14 @@ $effect(() => {
   onControlsChange({
     dirty:
       editing &&
-      (Boolean(streetChange) ||
+      (pendingLevels !== null ||
+        Boolean(streetChange) ||
         Object.keys(profileValues).length > 0 ||
-        Boolean(sharedBrandEdit) ||
-        Object.keys(changedLinks).length > 0 ||
+        changedBrand ||
         JSON.stringify(branch) !== JSON.stringify(editableFacts?.branch ?? {}) ||
-        JSON.stringify(format) !== JSON.stringify(editableFacts?.format ?? {}) ||
         branchId !== (editableFacts?.branchId ?? '') ||
         JSON.stringify([
-          draft,
+          addressSignature(draft),
           coordinates,
           names,
           confirmedUnnamed,
@@ -716,8 +988,9 @@ $effect(() => {
           successorLocationId,
         ]) !== initialSignature),
     isSubmitting: busy || lookingUp,
-    disableSave: Boolean(invalidStreets),
+    disableSave: invalidLevels || Boolean(invalidStreets),
     hasIssues:
+      invalidLevels ||
       coordinateInvalid ||
       (editing && !editedNames.success) ||
       lifecycleInvalid ||
@@ -769,17 +1042,433 @@ $effect(() => {
   />
 {/snippet}
 
+{#snippet locationParts(section: 'brand' | 'lifecycle')}
+  {#if section === 'brand' &&
+    activeKind === 'establishment' &&
+    availableIdentity.length}
+    <fieldset class="min-w-0">
+      <legend class="text-muted-foreground mb-3 text-sm">
+        {m.location_brand_heading()}
+      </legend>
+      <div class="flex flex-wrap gap-2">
+        {#each availableIdentity as key (key)}
+          <Button
+            type="button"
+            size="sm"
+            style="outline"
+            text={identityLabels[key]}
+            disabled={busy}
+            onClick={() => void revealIdentity(key)}
+          />
+        {/each}
+      </div>
+    </fieldset>
+  {/if}
+  {#if section === 'lifecycle' &&
+    (!showStatus || !showSuccessor) &&
+    (activeKind === 'building' || activeKind === 'establishment')}
+    <fieldset class="min-w-0">
+      <legend class="text-muted-foreground mb-3 text-sm">
+        {m.location_lifecycle_title()}
+      </legend>
+      <div class="flex flex-wrap gap-2">
+        {#if !showStatus}
+          <Button
+            type="button"
+            size="sm"
+            style="outline"
+            disabled={busy}
+            text={m.location_lifecycle_status()}
+            onClick={() => void revealStatus()}
+          />
+        {/if}
+        {#if !showSuccessor}
+          <Button
+            type="button"
+            size="sm"
+            style="outline"
+            disabled={busy}
+            text={m.location_lifecycle_successor()}
+            onClick={() => void revealStatus(true)}
+          />
+        {/if}
+      </div>
+    </fieldset>
+  {/if}
+{/snippet}
+
+{#snippet optionalIdentity(field: IdentityField)}
+  {#if !busy && editableIdentity[field]}
+    <div class={field === 'brandId' ? 'flex items-center' : 'absolute top-0 right-0'}>
+      <LocationValueAction
+        compact
+        label={identityLabels[field]}
+        populated={hasIdentity(identityValues[field])}
+        changed={hasIdentity(sourceIdentity[field]) &&
+          !equalLocationValue(identityValues[field], sourceIdentity[field])}
+        cleared={clearedIdentity[field]}
+        onAction={action => identityAction(field, action)}
+      />
+    </div>
+  {/if}
+{/snippet}
+
+{#snippet editIdentity()}
+  <div class="col-span-full min-w-0">
+    {#if editing}
+      <section
+        class="border-border space-y-5 border-b pb-6"
+        aria-label={m.location_record_identity()}
+      >
+        {#if communityClosed('location.address') || !place.facts}
+          <h2 class="flex min-h-10 items-center gap-2 text-lg font-semibold">
+            <IdentityIcon
+              class="text-primary size-5 shrink-0"
+              aria-hidden="true"
+            />{m.location_record_identity()}
+          </h2>
+        {/if}
+        {#if communityRecord &&
+          Object.values(place.communityLocks?.openFields ?? {}).some(
+            value => value === false,
+          )}
+          <p class="text-muted-foreground text-sm">
+            Some community fields are locked. A save that changes a locked field is
+            rejected as a whole.
+          </p>
+        {/if}
+        {#if !communityRecord &&
+          place.ssId === null &&
+          place.ownerOrganisationId === place.editingOrganisationId &&
+          kind !== 'building_part'}
+          <div
+            class="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))] gap-8"
+          >
+            <LocationKindField
+              value={kind}
+              disabled={busy}
+              onChange={next => {
+                kind = next
+                lifecycle = {
+                  operatingStatus:
+                    next === 'establishment' ? lifecycle.operatingStatus : null,
+                  buildingStatus: next === 'building' ? lifecycle.buildingStatus : null,
+                }
+                lookupVersion++
+                lookingUp = false
+                lookupCandidates = []
+                lookupUnavailable = []
+                lookupPartial = false
+                establishmentAddressSelected = false
+                if (next === 'building' && draft) {
+                  const selections = draft.divisionOverrides
+                  draft = localAddressDraft({
+                    ...localAddressContent($state.snapshot(draft)),
+                    unit: null,
+                    unitI18n: {},
+                  })
+                  draft.divisionOverrides = selections
+                }
+              }}
+            />
+          </div>
+        {/if}
+        <DraftLocationNameFields
+          {names}
+          providerNames={supplied?.names ?? place.providerOriginals?.names}
+          kind={activeKind}
+          localeState={editorLocaleState}
+          translations={localeState.expanded}
+          isEditing={!busy && !communityClosed('names')}
+          recordKey={place.id}
+          onChange={next => {
+            if (Object.values(next).some(value => value.trim())) unnamedChoice = false
+            // Editing one translation keeps the other address-derived names live.
+            for (const [tag, value] of Object.entries(next)) {
+              const key = contentStorageTag(tag)
+              if (names[key] !== value) explicitNames[key] = value
+            }
+          }}
+        />
+        {#if activeKind === 'building'}
+          <BuildingUnnamedField
+            checked={confirmedUnnamed}
+            hasName={hasDraftName}
+            disabled={busy || communityClosed('names')}
+            onChange={checked => (unnamedChoice = checked)}
+          />
+        {/if}
+        {#if establishmentAddressSelected}
+          <p role="status" class="text-muted-foreground text-sm">
+            {m.location_establishment_address_help()}
+          </p>
+        {/if}
+      </section>
+    {/if}
+  </div>
+{/snippet}
+
+{#snippet editSections()}
+  {#if activeKind === 'establishment' &&
+    (retainedBrands.length || Object.values(shownIdentity).some(Boolean))}
+    <section
+      aria-label={m.location_brand_heading()}
+      data-location-section="brands"
+      class="col-span-full min-w-0 space-y-3"
+    >
+      <h3 class="flex min-h-10 items-center gap-2 text-lg font-semibold">
+        <BrandIcon
+          class="text-primary size-5 shrink-0"
+          aria-hidden="true"
+        />{m.location_brand_heading()}
+      </h3>
+      <div
+        class="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))] items-start gap-4"
+      >
+        {#if communityRecord && shownIdentity.brandId}
+          <div class="group/value min-w-0" data-identity-field="brandId">
+            <IdentityCataloguePicker
+              kind="brand"
+              inlineLabel={identityLabels.brandId}
+              value={brandLink}
+              organisationId={place.editingOrganisationId}
+              disabled={busy || !editableIdentity.brandId}
+              onChange={id => {
+                brandLink = id
+              }}
+            >
+              {#snippet action()}
+                {@render optionalIdentity('brandId')}
+              {/snippet}
+            </IdentityCataloguePicker>
+          </div>
+        {/if}
+        {#if shownIdentity.branch}
+          <div class="group/value relative min-w-0 pr-8" data-identity-field="branch">
+            {@render optionalIdentity('branch')}
+            <LocationLocaleField
+              label={identityLabels.branch}
+              value={branch}
+              originalNames={supplied?.branch}
+              shared={false}
+              localeState={editorLocaleState}
+              translations={localeState.expanded}
+              disabled={busy || !editableIdentity.branch}
+              onChange={next => (branch = next)}
+            />
+          </div>
+        {/if}
+        {#if shownIdentity.branchId && !communityRecord}
+          <div class="group/value relative min-w-0 pr-8" data-identity-field="branchId">
+            {@render optionalIdentity('branchId')}
+            <TextInput
+              name=""
+              label={identityLabels.branchId}
+              value={branchId}
+              isEditing={!busy}
+              inputAttrs={{ maxlength: 200 }}
+              controlClass="bg-transparent!"
+              onValueChange={next => (branchId = next)}
+            />
+          </div>
+        {/if}
+      </div>
+      {#if retainedBrands.length}
+        <LocationBrands brands={retainedBrands} hideHeading />
+        {#if brandLink}
+          <p class="text-muted-foreground text-sm">
+            {m.location_brand_replace_warning()}
+          </p>
+        {/if}
+      {/if}
+    </section>
+  {/if}
+  {#if activeKind === 'establishment'}
+    <VenueAreas
+      disabled={busy}
+      venueId={place.id}
+      organisationId={place.editingOrganisationId ?? null}
+      {editing}
+    />
+  {/if}
+  <div
+    class="col-span-full min-w-0 scroll-mt-6"
+    tabindex="-1"
+    data-location-section="communications"
+    hidden={!communityRecord || activeKind !== 'establishment'}
+  >
+    {#if communityRecord && activeKind === 'establishment'}
+      <LocationCommunications
+        standalone
+        value={{ ...editableFacts, ...profileValues }}
+        isEditing={!busy && Boolean(place.canEditShared)}
+        originals={contactOriginals}
+        onChange={changeContacts}
+      />
+    {/if}
+  </div>
+  <div
+    class="col-span-full min-w-0 scroll-mt-6"
+    tabindex="-1"
+    data-location-section="statuses"
+    hidden={(!showStatus && !showSuccessor) ||
+      !['establishment', 'building'].includes(activeKind)}
+  >
+    {#if editing}
+      <h3 class="mb-3 flex min-h-10 items-center gap-2 text-lg font-semibold">
+        <LifecycleIcon
+          class="text-primary size-5 shrink-0"
+          aria-hidden="true"
+        />{m.location_lifecycle_title()}
+      </h3>
+      <LocationLifecycleFields
+        locationId={place.id}
+        organisationId={place.state === 'manual'
+          ? (place.editingOrganisationId ?? undefined)
+          : undefined}
+        value={editing ? lifecycle : (place.facts ?? undefined)}
+        successorLocationId={editing
+          ? successorLocationId
+          : place.facts?.successorLocationId}
+        {showStatus}
+        {showSuccessor}
+        {successorCleared}
+        onSuccessorAction={action => {
+          if (action === 'remove') {
+            showSuccessor = false
+            return
+          }
+          successorCleared = action === 'clear'
+          successorLocationId =
+            action === 'clear' ? null : (editableFacts?.successorLocationId ?? null)
+        }}
+        onSuccessorChange={next => {
+          successorCleared = false
+          successorLocationId = next
+        }}
+        kind={activeKind}
+        isEditing={editing}
+        disabled={busy}
+        provider={supplied}
+        original={editableFacts ?? undefined}
+        cleared={statusCleared}
+        onStatusAction={action => {
+          statusCleared = action === 'clear'
+          if (action === 'remove') {
+            showStatus = false
+            return
+          }
+          lifecycle =
+            action === 'reset'
+              ? {
+                  operatingStatus: editableFacts?.operatingStatus,
+                  buildingStatus: editableFacts?.buildingStatus,
+                }
+              : { operatingStatus: null, buildingStatus: null }
+          if (
+            lifecycleStatus(lifecycle) === 'unknown' &&
+            lifecycleStatus(editableFacts ?? undefined) === 'unknown'
+          )
+            lifecycle = JSON.parse(initialLifecycleSignature)
+        }}
+        onChange={next => {
+          statusCleared = false
+          lifecycle = next
+        }}
+      />
+    {/if}
+  </div>
+{/snippet}
+
+{#snippet savedSections()}
+  {#if place.kind === 'establishment'}
+    <VenueAreas
+      venueId={place.id}
+      organisationId={place.editingOrganisationId ?? null}
+    />
+  {/if}
+  {#if place.facts}
+    <LocationBrands
+      standalone
+      brands={place.facts.brands ?? []}
+      location={{
+        brandId: place.facts.brandId,
+        organisationId: place.editingOrganisationId,
+      }}
+    />
+    <LocationCommunications
+      standalone
+      originals={contactOriginals}
+      value={place.facts}
+      isEditing={false}
+    />
+  {/if}
+{/snippet}
+
+{#snippet localeControls()}
+  <LocaleToolbar
+    horizontal={true}
+    class="ml-auto min-w-max shrink-0"
+    {selectedLocales}
+    visibleLocales={editorLocaleState.visibleLocales}
+    expanded={localeState.expanded}
+    options={contentLocaleOptions(getLocaleKey())}
+    allowAdd={editing}
+    disabled={busy}
+    {contentLocales}
+    onExpandedChange={expanded => (localeState.expanded = expanded)}
+    onChange={change => (localeState = { ...change, expanded: localeState.expanded })}
+  />
+{/snippet}
+
+{#snippet levelFields()}
+  {#if venueLevels.length || pendingLevels}
+    {#if editing && venueQuery?.current?.canEdit}
+      <FloorStack
+        bind:root={levelRows}
+        levels={venueLevels}
+        disabled={busy}
+        onChange={changeLevels}
+        onReset={pendingLevels ? () => (pendingLevels = null) : undefined}
+      />
+    {:else}
+      <div class="col-span-full text-sm" data-venue-levels>
+        <span class="text-muted-foreground">{m.feature_address_floorExpression()}</span>
+        {displayFloors(venueLevels, getLocaleKey())}
+      </div>
+    {/if}
+  {/if}
+{/snippet}
+
 {#snippet recordAddress()}
   <fieldset
     disabled={busy || communityClosed('location.address')}
-    class="@container col-span-full min-w-0"
+    class="@container col-span-full min-w-0 {editing && boundedEditor
+      ? 'flex min-h-0 flex-1 flex-col'
+      : ''}"
   >
     <AddressEditorLayout
+      independentScroll={editing && boundedEditor}
+      onResolved={resolved => (toolbarGeography = { id: place.id, ...resolved })}
+      {venueLevels}
+      venueLevelFields={venueLevels.length || pendingLevels ? levelFields : undefined}
+      onAddVenueLevel={editing && venueQuery?.current?.canEdit
+        ? () => void addLevel()
+        : undefined}
+      locationParts={communityClosed('location.address') ? undefined : locationParts}
+      identityFields={communityClosed('location.address') ? undefined : editIdentity}
+      afterAccessibility={!editing
+        ? savedSections
+        : communityClosed('location.address')
+          ? undefined
+          : editSections}
       coordinates={point}
       readOnlyClass="grid-cols-[repeat(auto-fit,minmax(min(100%,24rem),1fr))] gap-x-8"
       localeState={editorLocaleState}
       translations={localeState.expanded}
       showLocaleToolbar={false}
+      identityControls={editing ? localeControls : undefined}
+      divisions={effectiveDivisions}
       {primaryDisplay}
       buildingStreets={activeKind === 'building' ? streetRows : undefined}
       streetAddresses={activeKind === 'building' && place.canEditBuildingStreets
@@ -800,24 +1489,39 @@ $effect(() => {
       !communityClosed('accessibility')
         ? value => {
             if (value && !Object.keys(value).length) return
-            profileValues = {
-              ...profileValues,
-              accessibility: { ...UNKNOWN_ACCESSIBILITY, ...value },
-            }
+            const next = { ...UNKNOWN_ACCESSIBILITY, ...value }
+            if (
+              equalLocationValue(next, {
+                ...UNKNOWN_ACCESSIBILITY,
+                ...editableFacts?.accessibility,
+              })
+            )
+              delete profileValues.accessibility
+            else profileValues.accessibility = next
           }
         : undefined}
       {address}
       isEditing={editing}
       showAccessHints={false}
       show3dAddressOptions={activeKind !== 'building'}
-      onChange={next => (draft = next)}
+      onChange={next => {
+        if (!communityClosed('location.address')) draft = next
+      }}
     >
+      {#snippet recordPanel(view)}
+        <LocationRecordDetails
+          {place}
+          isEditing={true}
+          communicationsVisible={communityRecord && activeKind === 'establishment'}
+          {view}
+        />
+      {/snippet}
       {#snippet displayAddressActions()}
         {#if editing && draft && !primaryStreet}
           <LocalAddressParseReview
             {draft}
             locationKind={activeKind}
-            disabled={busy}
+            disabled={busy || communityClosed('location.address')}
             onAccept={proposal => {
               if (!draft) return
               parseReview = proposal
@@ -832,6 +1536,9 @@ $effect(() => {
 
 {#snippet recordContent()}
   <Tabs
+    class={boundedEditor ? 'flex min-h-0 flex-1 flex-col' : ''}
+    contentClass={boundedEditor ? 'min-h-0 flex-1' : ''}
+    panelClass={boundedEditor ? 'h-full' : ''}
     value={recordView}
     showList={false}
     label={m.location_record_views()}
@@ -842,10 +1549,35 @@ $effect(() => {
   >
     {#snippet children(view)}
       {#if view === 'core'}
-        <div class="grid gap-6 px-6 py-6 @min-[900px]:grid-cols-[15rem_minmax(0,1fr)]">
-          <LocationRecordDetails {place} isEditing={editing} />
+        <div
+          class={editing
+            ? boundedEditor
+              ? 'flex h-full min-h-0 min-w-0 flex-col'
+              : 'min-w-0 space-y-3'
+            : 'border-border/60 grid h-full min-h-0 grid-rows-[minmax(0,1fr)] gap-6 border-t px-6 transition-[grid-template-columns] duration-250 ease-out motion-reduce:transition-none'}
+          style:grid-template-columns={editing
+            ? undefined
+            : readPanelOpen
+              ? '320px minmax(0,1fr)'
+              : '32px minmax(0,1fr)'}
+        >
+          {#if !editing}
+            <LocationSidePanel
+              open={readPanelOpen}
+              overlay={false}
+              toggle={() => (readPanelOpen = !readPanelOpen)}
+            >
+              {#snippet record(view)}
+                <LocationRecordDetails {place} {view} />
+              {/snippet}
+            </LocationSidePanel>
+          {:else if !place.facts || communityClosed('location.address')}
+            <LocationRecordDetails {place} isEditing={editing} />
+          {/if}
           <div
-            class="@min-[900px]:border-border min-w-0 space-y-6 @min-[900px]:border-l @min-[900px]:pl-6"
+            class={editing
+              ? 'min-w-0 shrink-0 space-y-4 px-6 empty:hidden'
+              : 'min-h-0 min-w-0 space-y-6 overflow-y-auto overscroll-contain py-5'}
           >
             <BuildingConstituents
               members={(place.buildingConstituents ?? []).map(member => ({
@@ -855,180 +1587,7 @@ $effect(() => {
               organisationId={place.editingOrganisationId ?? undefined}
             />
             {#if !place.facts}
-              <LocationAccessibility locationId={place.id} readOnly />
-            {/if}
-            {#if editing}
-              <section
-                class="border-border space-y-5 border-b pb-6"
-                aria-label={m.location_record_identity()}
-              >
-                <h2 class="text-lg font-semibold">{m.location_record_identity()}</h2>
-                {#if communityRecord &&
-                  Object.values(place.communityLocks?.openFields ?? {}).some(
-                    value => value === false,
-                  )}
-                  <p class="text-muted-foreground text-sm">
-                    Some community fields are locked. A save that changes a locked field
-                    is rejected as a whole.
-                  </p>
-                {/if}
-                <div
-                  class="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))] gap-8"
-                >
-                  <LocationKindField
-                    value={kind}
-                    disabled={busy ||
-                      communityRecord ||
-                      place.ssId !== null ||
-                      place.ownerOrganisationId !== place.editingOrganisationId}
-                    onChange={next => {
-                      kind = next
-                      lifecycle = {
-                        operatingStatus:
-                          next === 'establishment' ? lifecycle.operatingStatus : null,
-                        buildingStatus:
-                          next === 'building' ? lifecycle.buildingStatus : null,
-                      }
-                      lookupVersion++
-                      lookingUp = false
-                      lookupCandidates = []
-                      lookupUnavailable = []
-                      lookupPartial = false
-                      establishmentAddressSelected = false
-                      if (next === 'building' && draft) {
-                        const selections = draft.divisionOverrides
-                        draft = localAddressDraft({
-                          ...localAddressContent($state.snapshot(draft)),
-                          unit: null,
-                          unitI18n: {},
-                        })
-                        draft.divisionOverrides = selections
-                      }
-                    }}
-                  />
-                </div>
-                <DraftLocationNameFields
-                  {names}
-                  kind={activeKind}
-                  localeState={editorLocaleState}
-                  translations={localeState.expanded}
-                  isEditing={!busy && !communityClosed('names')}
-                  recordKey={place.id}
-                  onChange={next => {
-                    if (Object.values(next).some(value => value.trim()))
-                      unnamedChoice = false
-                    // Editing one translation keeps the other address-derived names live.
-                    for (const [tag, value] of Object.entries(next)) {
-                      const key = contentStorageTag(tag)
-                      if (names[key] !== value) explicitNames[key] = value
-                    }
-                  }}
-                />
-                {#if activeKind === 'building'}
-                  <BuildingUnnamedField
-                    checked={confirmedUnnamed}
-                    hasName={hasDraftName}
-                    disabled={busy || communityClosed('names')}
-                    onChange={checked => (unnamedChoice = checked)}
-                  />
-                {/if}
-                {#if activeKind === 'establishment'}
-                  <div
-                    class="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,20rem),1fr))] items-start gap-8"
-                  >
-                    {#if communityRecord}
-                      <IdentityCataloguePicker
-                        kind="brand"
-                        value={brandLink}
-                        organisationId={place.editingOrganisationId}
-                        disabled={busy ||
-                          communityClosed('brandId') ||
-                          communityClosed('brands')}
-                        onChange={id => {
-                          brandLink = id
-                          changedLinks = { ...changedLinks, brandId: true }
-                        }}
-                      />
-                      <IdentityCataloguePicker
-                        kind="group"
-                        value={groupLink}
-                        organisationId={place.editingOrganisationId}
-                        disabled={busy || communityClosed('groupId')}
-                        onChange={id => {
-                          groupLink = id
-                          changedLinks = { ...changedLinks, groupId: true }
-                        }}
-                      />
-                    {/if}
-                    <LocationLocaleField
-                      label={m.location_field_branch()}
-                      value={branch}
-                      localeState={editorLocaleState}
-                      translations={localeState.expanded}
-                      disabled={busy || communityClosed('branch')}
-                      onChange={next => (branch = next)}
-                    />
-                    <LocationLocaleField
-                      label={m.location_field_format()}
-                      value={format}
-                      localeState={editorLocaleState}
-                      translations={localeState.expanded}
-                      disabled={busy || communityClosed('format')}
-                      onChange={next => (format = next)}
-                    />
-                    {#if !communityRecord}
-                      <TextInput
-                        name=""
-                        label={m.location_field_branch_id()}
-                        value={branchId}
-                        isEditing={!busy && !communityRecord}
-                        inputAttrs={{ maxlength: 200 }}
-                        controlClass="bg-transparent!"
-                        onValueChange={next => (branchId = next)}
-                      />
-                    {/if}
-                  </div>
-                {/if}
-                {#if communityRecord && activeKind === 'establishment'}
-                  <LocationCommunications
-                    value={{ ...editableFacts, ...profileValues }}
-                    isEditing={!busy && Boolean(place.canEditShared)}
-                    onChange={value => (profileValues = { ...profileValues, ...value })}
-                  />
-                {/if}
-                {#if place.canEditShared && communityRecord}
-                  <LocationBrandEditor
-                    localeState={editorLocaleState}
-                    translations={localeState.expanded}
-                    association={{
-                      version: place.sharedRevision ?? expectedRevisionId,
-                      brandMode: 'inherit',
-                      effective: { brands: editableFacts?.brands ?? [] },
-                    }}
-                    edit={sharedBrandEdit}
-                    isEditing={!busy && !communityClosed('brands')}
-                    onChange={value => (sharedBrandEdit = value)}
-                  />
-                {/if}
-                {#if establishmentAddressSelected}
-                  <p role="status" class="text-muted-foreground text-sm">
-                    {m.location_establishment_address_help()}
-                  </p>
-                {/if}
-              </section>
-            {/if}
-            {#if editing}
-              <LocationLifecycleFields
-                value={editing ? lifecycle : (place.facts ?? undefined)}
-                successorLocationId={editing
-                  ? successorLocationId
-                  : place.facts?.successorLocationId}
-                onSuccessorChange={next => (successorLocationId = next)}
-                kind={activeKind}
-                isEditing={editing}
-                disabled={busy}
-                onChange={next => (lifecycle = next)}
-              />
+              <LocationAccessibility standalone locationId={place.id} readOnly />
             {/if}
             {#if lifecycleInvalid}
               <p role="alert" class="text-destructive text-sm">
@@ -1107,11 +1666,21 @@ $effect(() => {
             {/if}
           </div>
           {#if editing && place.facts}
+            {#if communityClosed('location.address')}
+              <div class="px-6">
+                {@render editIdentity()}{@render locationParts(
+                  'brand',
+                )}{@render locationParts('lifecycle')}
+              </div>
+            {/if}
             {@render recordAddress()}
+            {#if communityClosed('location.address')}
+              <div class="space-y-5 px-6">{@render editSections()}</div>
+            {/if}
           {/if}
         </div>
       {:else if view === 'relationships'}
-        <div class="space-y-6 px-6 py-6">
+        <div class="space-y-4 px-4 py-3 sm:px-6">
           <LocationRelationships
             previewTerms={place.kind === 'building'
               ? buildingPreviewTerms(
@@ -1162,7 +1731,10 @@ $effect(() => {
     <FormFeatureAddress
       localeState={editorLocaleState}
       displayAddressInToolbar={true}
-      {primaryDisplay}
+      toolbarDivisions={effectiveDivisions}
+      primaryDisplay={activeKind === 'establishment' && venueLevels.length
+        ? venueDisplay
+        : primaryDisplay}
       locationKind={activeKind}
       {address}
       coordinates={point}
@@ -1171,6 +1743,7 @@ $effect(() => {
       fixedMap={true}
       hideDetails={true}
       toolbarInfoBeforeCoordinates={true}
+      toolbarInfo={editing ? undefined : localeControls}
       showLookup={false}
       show3dAddressOptions={activeKind !== 'building'}
       onCoordinateChange={moveMarker}
@@ -1226,6 +1799,7 @@ $effect(() => {
                   onMapReady={controller => (numberMapController = controller)}
                   coordinates={point}
                   addressMeta={{ address }}
+                  markerClickTolerance={3}
                   draggable={editing && !busy && !communityClosed('location.geometry')}
                   onCoordinateChange={moveMarker}
                 />
@@ -1234,41 +1808,43 @@ $effect(() => {
           </div>
         </div>
       {/snippet}
-      {#snippet toolbarInfo()}
-        <LocaleToolbar
-          horizontal={true}
-          class="max-w-[calc(100vw-8rem)]"
-          {selectedLocales}
-          visibleLocales={editorLocaleState.visibleLocales}
-          expanded={localeState.expanded}
-          options={contentLocaleOptions(getLocaleKey())}
-          allowAdd={editing}
-          disabled={busy}
-          {contentLocales}
-          onExpandedChange={expanded =>
-            (localeState = { ...editorLocaleState, expanded })}
-          onChange={change =>
-            (localeState = { ...change, expanded: localeState.expanded })}
-        />
+      {#snippet coordinateIndicator()}
+        {#if providerPoint &&
+          (point[0] !== providerPoint[0] || point[1] !== providerPoint[1])}
+          <ProviderOriginalDot
+            original={providerPoint.join(', ')}
+            disabled={!numberMapController}
+            onLocate={showProviderPoint}
+          />
+        {/if}
       {/snippet}
       {#snippet locationControl()}
-        <div
-          class="text-primary flex min-w-0 items-center gap-2"
-          data-location-record
-          data-tooltip={buildingRoleLabels.join(' · ') || kindLabel}
-        >
-          <LocationAvatar
-            kind={activeKind}
-            category={place.indoorSource?.category}
-            class="size-6"
-          />
-          <span class="min-w-0 text-sm font-semibold break-words whitespace-normal"
-            >{title}</span
+        <div class="text-primary flex min-w-0 items-center gap-2" data-location-record>
+          <span
+            class="flex min-w-0 items-center gap-2"
+            data-tooltip={buildingRoleLabels.join(' · ') || kindLabel}
           >
+            <LocationAvatar
+              kind={activeKind}
+              category={place.indoorSource?.category}
+              class="size-6"
+            />
+            <span class="min-w-0 text-sm font-semibold break-words whitespace-normal"
+              >{title}</span
+            >
+          </span>
+          <ProviderOriginalDot
+            original={place.providerOriginals?.names[
+              canonicalContentTag(getLocaleKey())
+            ]}
+            value={title}
+          />
           {#if buildingRoleLabels.length}
             <span class="text-muted-foreground min-w-0 text-xs" data-building-role>
               {buildingRoleLabels.join(' · ')}
             </span>
+          {:else if activeKind === 'establishment' && title}
+            <span class="sr-only">{kindLabel}</span>
           {:else}
             <span
               class="text-muted-foreground hidden shrink-0 text-xs @min-[900px]:inline"
@@ -1277,7 +1853,14 @@ $effect(() => {
           {/if}
           {#if status !== 'unknown'}
             <span class="text-muted-foreground shrink-0 text-xs" data-location-status
-              >{lifecycleLabel(status)}</span
+              >{lifecycleLabel(status)}{#if supplied &&
+                lifecycleStatus(supplied) !== 'unknown'}
+                <ProviderOriginalDot
+                  field="status"
+                  original={lifecycleLabel(lifecycleStatus(supplied))}
+                  value={lifecycleLabel(status)}
+                />
+              {/if}</span
             >
           {/if}
         </div>

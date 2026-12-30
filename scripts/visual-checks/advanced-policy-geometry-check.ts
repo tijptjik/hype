@@ -32,11 +32,7 @@ for (const [name, engine] of [
       await page.evaluate(() => document.fonts.ready)
       const geometry = () =>
         page.locator('[data-policy-surface]').evaluate(root => {
-          const elements = [...root.querySelectorAll('h3')].map(h =>
-            h.textContent?.includes('Business')
-              ? h.parentElement?.parentElement?.parentElement
-              : h.parentElement,
-          )
+          const elements = [...root.querySelectorAll('h3')].map(h => h.parentElement)
           elements.push(
             ...root.querySelectorAll('h3'),
             ...root.querySelectorAll('div.grid:has(> div[aria-hidden="true"])'),

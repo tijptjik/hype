@@ -10,7 +10,9 @@ import {
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import Fixture from './fixtures/components/FeatureProfileFixture.svelte'
 import { required } from './fixtures/required'
+const originalAnimate = Element.prototype.animate
 afterEach(() => {
+  Element.prototype.animate = originalAnimate
   cleanup()
   vi.unstubAllGlobals()
 })
@@ -27,6 +29,11 @@ beforeEach(() => {
   )
   if (!Element.prototype.getAnimations) Element.prototype.getAnimations = () => []
   // JSDOM has no Web Animations API; exercise motion in the real-browser checks.
+  Element.prototype.animate = () => {
+    const animation = { cancel() {}, onfinish: null as (() => void) | null }
+    queueMicrotask(() => animation.onfinish?.())
+    return animation as unknown as Animation
+  }
   vi.stubGlobal('matchMedia', () => ({
     matches: true,
     addEventListener() {},
@@ -77,10 +84,12 @@ it('opens inline fields, cancels with Escape, commits on blur, and retains rich 
     '<p>Edited <strong>rich</strong></p>',
   )
   expect(state(view.container).values.en.descriptionGen).toBe(false)
-  expect(
-    screen.getByRole('button', { name: 'description en' }).querySelector('strong')
-      ?.textContent,
-  ).toBe('rich')
+  await waitFor(() =>
+    expect(
+      screen.getByRole('button', { name: 'description en' }).querySelector('strong')
+        ?.textContent,
+    ).toBe('rich'),
+  )
 })
 it('locks inherited titles including empty rows and keeps the linked-location actions', async () => {
   const view = render(Fixture)
@@ -99,13 +108,13 @@ it('locks inherited titles including empty rows and keeps the linked-location ac
   expect(
     view.container.querySelector('[data-profile-field="title"] [data-profile-sources]'),
   ).toBeNull()
-  await fireEvent.click(screen.getByRole('button', { name: 'Go to location' }))
+  await fireEvent.click(screen.getByRole('button', { name: 'See location' }))
   expect(state(view.container).editedLocation).toBe(true)
   // Both explicit linked-name actions remain discoverable in edit mode.
-  expect(screen.getByRole('button', { name: 'Customize title' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Use custom' })).toBeTruthy()
   expect(screen.queryByText('READ ONLY')).toBeNull()
   await fireEvent.click(screen.getByRole('button', { name: 'Toggle editing' }))
-  expect(screen.queryByRole('button', { name: 'Go to location' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'See location' })).toBeNull()
   expect(screen.queryByText('READ ONLY')).toBeNull()
 })
 it('proposes empty selected values without publishing, then accepts individual fields', async () => {
@@ -268,7 +277,7 @@ it('omits only the first displayed locale prefix and relabels rows after reorder
     )[0]
   expect(prefixTrack('ja')).toBe('0rem')
   expect(prefixTrack('en')).toBe('3rem')
-  expect(prefix('en')).toBe('En')
+  expect(prefix('en')).toBe('EN')
 })
 
 it('clears only the chosen field and marks it as manually edited', async () => {

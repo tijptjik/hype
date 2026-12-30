@@ -5,6 +5,7 @@ import { normalizeRangeValue, rangeText, type RangeDefinition } from './range'
 /** Supported contracts; legacy classifier and phone storage remain unchanged. */
 export const PropertyDataType = z.enum([
   'text',
+  'list',
   'number',
   'date',
   'boolean',
@@ -85,6 +86,7 @@ export type PropertyValueDefinition = RangeDefinition & {
   audience?: z.infer<typeof PropertyAudience>
 }
 export type PropertyDisplay =
+  | { kind: 'list'; items: string[]; text: string }
   | { kind: 'text'; text: string }
   | { kind: 'phones'; text: string; numbers: Array<{ text: string; href: string }> }
   | {
@@ -178,8 +180,46 @@ function normalizeScalar(type: string, raw: string | null | undefined): string |
   return raw
 }
 
+/** Split plain lines without treating punctuation, markup or JSON as syntax.
+ * @param raw Optional multiline value
+ * @returns Nonempty entries in authored order, including duplicates
+ */
+export function listItems(raw?: string | null): string[] {
+  return (raw ?? '')
+    .split(/\r\n?|\n/)
+    .map(line => line.trim())
+    .filter(Boolean)
+}
+
+/** Preserve partial calendar precision only for dates configured to accept it.
+ * @param value Calendar year, month or day
+ * @param resolution Coarsest permitted precision
+ * @returns Original calendar representation, or null for a cleared field
+ */
+export function normalizeDate(
+  value?: string | null,
+  resolution = 'day',
+): string | null {
+  if (!value) return null
+  if (resolution === 'year' && /^[1-9]\d{3}$/.test(value)) return value
+  if (
+    ['year', 'month'].includes(resolution) &&
+    /^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(value)
+  )
+    return value
+  return normalizeScalar('date', value)
+}
+
 /** Server-owned value registry; widgets and display strings do not determine types. */
 export const propertyValueRegistry = {
+  list: {
+    normalize: (value: string | null | undefined) => {
+      if (value != null && (typeof value !== 'string' || value.includes('\0')))
+        throw new Error('Enter plain text, one item per line')
+      return listItems(value).join('\n') || null
+    },
+    editor: 'list',
+  },
   dateRange: { normalize: normalizeRangeValue, display: rangeText, editor: 'range' },
   timeRange: { normalize: normalizeRangeValue, display: rangeText, editor: 'range' },
   text: {

@@ -9,13 +9,20 @@ import {
   researchPropertyIncluded,
 } from './configuration'
 import { isRangeProperty, normalizeRangeValue } from '#lib/properties/range.js'
-import { normalizeLinkValue, propertyValueRegistry } from '#lib/properties/value.js'
+import {
+  normalizeDate,
+  normalizeLinkValue,
+  propertyValueRegistry,
+} from '#lib/properties/value.js'
 import { parseDisplayTemplate } from '#lib/templates/displayTemplate.js'
 // TYPES
 import type { ResearchConfiguration, ResearchLayerOverrides } from './configuration'
 import type { Property } from '#lib/db/zod/schema/property.types.js'
 
-type Definition = Pick<Property, 'id' | 'cardinality' | 'dataType' | 'values' | 'type'>
+type Definition = Pick<
+  Property,
+  'id' | 'cardinality' | 'dataType' | 'values' | 'type' | 'dateResolution'
+>
 type RawConfiguration = {
   settings: unknown
   layers: { layerId: string; isDefault: boolean; overrides: unknown }[]
@@ -110,7 +117,8 @@ export function validResearchPropertyDefault(
   try {
     if (property.dataType === 'link') normalizeLinkValue(property, value)
     if (isRangeProperty(property)) normalizeRangeValue(property, value)
-    if (property.dataType === 'date') propertyValueRegistry.date.normalize(value)
+    if (property.dataType === 'date') normalizeDate(value, property.dateResolution)
+    if (property.dataType === 'list') propertyValueRegistry.list.normalize(value)
     return true
   } catch {
     return false

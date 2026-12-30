@@ -4,6 +4,7 @@
 
 - [Overview](#overview)
 - [Build Promotion Strategy](#build-promotion-strategy)
+- [Standalone Workers](#standalone-workers)
 - [SvelteKit 3 Runtime](#sveltekit-3-runtime)
 - [Environment Variables](#environment-variables)
   - [Dynamic Runtime Variables](#dynamic-runtime-variables)
@@ -20,26 +21,71 @@
 
 ## Overview
 
-This application uses a **build promotion architecture** designed for:
+The SvelteKit app uses Cloudflare adapter 10 and the CF CLI. Standalone service
+deployments use the Cloudflare Vite plugin and CF. D1 migrations and the preview schema
+check use CF. Local scripts open Miniflare directly. The app and asset service read
+`cloudflare.resources.jsonc` and `cloudflare.resources.local.jsonc` in their respective
+directories. Update external scripts that reference the old TOML files to use a JSONC
+parser.
 
-- **Consistency**: Same build artifacts across environments
-- **Speed**: No rebuilding for production deployments
-- **Reliability**: Tested builds promoted to production
-- **Efficiency**: Optimized CI/CD with intelligent caching
+Remote D1 file imports and exports use Cloudflare's D1 API. Set `CLOUDFLARE_API_TOKEN`
+with the appropriate D1 permissions for the configured account. A CF login alone does
+not supply this token. Stop the local server before restoring SQLite files. Preview
+imports require confirmation.
+
+The legacy `sql/migrations/schema_aware_migration.sh` reset workflow supports local and
+preview only. Use `bun run db:migration:run:cf:prod` for production migrations.
+
+The development catalogue logo uploader uses the R2 S3 endpoint to preserve immutable
+cache headers and prevent overwrites. Set `CLOUDFLARE_ACCOUNT_ID`, `R2_S3_ACCESS_KEY_ID`
+and `R2_S3_SECRET_ACCESS_KEY` when applying uploads.
+
+CF 1.4 has no public Node API for authenticated binding sessions. The compatibility
+helper in `scripts/cloud/remote.ts` retains Wrangler for remote D1 sessions and
+conditional R2 writes. Hosted asset development still uses Wrangler. The six messaging
+Workers are deferred until a later release (local tag `todo/messaging-cf`).
 
 ## Build Promotion Strategy
 
-### Core Principle
+Build each target separately with `bun run build:cf:preview` or `bun run build:cf:prod`.
+These commands set both the Vite mode and `CLOUDFLARE_ENV`. A plain build has local
+bindings. The generated `.cloudflare/output/v1` tree includes environment-specific
+resources.
 
-Instead of building separately for each environment, we build once for preview and
-promote the same artifacts to production with different runtime configuration.
+The migration scripts select a database ID from the application inventory. Local
+commands use `--local --persist-to .wrangler/state` to keep the existing ledger. The
+cascade check replays private copies of pending files against a schema-only database. It
+checks the pending list again before applying those same copies and verifies the ledger
+afterwards. A failed preflight stops the release.
 
-### Benefits
+The release scripts apply D1 migrations and deploy the asset service. Then
+`scripts/cloud/deploy-worker.ts` copies the build into a private temporary directory,
+checks the account, mode, Worker, database, entrypoint, assets and configured domains,
+and adds current hub domains to the copy. It deploys both refresh consumers before
+calling `cf deploy --prebuilt` there. Use the release scripts for live deployments.
+Running CF directly skips the domain inventory and consumer checks.
 
-- **Faster Deployments**: Production deploys in ~30s vs ~3min
-- **Identical Artifacts**: What you test is what you deploy
-- **Reduced Risk**: No build-time differences between environments
-- **Cost Efficiency**: Less compute time and resources
+## Standalone Workers
+
+Run `bun run worker:check division-refresh preview` from the repository root to build
+and dry-run one target. Replace the service with `location-refresh`, `mtr-refresh`,
+`maintenance-scheduler`, `map-render-service` or `asset-service`. Both `preview` and
+`production` are supported. The `asset-memory-repair` Worker is production-only.
+
+Each Worker has a `cloudflare.config.ts` and its own `.cloudflare/output/v1`. The
+launcher checks a private copy against the requested account, mode, Worker settings and
+bindings before invoking CF with automatic provisioning disabled. Use the existing
+`deploy:*` scripts for uploads. The app release still deploys division and location
+refresh in order. MTR refresh remains a separate operation.
+
+Run `bun run check:standalone` for TypeScript and
+`bun test scripts/cloud/standalone.test.ts` for resource parity with the retained
+Wrangler inventories. The refresh Workers use the application's D1 inventory. Asset
+buckets and queue settings come from the asset service JSONC inventories.
+
+For local assets, `bun run dev:asset-service:simulated` uses local storage and
+`bun run dev:asset-service:local` uses remote R2 bindings. Both listen on loopback port 8790.
+The `dev:asset-service:remote*` commands still run on Cloudflare via Wrangler.
 
 ## SvelteKit 3 Runtime
 
@@ -51,17 +97,19 @@ explicit file extensions.
 
 The Cloudflare adapter no longer provides `event.platform`. The first server hook reads
 native `env` and `waitUntil` from `cloudflare:workers` and exposes the existing service
-binding bundle through `event.locals.platform`. Adapter 8 owns the development binding
-proxy: `HYPE_LOCAL_R2=1` selects `wrangler.local.toml`, and `CLOUDFLARE_ENV` selects the
-named environment through `platformProxy.environment`. The separate Cloudflare Vite
-plugin is no longer used for this application. This bundle is app-owned; its
-`context.waitUntil` member preserves the service API. Remote queries receive
-route-dependent filters as validated arguments rather than reading `event.url`. Custom
-remote form controls must obtain their names from their owning field's `.as(...)`
+binding bundle through `event.locals.platform`. Adapter 10 uses the Cloudflare Vite
+plugin and `cloudflare.config.ts`. The typed configuration reads the shared
+`cloudflare.resources.jsonc` inventory or `cloudflare.resources.local.jsonc` with
+`HYPE_LOCAL_R2=1`. The dev proxy shares `.wrangler/state/v3` with the migration tools.
+Per-server links let the proxy read the selected root `.dev.vars` file and an optional
+exact `HYPE_DEV_STATE` directory without copying their contents. This bundle is
+app-owned; its `context.waitUntil` member preserves the service API. Remote queries
+receive route-dependent filters as validated arguments rather than reading `event.url`.
+Custom remote form controls must obtain their names from their owning field's `.as(...)`
 method, including generated hidden inputs.
 
-Bun applies `patches/@sveltejs%2Fkit@3.1.1.patch` to restore missing client-side
-remote-query return values. SvelteKit 3.1.1 still requires this patch. Remote entry
+Bun applies `patches/@sveltejs%2Fkit@3.7.0.patch` to restore missing client-side
+remote-query return values. SvelteKit 3.7.0 still requires this patch. Remote entry
 points live in `src/lib/api/*.remote.ts`, outside directories named `server`, as
 required by
 [SvelteKit's remote-function rules](https://svelte.dev/docs/kit/remote-functions).
@@ -134,24 +182,27 @@ export const GET = async ({ locals }) => {
 
 ### Configuration Strategy
 
-| Variable Type      | Storage            | Access Method           | Environment         |
-| ------------------ | ------------------ | ----------------------- | ------------------- |
-| **Public**         | `wrangler.toml`    | `platform.env.PUBLIC_*` | All                 |
-| **Worker Secrets** | Cloudflare Secrets | `platform.env.*`        | Preview, Production |
-| **Local Secrets**  | `.dev.vars`        | `platform.env.*`        | Local only          |
+| Variable Type      | Storage                      | Access Method           | Environment         |
+| ------------------ | ---------------------------- | ----------------------- | ------------------- |
+| **Public**         | `cloudflare.resources.jsonc` | `platform.env.PUBLIC_*` | All                 |
+| **Worker Secrets** | Cloudflare Secrets           | `platform.env.*`        | Preview, Production |
+| **Local Secrets**  | `.dev.vars`                  | `platform.env.*`        | Local only          |
 
 ### Variable Types
 
 #### **Public Variables** (Non-sensitive)
 
-Stored in `wrangler.toml` and accessible in both server and client contexts:
+Stored in `cloudflare.resources.jsonc` and accessible in both server and client
+contexts:
 
-```toml
-[vars]
-
-[env.preview.vars]
-
-[env.production.vars]
+```jsonc
+{
+  "vars": {},
+  "env": {
+    "preview": { "vars": {} },
+    "production": { "vars": {} }
+  }
+}
 ```
 
 **Available Public Variables:**
@@ -165,15 +216,9 @@ Stored in `wrangler.toml` and accessible in both server and client contexts:
 
 #### **Secret Variables** (Sensitive)
 
-Uploaded to Cloudflare via `wrangler secret put`:
-
-```bash
-# Upload to preview
-wrangler secret put AUTH_SECRET --env preview
-
-# Upload to production
-wrangler secret put AUTH_SECRET --env production
-```
+Run `bun run auth:secrets:configure preview` or
+`bun run auth:secrets:configure production` for the authentication credentials. The
+Linux helper passes values to CF using an anonymous file in `/dev/shm`.
 
 **Available Secret Variables:**
 
@@ -187,7 +232,7 @@ wrangler secret put AUTH_SECRET --env production
 
 #### **Local Development**
 
-Uses `.dev.vars` for secrets and `wrangler.toml` for public vars:
+Uses `.dev.vars` for secrets and `cloudflare.resources.jsonc` for public vars:
 
 ```bash
 # .dev.vars (gitignored)
@@ -197,7 +242,7 @@ AUTH_SECRET=local-dev-secret
 #### **Configuration Files**
 
 ```
-wrangler.toml                # PUBLIC vars for all environments
+cloudflare.resources.jsonc                # PUBLIC vars for all environments
 .dev.vars                    # SECRET vars for local development only
 .dev.vars.preview            # SECRET reference for preview (upload manually)
 .dev.vars.production         # SECRET reference for production (upload manually)
@@ -205,8 +250,9 @@ wrangler.toml                # PUBLIC vars for all environments
 
 **Key Principles:**
 
-- **Public vars**: Defined in `wrangler.toml`, read at runtime via `platform.env`
-- **Secret vars**: Uploaded to Cloudflare via `wrangler secret put`, accessed via
+- **Public vars**: Defined in `cloudflare.resources.jsonc`, read at runtime via
+  `platform.env`
+- **Secret vars**: Uploaded to Cloudflare via `cf workers secrets update`, accessed via
   `platform.env`
 - **No static imports**: All environment access is dynamic for build promotion
   compatibility
@@ -215,9 +261,10 @@ wrangler.toml                # PUBLIC vars for all environments
 
 Environment selection is handled automatically:
 
-- **Local**: Uses `wrangler.toml` vars section and `.dev.vars`
-- **Preview**: Uses `wrangler.toml` env.preview.vars and Cloudflare secrets
-- **Production**: Uses `wrangler.toml` env.production.vars and Cloudflare secrets
+- **Local**: Uses `cloudflare.resources.jsonc` vars section and `.dev.vars`
+- **Preview**: Uses `cloudflare.resources.jsonc` env.preview.vars and Cloudflare secrets
+- **Production**: Uses `cloudflare.resources.jsonc` env.production.vars and Cloudflare
+  secrets
 
 ## Branch Strategy
 
@@ -230,7 +277,7 @@ preview → main
 
 - **Preview branch**: Shared local development, integration testing and staging. The
   primary `/home/io/code/hype` checkout stays on `preview`.
-- **Main branch**: Production deployment (promotes preview builds).
+- **Main branch**: Build and deploy the approved revision for production.
 - Temporary isolated worktrees may be used for verification and reconciliation;
   completed work returns to `preview`. Feature branches require an explicit request.
 - Local consolidation does not push or deploy. Remote changes still follow the
@@ -253,20 +300,18 @@ The pipeline follows a strict promotion strategy:
 1. **Development**: Work locally on `preview`; use isolated worktrees when needed
 2. **PR Validation**: Build + Test on PR to preview
 3. **Preview Deployment**: Build + Test + Deploy to staging
-4. **Production Promotion**: Deploy cached build to production
+4. **Production Promotion**: Build and deploy the approved revision for production
 
 #### **Preview Deployment** (`preview` branch):
 
 1. **Build** → **Test** → **Deploy Preview**
-2. Caches build artifacts for later promotion
+2. Caches stage-specific build artifacts for validation
 3. Runs full CI/CD pipeline
 
 #### **Production Deployment** (`main` branch):
 
-1. **Deploy Production** (promotes preview build)
-2. Reuses cached build artifacts from preview
-3. Applies production environment variables at runtime
-4. **No rebuilding** - faster and more reliable
+1. Run the production tests on the approved revision.
+2. Build with production bindings and deploy through `bun run deploy:prod`.
 
 #### **Pull Request Validation**:
 
@@ -302,8 +347,10 @@ key: ${{ runner.os }}-deps-${{ hashFiles('package.json', 'bun.lock', 'patches/**
 #### **Build Artifacts Cache**
 
 ```yaml
-path: .svelte-kit
-key: ${{ runner.os }}-build-${{ github.sha }}
+path: |
+  .svelte-kit
+  .cloudflare/output
+key: ${{ runner.os }}-build-${{ inputs.environment }}-${{ github.sha }}
 ```
 
 #### **Test Results Cache**
@@ -317,9 +364,9 @@ key: ${{ runner.os }}-test-${{ github.sha }}
 
 ### Local Development
 
-- **Database**: Local D1 via Wrangler
+- **Database**: Local D1 via Miniflare
 - **Secrets**: `.dev.vars` file
-- **Public Vars**: `wrangler.toml` vars section
+- **Public Vars**: `cloudflare.resources.jsonc` vars section
 - **Domain**: `localhost:5173`
 
 ### Preview Environment
@@ -343,7 +390,7 @@ key: ${{ runner.os }}-test-${{ github.sha }}
 1. **Never in Git**: Secrets never committed to repository
 2. **Environment Isolation**: Separate secrets per environment
 3. **Least Privilege**: Secrets only accessible to authorized workflows
-4. **Rotation Ready**: Easy to update via `wrangler secret put`
+4. **Rotation Ready**: Easy to update via `cf workers secrets update`
 
 ### Guest Accounts and Transactional Email
 
@@ -361,12 +408,12 @@ key: ${{ runner.os }}-test-${{ github.sha }}
   preview, and production configuration.
 - Configure the Google and Facebook OAuth ID/secret pairs together. WeChat remains
   disabled until explicit provider flags and complete credentials are added.
-- Run `bun run auth:secrets:configure` after Wrangler authentication is configured. The
-  script securely prompts for `AUTH_SECRET`, `AUTH_GOOGLE_ID`, and `AUTH_GOOGLE_SECRET`
-  for preview and production. It generates a different `ANONYMOUS_CLEANUP_TOKEN` for
-  each environment and uploads the same value to the app and maintenance-scheduler
-  Workers without printing or storing it. Pass `preview` or `production` to configure
-  only one environment.
+- Run `bun run auth:secrets:configure` after CF authentication is configured. The script
+  securely prompts for `AUTH_SECRET`, `AUTH_GOOGLE_ID`, and `AUTH_GOOGLE_SECRET` for
+  preview and production. It generates a different `ANONYMOUS_CLEANUP_TOKEN` for each
+  environment and uploads the same value to the app and maintenance-scheduler Workers
+  without printing or storing it. Pass `preview` or `production` to configure only one
+  environment.
 - Provision a separate `SCHEDULER_SECRET` in each maintenance-scheduler environment and
   use it as the Bearer credential for manual `POST /run` requests; it must never be
   reused as the application or cleanup token.

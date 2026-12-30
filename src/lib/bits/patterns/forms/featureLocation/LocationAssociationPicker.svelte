@@ -1,11 +1,18 @@
 <script lang="ts">
+// COMPONENTS
+import LocationContactPreview from './LocationContactPreview.svelte'
 // SVELTE
 import { onMount, onDestroy, untrack, tick } from 'svelte'
 import { fade, slide } from 'svelte/transition'
 import { prefersReducedMotion } from 'svelte/motion'
+// ADDRESS
+import { formatFloor } from '#lib/addresses/address3d.js'
+import { areaAddress, commonLevel } from '#lib/locations/venueLevel.js'
 // COMPONENTS
+import VenueTargets from './VenueTargets.svelte'
 import LocationKindField from '../localLocationAddress/LocationKindField.svelte'
 // TAXONOMY
+import { LOCATION_MATCH_KINDS } from '#lib/locations/matchSeed.js'
 import { expandLocationMatchingTypes } from '#lib/locations/taxonomy.js'
 // I18N
 import { getLocaleKey, m } from '#lib/i18n.js'
@@ -106,6 +113,7 @@ let {
   autoAcceptSpecific = false,
   showKindFields = true,
   createNew = false,
+  creationKind,
   markerNumberFor = () => 0,
 }: {
   origin: Result
@@ -114,6 +122,7 @@ let {
   showKindFields?: boolean
   autoAcceptSpecific?: boolean
   createNew?: boolean
+  creationKind?: AssociationKind
   cached?: Result[]
   projectId?: string
   search: (input: AssociationSearchInput) => Promise<AssociationSearchResult>
@@ -141,6 +150,7 @@ const displayKinds = $derived(
     : [...ASSOCIATION_KINDS].reverse()
   ).filter(
     kind =>
+      (createNew || LOCATION_MATCH_KINDS.some(type => type === kind)) &&
       kind !== 'infrastructure' &&
       // Retain an unclassified source for review without offering families as classes.
       (!['built', 'natural'].includes(kind) || kind === origin.kind) &&
@@ -149,7 +159,9 @@ const displayKinds = $derived(
 )
 const initial = untrack((): Result => {
   if (!createNew) return origin
-  const intended = (configuredLocationKinds?.[0] ?? origin.kind) as AssociationKind
+  const intended = (creationKind ??
+    configuredLocationKinds?.[0] ??
+    origin.kind) as AssociationKind
   return {
     id: `custom:${origin.id}:${intended}`,
     kind: intended,
@@ -181,9 +193,7 @@ let kind = $state<AssociationKind>(
   untrack(() => {
     const retained = initial.address.association?.kind ?? initial.kind
     const candidate = retained === 'infrastructure' ? 'built' : retained
-    return !allowedLocationKinds || allowedLocationKinds.includes(candidate)
-      ? candidate
-      : (displayKinds[0] ?? candidate)
+    return displayKinds.includes(candidate) ? candidate : (displayKinds[0] ?? candidate)
   }),
 )
 let names = $state<Record<AssociationKind, Record<string, string>>>({
@@ -292,7 +302,7 @@ const initialCustom =
         !initial.buildingSource,
     ))
 let custom = $state(initialCustom)
-let initialSearchPending = $state(true)
+let interacted = false
 let alreadyMostSpecific = $state(false)
 let autoAcceptTimer: ReturnType<typeof setTimeout> | undefined
 const prefilled = untrack(() => $state.snapshot(names))
@@ -501,7 +511,12 @@ const visibleProvisional = $derived(
 )
 const resultRows = $derived(
   candidates[kind]
-    .filter(row => !visibleProvisional || !sameRecord(row, visibleProvisional))
+    .filter(
+      row =>
+        row.areas?.length ||
+        !visibleProvisional ||
+        !sameRecord(row, visibleProvisional),
+    )
     .sort(
       (a, b) =>
         associationMatch(comparisonOrigin(kind), b).score -
@@ -731,8 +746,11 @@ async function reconcile(value: AssociationKind): Promise<void> {
       (!allowedLocationKinds || allowedLocationKinds.includes(value)) &&
       !found.incomplete &&
       exact.length === 1 &&
+      !exact[0].areas?.length &&
       !matched &&
       !userChoseKind &&
+      !interacted &&
+      !initialCustom &&
       origin.address.association?.mode !== 'manual'
     ) {
       kind = value
@@ -763,6 +781,7 @@ async function reconcile(value: AssociationKind): Promise<void> {
  * @param value Current input text. @returns Nothing; editing invalidates the previous selection.
  */
 function editName(value: string): void {
+  userChoseKind = true
   const selectedKind = kind
   names[selectedKind] = { ...names[selectedKind], [tag]: value }
   requests[selectedKind]++
@@ -883,7 +902,7 @@ function compare(row: Result): void {
   editingPin = null
   userChoseKind = true
   inferred = false
-  if (row.id === provisional[kind]?.id) {
+  if (row.id === provisional[kind]?.id && !row.identity?.areaIds) {
     custom = true
     matched = null
     choices = null
@@ -913,10 +932,16 @@ function compare(row: Result): void {
       $state.snapshot(originalAddress),
     ),
   }
+  if (row.identity?.areaIds?.length)
+    matched.address = areaAddress(
+      $state.snapshot(matched.address),
+      commonLevel(row.areas ?? [], row.identity.areaIds),
+    )
   choices = defaultAddressChoices(
     $state.snapshot(originalAddress),
     $state.snapshot(matched.address),
   )
+  if (row.identity?.areaIds?.length) choices.floor = 'location'
   moveMarker = Boolean(row.address.coordinates)
   hoveredCandidate = focusedCandidate = null
   onPreview?.(row)
@@ -973,6 +998,8 @@ function accept(manual = false): void {
     target && choices
       ? $state.snapshot(reviewedAddress)
       : $state.snapshot(custom && target ? target.address : originalAddress)
+  if (target?.identity?.areaIds?.length && target.areas)
+    address = areaAddress(address, commonLevel(target.areas, target.identity.areaIds))
   const customPosition = manual ? undefined : customPins[selectedPin.id]
   const mode =
     selectedKind === 'address'
@@ -1041,6 +1068,8 @@ function accept(manual = false): void {
     address,
     source: target?.source,
     identity: target?.identity,
+    areas: target?.areas,
+    contacts: target?.contacts,
     buildingSource: target?.buildingSource,
     // Using a record retains its identity even when the Feature pin is adjusted.
     localKind: target?.source ? undefined : selectedKind,
@@ -1058,6 +1087,7 @@ function groupText(
     addressName(
       addressComponentValue(address, locale, ADDRESS_CHOICE_GROUPS[group][0]),
       locale,
+      group === 'building' || group === 'premises',
     ) || '—'
   )
 }
@@ -1226,6 +1256,14 @@ function measureSpace(node: HTMLDivElement): { destroy: () => void } {
     },
   }
 }
+/** Keep manual edits authoritative even when a previously started search completes.
+ * @returns Nothing.
+ */
+function takeControl(): void {
+  interacted = true
+  alreadyMostSpecific = false
+  clearTimeout(autoAcceptTimer)
+}
 onMount(() => {
   try {
     selectorExpanded = localStorage.getItem(selectorPreferenceKey) !== 'false'
@@ -1233,7 +1271,9 @@ onMount(() => {
     /* New users and unavailable storage keep the expanded guide. */
   }
   const initialSearches: Promise<void>[] = []
-  // Discover establishment alternatives for address origins too, before revealing match scores.
+  // Reveal the picker immediately. Only fast, complete evidence may skip an untouched review.
+  const started = performance.now()
+  // Discover establishment alternatives for address origins too, updating scores in place.
   for (const value of displayKinds)
     if (
       value !== 'address' &&
@@ -1251,6 +1291,8 @@ onMount(() => {
     )
     if (
       autoAcceptSpecific &&
+      !interacted &&
+      performance.now() - started < 300 &&
       complete &&
       !initialCustom &&
       origin.kind !== 'address' &&
@@ -1269,9 +1311,9 @@ onMount(() => {
     ) {
       alreadyMostSpecific = true
       autoAcceptTimer = setTimeout(() => {
-        if (alive) accept()
+        if (alive && !interacted) accept()
       }, 250)
-    } else initialSearchPending = false
+    }
   })
   if (
     !initialCustom &&
@@ -1508,6 +1550,22 @@ const nameHelpId = $props.id()
             : 'text-[10px]'}"
         >
           <span>{locationKindLabel(kind)}</span>
+          {#if nameTarget.areas?.length && nameTarget.identity?.areaIds}
+            <span data-area-selection>
+              {nameTarget.areas
+                .filter(area => nameTarget?.identity?.areaIds?.includes(area.id))
+                .map(area =>
+                  [
+                    localizedName(area.names, getLocaleKey()) ||
+                      Object.values(area.names)[0],
+                    area.level ? formatFloor(area.level, getLocaleKey()) : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · '),
+                )
+                .join(' · ') || 'Whole venue'}
+            </span>
+          {/if}
           {#if proposal && nameTarget.taxonomyLabel}
             <span>{nameTarget.taxonomyLabel}</span>
           {/if}
@@ -1524,6 +1582,9 @@ const nameHelpId = $props.id()
             >
           {/if}
         </div>
+        {#if !proposal && nameTarget.contacts}
+          <LocationContactPreview contacts={nameTarget.contacts} />
+        {/if}
         {#if proposal &&
           getAddressDisplay(nameTarget.address, getLocaleKey(), [], nameTarget.kind)}
           <p class="text-muted-foreground text-sm break-words whitespace-normal">
@@ -1618,40 +1679,21 @@ const nameHelpId = $props.id()
   {/if}
 {/snippet}
 
-{#if initialSearchPending}
-  <section class="bg-panel flex min-h-0 flex-1 flex-col" aria-busy="true">
-    {#if showHeading}
-      <LocationAssociationHeading />
-    {/if}
-    <div
-      role="status"
-      class="text-muted-foreground flex min-h-40 flex-1 items-center justify-center gap-3 px-6 py-8 text-sm"
-    >
-      {#if alreadyMostSpecific}
-        <CheckIcon aria-hidden="true" class="text-primary size-5 shrink-0" />
-      {:else}
-        <LoaderIcon
-          aria-hidden="true"
-          class="text-primary size-5 shrink-0 motion-safe:animate-spin"
-        />
-      {/if}
-      <span
-        >{alreadyMostSpecific
-          ? m.association_already_specific()
-          : m.association_finding_specific()}</span
-      >
-    </div>
-  </section>
-{/if}
 <section
-  class={initialSearchPending
-    ? 'hidden'
-    : kind === 'building_part'
-      ? 'bg-panel flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain'
-      : 'bg-panel flex min-h-0 flex-1 flex-col overflow-hidden'}
-  inert={initialSearchPending}
+  class={kind === 'building_part'
+    ? 'bg-panel flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain'
+    : 'bg-panel flex min-h-0 flex-1 flex-col overflow-hidden'}
+  onpointerdowncapture={takeControl}
+  onkeydowncapture={takeControl}
+  oninputcapture={takeControl}
+  onclickcapture={takeControl}
   data-location-association-picker
 >
+  {#if alreadyMostSpecific}
+    <p role="status" class="text-muted-foreground px-4 py-2 text-sm">
+      {m.association_already_specific()}
+    </p>
+  {/if}
   {#if showKindFields}
     <div class="grid gap-4 p-4 sm:grid-cols-2">
       <LocationKindField
@@ -1659,7 +1701,7 @@ const nameHelpId = $props.id()
         allowPartCreation={true}
         allowedKinds={displayKinds}
         onChange={next => {
-          if (next !== 'unknown') selectKind(next)
+          if (next !== 'unknown' && next !== 'area') selectKind(next)
         }}
       />
     </div>
@@ -2037,11 +2079,15 @@ const nameHelpId = $props.id()
                       >{addressName(
                         row.names[tag] || Object.values(row.names).find(Boolean) || '',
                         getLocaleKey(),
+                        row.kind === 'building' || row.kind === 'premises',
                       )}</span
                     ><span class="text-muted-foreground block text-xs"
                       >{getAddressDisplay(row.address, getLocaleKey())}</span
-                    ></span
-                  ><span
+                    >
+                    {#if row.contacts}
+                      <LocationContactPreview result contacts={row.contacts} />
+                    {/if}
+                  </span><span
                     class="grid shrink-0 justify-items-end gap-1 text-right"
                     data-association-result-meta
                   >
@@ -2090,6 +2136,17 @@ const nameHelpId = $props.id()
                     </span>
                   </span>
                 </button>
+                {#if row.areas?.length && row.identity}
+                  {@const identity = row.identity}
+                  <VenueTargets
+                    areas={row.areas}
+                    initial={identity.locationId === origin.identity?.locationId
+                      ? origin.identity.areaIds
+                      : undefined}
+                    onChoose={areaIds =>
+                      compare({ ...row, identity: { ...identity, areaIds } })}
+                  />
+                {/if}
               {/each}
               {#if !resultRows.length && completedEmpty[kind]}
                 <div

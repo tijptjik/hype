@@ -221,3 +221,55 @@ it('bounds primed Feature statistics and calculates evicted rows without retaini
   expect(calculate).toHaveBeenCalledOnce()
   expect([...retained.keys()]).toEqual(keys)
 })
+
+it('uses normalized visible index fields without relying on a populated panel cache', () => {
+  const input = params('normalized')
+  input.appCtx.cache.layer.clear()
+  input.appCtx.cache.property.clear()
+  input.feature.properties = [
+    {
+      propertyId: 'genre',
+      property: { id: 'genre', key: 'Genre', type: 'classifier' },
+    },
+    {
+      propertyId: 'isbn',
+      property: { id: 'isbn', key: 'ISBN', type: 'specifier', audience: 'internal' },
+    },
+    {
+      propertyId: 'awards',
+      property: { id: 'awards', key: 'Awards', type: 'specifier' },
+      i18n: { en: { value: 'One\nTwo' } },
+    },
+    {
+      propertyId: 'book',
+      property: {
+        id: 'book',
+        key: 'Book',
+        type: 'specifier',
+        dataType: 'link',
+        cardinality: 'one',
+      },
+      valueJson: JSON.stringify({
+        version: 1,
+        items: [{ id: 'book', url: 'https://example.com', label: { en: 'Read' } }],
+      }),
+    },
+  ] as unknown as Feature['properties']
+  const { category, freeform } = getCachedFeatureRowModel(input).stats
+  expect(category).toEqual({ Genre: false })
+  expect(freeform).toEqual({ 'Awards : One\nTwo': true, 'Book : Read': true })
+})
+
+it('keeps localized establishment and address separate and falls back for other kinds', () => {
+  const input = params('venue')
+  Object.assign(input.feature, {
+    locationKind: 'establishment',
+    locationNames: { en: '10 Chancery Lane Gallery' },
+  })
+  input.feature.i18n!.en!.displayAddress = '10 Chancery Lane, Central'
+  expect(getCachedFeatureRowModel(input).description).toBe(
+    '10 Chancery Lane Gallery · 10 Chancery Lane, Central',
+  )
+  input.feature.locationKind = 'building'
+  expect(getCachedFeatureRowModel(input).description).toBe('10 Chancery Lane, Central')
+})

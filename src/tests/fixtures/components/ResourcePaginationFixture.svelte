@@ -44,7 +44,7 @@ function next(): void {
 <div
   data-requests={requests}
   data-count={entities.length}
-  style="height:600px;display:flex;flex-direction:column;width:1000px"
+  style="height: 600px; display: flex; flex-direction: column; width: 1000px;"
 >
   <ResourceIndex
     resource={FirstClassResource.location}
@@ -54,12 +54,12 @@ function next(): void {
     onNearEnd={next}
   >
     {#snippet row(entity)}
-      <div data-row={entity.id} style="height:72px;background:#ddd">
+      <div data-row={entity.id} style="height: 72px; background: #ddd;">
         Location {entity.id}
       </div>
     {/snippet}
     {#snippet card(entity)}
-      <div data-row={entity.id} style="height:396px;background:#ddd">
+      <div data-row={entity.id} style="height: 396px; background: #ddd;">
         Location {entity.id}
       </div>
     {/snippet}

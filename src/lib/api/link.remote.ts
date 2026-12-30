@@ -15,13 +15,14 @@ import { fetchLinkTitle } from '#lib/server/link-title.js'
 export const getLinkTitle = guardedQuery(
   z.object({
     url: z.string().url().max(2048),
+    siteOnly: z.boolean().optional(),
     meta: z.object({ isAdminRequest: z.literal(true) }),
   }),
   async (params, ctx) => {
     if (!ctx.user || ctx.user.isAnonymous)
       throw error(401, 'Sign in to look up link titles')
     try {
-      return await fetchLinkTitle(params.url)
+      return await fetchLinkTitle(params.url, params.siteOnly)
     } catch {
       return null
     }

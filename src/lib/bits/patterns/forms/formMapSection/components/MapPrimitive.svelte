@@ -23,10 +23,12 @@ type Props = {
   onLocationCandidateSelect?: (id: string) => void
   coordinates: number[]
   coordinateTransitionPending?: boolean
+  editorSize?: { width: number; height: number }
   premisesMapId?: string
   initialZoom?: number
   initialCenter?: [number, number] | null
   addressMeta: AddressMeta | null
+  markerClickTolerance?: number
   draggable?: boolean
   draggingLocked?: boolean
   onCoordinateChange?: (coordinates: number[]) => void
@@ -42,11 +44,13 @@ let {
   locationCandidates = [],
   onLocationCandidateSelect,
   coordinates,
+  editorSize,
   coordinateTransitionPending = false,
   initialCenter = null,
   premisesMapId,
   initialZoom = 20,
   addressMeta,
+  markerClickTolerance,
   draggable = false,
   draggingLocked = false,
   onCoordinateChange,
@@ -72,12 +76,14 @@ const mapProps = $derived({
   onLocationCandidateSelect,
   coordinates,
   coordinateTransitionPending,
+  editorSize,
   freezeForResize: resizeState?.active ?? false,
   initialCenter,
   initialZoom,
   premisesMapId,
   addressMeta,
   mapStyleCode,
+  markerClickTolerance,
   draggable,
   draggingLocked,
   initialCollapsed,

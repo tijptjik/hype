@@ -103,9 +103,7 @@ export type FacadePin = {
   floorLabel?: string
 }
 export type RecorderPin =
-  | InteriorPin
-  | FacadePin
-  | { realm: 'exterior'; point: MapPoint }
+  InteriorPin | FacadePin | { realm: 'exterior'; point: MapPoint }
 export type RecorderPlacement = {
   spatialRealm: SpatialRealm | null
   locationId: string | null

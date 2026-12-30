@@ -48,9 +48,13 @@ const facts = LocationFactsSchema.parse({
 
 /** Arrange a live linked Feature with the same stale discovery-placement flag as the reported record.
  * @param mode Explicit manual placement or copied discovery evidence.
+ * @param legacyOverride Seed a customization predating Organisation storage.
  * @returns Isolated lifecycle database and prepared propagation input.
  */
-async function setup(mode: 'manual' | 'unlinked' = 'unlinked') {
+async function setup(
+  mode: 'manual' | 'unlinked' = 'unlinked',
+  legacyOverride: boolean | 'address' = false,
+) {
   const f = lifecycleFixture(true)
   stores.push(f)
   f.sqlite.exec(`ALTER TABLE organisation ADD COLUMN settings TEXT NOT NULL DEFAULT '{}';
@@ -97,6 +101,26 @@ async function setup(mode: 'manual' | 'unlinked' = 'unlinked') {
     }),
     'f',
   )
+  if (legacyOverride === 'address') {
+    f.sqlite.prepare('UPDATE featureLocation SET acceptedOverrides=?').run(
+      JSON.stringify({
+        location: {
+          mode: 'override',
+          scope: 'address',
+          value: {
+            geometry: oldGeometry,
+            address: {
+              ...emptyFeatureAddress().source,
+              fallbackDisplay: { en: 'Shop G07, Barrack Block' },
+            },
+          },
+        },
+      }),
+    )
+  } else if (legacyOverride)
+    f.sqlite.exec(
+      `UPDATE featureLocation SET acceptedOverrides='{"names":{"en":{"mode":"override","value":"Private"}}}'`,
+    )
   await f.initialize()
   return {
     ...f,
@@ -111,51 +135,78 @@ async function setup(mode: 'manual' | 'unlinked' = 'unlinked') {
   }
 }
 
-it('updates the marker, accepted pin, address and history under explicit follow policy', async () => {
-  const f = await setup()
-  const before = await readCurrentFeatureRevision(f.db, {
-    featureId: 'f',
-    guard: sql`1`,
+it.each(['explicit', 'default'])(
+  'updates the marker, accepted pin, address and history under %s follow policy',
+  async mode => {
+    const f = await setup()
+    if (mode === 'default') f.sqlite.exec('UPDATE project SET locationPolicy=NULL')
+    const before = await readCurrentFeatureRevision(f.db, {
+      featureId: 'f',
+      guard: sql`1`,
+    })
+    const prepared = await prepareStaffLocationPropagation(f.db, f.input)
+    expect(
+      await executeRevisionBatch(f.db, prepared.guard, prepared.statements),
+    ).not.toBeNull()
+    const after = await readCurrentFeatureRevision(f.db, {
+      featureId: 'f',
+      guard: sql`1`,
+    })
+    expect(after?.content.placement.geometry).toEqual(geometry)
+    expect(after?.content.placement.location?.acceptedGeometry).toEqual(geometry)
+    expect(after?.content.placement.addressMeta?.address).toMatchObject({
+      coordinates: null,
+    })
+    expect(after?.content.placement.addressMeta?.address).not.toHaveProperty(
+      'markerCoordinates',
+    )
+    expect(
+      after?.content.placement.location?.acceptancePolicy?.locationMode,
+    ).toBeUndefined()
+    expect(
+      after?.content.placement.location?.acceptancePolicy?.locationSharedRevision,
+    ).toBe('staff')
+    expect(after?.content.translations.en.title).toEqual(
+      before?.content.translations.en.title,
+    )
+    expect(after?.state).toEqual(before?.state)
+    expect(after?.revisionId).not.toBe(before?.revisionId)
+    expect(
+      f.sqlite
+        .prepare(`SELECT c.reason FROM featureRevision r
+      JOIN revisionChangeSet c ON c.id=r.changeSetId WHERE r.id=?`)
+        .get(after?.revisionId ?? '')?.reason,
+    ).toBe('Staff updated location')
+    expect(
+      f.sqlite.prepare('SELECT count(*) n FROM featureRevisionProposal').get()?.n,
+    ).toBe(0)
+    expect(
+      f.sqlite.prepare('SELECT status FROM locationRefreshItem').get()?.status,
+    ).toBe('processed')
+  },
+)
+
+it('keeps legacy link overrides while accepting new shared facts', async () => {
+  const f = await setup('unlinked', true)
+  f.sqlite.exec('UPDATE project SET locationPolicy=NULL')
+  const prepared = await prepareStaffLocationPropagation(f.db, {
+    ...f.input,
+    fields: ['names'],
+    facts: { ...facts, names: { en: 'Shared' } },
   })
-  const prepared = await prepareStaffLocationPropagation(f.db, f.input)
   expect(
     await executeRevisionBatch(f.db, prepared.guard, prepared.statements),
   ).not.toBeNull()
-  const after = await readCurrentFeatureRevision(f.db, {
+  const accepted = await readCurrentFeatureRevision(f.db, {
     featureId: 'f',
     guard: sql`1`,
   })
-  expect(after?.content.placement.geometry).toEqual(geometry)
-  expect(after?.content.placement.location?.acceptedGeometry).toEqual(geometry)
-  expect(after?.content.placement.addressMeta?.address).toMatchObject({
-    coordinates: null,
+  expect(accepted?.content.placement.location?.acceptedOverrides).toMatchObject({
+    names: { en: { mode: 'override', value: 'Private' } },
   })
-  expect(after?.content.placement.addressMeta?.address).not.toHaveProperty(
-    'markerCoordinates',
-  )
   expect(
-    after?.content.placement.location?.acceptancePolicy?.locationMode,
-  ).toBeUndefined()
-  expect(
-    after?.content.placement.location?.acceptancePolicy?.locationSharedRevision,
-  ).toBe('staff')
-  expect(after?.content.translations.en.title).toEqual(
-    before?.content.translations.en.title,
-  )
-  expect(after?.state).toEqual(before?.state)
-  expect(after?.revisionId).not.toBe(before?.revisionId)
-  expect(
-    f.sqlite
-      .prepare(`SELECT c.reason FROM featureRevision r
-      JOIN revisionChangeSet c ON c.id=r.changeSetId WHERE r.id=?`)
-      .get(after?.revisionId ?? '')?.reason,
-  ).toBe('Staff updated location')
-  expect(
-    f.sqlite.prepare('SELECT count(*) n FROM featureRevisionProposal').get()?.n,
-  ).toBe(0)
-  expect(f.sqlite.prepare('SELECT status FROM locationRefreshItem').get()?.status).toBe(
-    'processed',
-  )
+    accepted?.content.placement.location?.acceptancePolicy?.factsSharedFields,
+  ).toContainEqual({ field: 'names', revision: 'staff' })
 })
 
 it('retains an explicitly manual marker', async () => {
@@ -246,9 +297,63 @@ it.each(['source-policy-reconcile', 'location-editor'])(
   },
 )
 
-it('keeps a changed marker pinned and the refresh pending under default community review', async () => {
+it.each(['fixed', 'review'] as const)(
+  'applies an eligible marker while identity is %s',
+  async establishment => {
+    const f = await setup()
+    f.sqlite.prepare('UPDATE project SET locationPolicy=?').run(
+      JSON.stringify({
+        version: 1,
+        coordinates: { mode: 'follow' },
+        address: 'follow',
+        unit: 'follow',
+        establishment,
+        sameSources: true,
+      }),
+    )
+    const prepared = await prepareStaffLocationPropagation(f.db, {
+      ...f.input,
+      fields: ['location', 'names'],
+      facts: { ...facts, names: { en: 'Incoming' } },
+    })
+    expect(
+      await executeRevisionBatch(f.db, prepared.guard, prepared.statements),
+    ).not.toBeNull()
+    const link = (await readCurrentFeatureRevision(f.db, {
+      featureId: 'f',
+      guard: sql`1`,
+    }))!.content.placement.location!
+    expect(link.acceptedGeometry).toEqual(geometry)
+    expect(link.acceptancePolicy?.factsSharedFields).toEqual([])
+    expect(link.acceptedOverrides.names).toBeUndefined()
+    expect(
+      f.sqlite.prepare('SELECT status FROM locationRefreshItem').get()?.status,
+    ).toBe(establishment === 'fixed' ? 'processed' : 'pending')
+  },
+)
+
+it('holds a new website under Review even with legacy empty-field consent', async () => {
   const f = await setup()
-  f.sqlite.exec('UPDATE project SET locationPolicy=NULL')
+  f.sqlite.exec(
+    "UPDATE project SET locationPolicy=json_set(locationPolicy,'$.communications','review','$.acceptMissing',json('true'))",
+  )
+  const prepared = await prepareStaffLocationPropagation(f.db, {
+    ...f.input,
+    fields: ['websites'],
+    facts: { ...facts, websites: ['https://example.org'] },
+  })
+  expect(
+    await executeRevisionBatch(f.db, prepared.guard, prepared.statements),
+  ).not.toBeNull()
+  expect(f.sqlite.prepare('SELECT status FROM locationRefreshItem').get()?.status).toBe(
+    'pending',
+  )
+})
+it('keeps a changed marker pinned and the refresh pending under explicit community review', async () => {
+  const f = await setup()
+  f.sqlite.exec(
+    `UPDATE project SET locationPolicy='{"version":1,"coordinates":{"mode":"review"},"address":"review","unit":"review","establishment":"review","sameSources":true}'`,
+  )
   const before = await readCurrentFeatureRevision(f.db, {
     featureId: 'f',
     guard: sql`1`,
@@ -322,10 +427,43 @@ async function addConsumer(
   })
 }
 
-it('accepts a community identity for all Projects in the Organisation and retires only its matching customization', async () => {
+it('allows the author to save without granting automatic adoption to a sibling project', async () => {
+  const f = await setup()
+  await addConsumer(f, 'sibling')
+  f.sqlite.exec(
+    `UPDATE project SET locationPolicy='{"version":1,"coordinates":{"mode":"review"},"address":"review","unit":"review","establishment":"review","sameSources":true}'`,
+  )
+  const prepared = await prepareStaffLocationPropagation(f.db, {
+    ...f.input,
+    authorOrganisation: { id: 'org', featureId: 'f', revision: null, overrides: {} },
+  })
+  expect(
+    await executeRevisionBatch(f.db, prepared.guard, prepared.statements),
+  ).not.toBeNull()
+  const author = await readCurrentFeatureRevision(f.db, {
+    featureId: 'f',
+    guard: sql`1`,
+  })
+  const sibling = await readCurrentFeatureRevision(f.db, {
+    featureId: 'sibling',
+    guard: sql`1`,
+  })
+  expect(author?.content.placement.geometry).toEqual(geometry)
+  expect(
+    sibling?.content.placement.location?.acceptancePolicy?.locationSharedRevision,
+  ).toBeUndefined()
+  expect(f.sqlite.prepare('SELECT status FROM locationRefreshItem').get()?.status).toBe(
+    'pending',
+  )
+})
+
+it('follows community identity while preserving Organisation customizations and sibling review', async () => {
   const f = await setup()
   await addConsumer(f, 'sibling')
   await addConsumer(f, 'outsider', 'other-org')
+  f.sqlite.exec(
+    `UPDATE project SET locationPolicy='{"version":1,"coordinates":{"mode":"review"},"address":"review","unit":"review","establishment":"review","sameSources":true}' WHERE id='sibling'`,
+  )
   f.sqlite.prepare('INSERT INTO organisationLocation VALUES(?,?,?,?,?,?,?,?)').run(
     'org-before',
     'org',
@@ -347,30 +485,31 @@ it('accepts a community identity for all Projects in the Organisation and retire
   expect(
     await executeRevisionBatch(f.db, prepared.guard, prepared.statements),
   ).not.toBeNull()
-  for (const id of ['f', 'sibling']) {
-    const accepted = await readCurrentFeatureRevision(f.db, {
-      featureId: id,
-      guard: sql`1`,
-    })
-    expect(
-      accepted?.content.placement.location?.acceptancePolicy?.factsSharedFields,
-    ).toContainEqual({ field: 'names', revision: 'staff' })
-    expect(accepted?.content.placement.location?.acceptedOverrides).toEqual({
-      branchId: { mode: 'override', value: '0012' },
-    })
-  }
+  const accepted = await readCurrentFeatureRevision(f.db, {
+    featureId: 'f',
+    guard: sql`1`,
+  })
+  expect(
+    accepted?.content.placement.location?.acceptancePolicy?.factsSharedFields,
+  ).toContainEqual({ field: 'names', revision: 'staff' })
+  expect(accepted?.content.placement.location?.acceptedOverrides).toEqual({
+    names: { en: { mode: 'override', value: 'Private name' } },
+    branchId: { mode: 'override', value: '0012' },
+  })
   const sibling = await readCurrentFeatureRevision(f.db, {
     featureId: 'sibling',
     guard: sql`1`,
   })
-  expect(sibling?.content.translations.en.title.value).toBe('Community name')
+  expect(
+    sibling?.content.placement.location?.acceptancePolicy?.factsSharedFields,
+  ).toBeUndefined()
   const outsider = await readCurrentFeatureRevision(f.db, {
     featureId: 'outsider',
     guard: sql`1`,
   })
   expect(
     outsider?.content.placement.location?.acceptancePolicy?.factsSharedFields,
-  ).toBeUndefined()
+  ).toContainEqual({ field: 'names', revision: 'staff' })
   expect(
     JSON.parse(
       String(
@@ -381,9 +520,12 @@ it('accepts a community identity for all Projects in the Organisation and retire
           .get('org')?.overrides,
       ),
     ),
-  ).toEqual({ branchId: { mode: 'override', value: '0012' } })
+  ).toEqual({
+    names: { en: { mode: 'override', value: 'Private name' } },
+    branchId: { mode: 'override', value: '0012' },
+  })
   expect(f.sqlite.prepare('SELECT count(*) n FROM organisationLocation').get()?.n).toBe(
-    2,
+    1,
   )
 })
 
@@ -459,6 +601,36 @@ async function reviewFixture() {
   }
 }
 
+it('limits automatic community acceptance to the assessed Feature and retains pending sibling decisions', async () => {
+  const f = await reviewFixture()
+  const sibling = await proposeFeatureLocationAdoption(f.db, {
+    featureId: 'sibling',
+    projectId: 'sibling',
+    candidateRevisionId: 'candidate',
+  })
+  if (!sibling) throw new Error('Missing sibling proposal')
+  const result = await applyLocationAdoptionGroup(f.db, {
+    ...f.decision,
+    mode: 'automatic',
+  })
+  expect(result.status).toBe('applied')
+  const accepted = await readCurrentFeatureRevision(f.db, {
+    featureId: 'f',
+    guard: sql`1`,
+  })
+  expect(accepted?.content.placement.location?.locationRevisionId).toBe('candidate')
+  const retained = await readCurrentFeatureRevision(f.db, {
+    featureId: 'sibling',
+    guard: sql`1`,
+  })
+  expect(retained?.content.placement.location?.locationRevisionId).toBe('position-v1')
+  expect(
+    f.sqlite
+      .prepare('SELECT locationDecision FROM locationAdoptionProposal WHERE id=?')
+      .get(sibling.proposal.id)?.locationDecision,
+  ).toBeNull()
+})
+
 it('accepts a reviewed source change across the Organisation in one transaction', async () => {
   const f = await reviewFixture()
   const result = await applyLocationAdoptionGroup(f.db, {
@@ -508,7 +680,7 @@ it('Keep current authors an Organisation customization and aligns its consumers'
   }
 })
 
-it('rolls back Organisation override retirement with every consumer when a later write fails', async () => {
+it('rolls back automatic adoption with every consumer when a later write fails', async () => {
   const f = await setup()
   await addConsumer(f, 'sibling')
   f.sqlite
@@ -681,7 +853,7 @@ it('Keep current suppresses newly supplied fields and locales that were previous
   expect(retained.names['zh-Hant']).toEqual({ mode: 'clear' })
 })
 
-it('retains the author override until a later revision accepts that field only', async () => {
+it('retains the author override across later community revisions', async () => {
   const f = await setup()
   f.sqlite.exec(
     "INSERT INTO hub VALUES('core','core'); CREATE TABLE locationSharedRevision(id TEXT PRIMARY KEY,locationId TEXT,previousRevisionId TEXT,sourceRevisionId TEXT,corrections TEXT,actorId TEXT,createdAt TEXT,provenance TEXT); INSERT INTO locationSharedRevision VALUES('staff','place',NULL,'facts-v1','{}','staff','now','{}');",
@@ -716,7 +888,12 @@ it('retains the author override until a later revision accepts that field only',
     ...f.input,
     facts: { ...facts, phoneNumber: ['+85221234567'] },
     fields: ['phoneNumber'],
-    authorOrganisation: { id: 'org', revision: 'author-choice', overrides },
+    authorOrganisation: {
+      id: 'org',
+      featureId: 'f',
+      revision: 'author-choice',
+      overrides,
+    },
   })
   expect(
     await executeRevisionBatch(f.db, authored.guard, authored.statements),
@@ -734,9 +911,7 @@ it('retains the author override until a later revision accepts that field only',
   })
   expect(await executeRevisionBatch(f.db, later.guard, later.statements)).not.toBeNull()
   const next = await readCurrentFeatureRevision(f.db, { featureId: 'f', guard: sql`1` })
-  expect(next?.content.placement.location?.acceptedOverrides).toEqual({
-    brands: { mode: 'clear' },
-  })
+  expect(next?.content.placement.location?.acceptedOverrides).toEqual(overrides)
 })
 
 it('commits an Organisation correction and its Feature adoption after advancing the head', async () => {
@@ -799,3 +974,97 @@ it('replicates mobility through the same accepted field pins and Feature history
     after?.content.placement.location?.acceptancePolicy?.factsSharedFields,
   ).toContainEqual({ field: 'accessibility', revision: 'staff' })
 })
+
+it('saves sparse link policy with a version fence and releases only a changed automatic value', async () => {
+  const f = await setup('unlinked', true)
+  const { saveLinkPolicy } = await import('#lib/db/services/featureSyncPolicy.js')
+  const read = () => readCurrentFeatureRevision(f.db, { featureId: 'f', guard: sql`1` })
+  const original = (await read())!.content.placement.location!
+  const command = {
+    featureId: 'f',
+    projectId: 'project',
+    actorId: 'staff',
+    version: original.associationVersion,
+    custom: { community: { establishment: 'replace' as const }, saanseoi: {} },
+  }
+  expect(await saveLinkPolicy(f.db, command)).toBeTruthy()
+  const saved = (await read())!.content.placement.location!
+  expect(saved.acceptancePolicy).toMatchObject({
+    nameMode: 'independent',
+    linkRules: { community: { establishment: 'replace' } },
+  })
+  expect(saved.acceptancePolicy?.linkRules).toEqual({
+    community: { establishment: 'replace' },
+  })
+  expect(saved.acceptedOverrides).toEqual(original.acceptedOverrides)
+  expect(await saveLinkPolicy(f.db, command)).toBeNull()
+  const prepared = await prepareStaffLocationPropagation(f.db, {
+    ...f.input,
+    fields: ['names'],
+    facts: { ...facts, names: { en: 'Community' } },
+  })
+  expect(
+    await executeRevisionBatch(f.db, prepared.guard, prepared.statements),
+  ).not.toBeNull()
+  const accepted = (await read())!.content.placement.location!
+  expect(accepted.acceptedOverrides.names).toBeUndefined()
+  expect(
+    await saveLinkPolicy(f.db, {
+      ...command,
+      version: accepted.associationVersion,
+      custom: {},
+    }),
+  ).toBeTruthy()
+  expect(
+    (await read())!.content.placement.location!.acceptancePolicy?.linkRules,
+  ).toBeUndefined()
+})
+
+it.each(['fixed', 'follow', 'replace'] as const)(
+  'applies a future Community address choice of %s independently of the Bookazine marker',
+  async address => {
+    const f = await setup('unlinked', 'address')
+    const { saveLinkPolicy } = await import('#lib/db/services/featureSyncPolicy.js')
+    const read = async () =>
+      (await readCurrentFeatureRevision(f.db, { featureId: 'f', guard: sql`1` }))!
+        .content.placement.location!
+    const original = await read()
+    expect(
+      await saveLinkPolicy(f.db, {
+        featureId: 'f',
+        projectId: 'project',
+        actorId: 'staff',
+        version: original.associationVersion,
+        custom: {
+          community: { address, coordinates: { mode: 'follow' } },
+          saanseoi: { address: 'review' },
+        },
+      }),
+    ).toBeTruthy()
+    expect((await read()).acceptedOverrides).toEqual(original.acceptedOverrides)
+    const prepared = await prepareStaffLocationPropagation(f.db, {
+      ...f.input,
+      facts: {
+        ...facts,
+        location: {
+          geometry: LocationFactsSchema.shape.location.shape.geometry.parse(geometry),
+          address: {
+            ...emptyFeatureAddress().source,
+            fallbackDisplay: { en: '10 Hollywood Road' },
+          },
+        },
+      },
+    })
+    expect(
+      await executeRevisionBatch(f.db, prepared.guard, prepared.statements),
+    ).not.toBeNull()
+    const accepted = await read()
+    expect(accepted.acceptedGeometry).toEqual(geometry)
+    if (address !== 'replace')
+      expect(accepted.acceptedOverrides.location).toMatchObject({
+        scope: 'address',
+        value: { address: { fallbackDisplay: { en: 'Shop G07, Barrack Block' } } },
+      })
+    else expect(accepted.acceptedOverrides.location).toBeUndefined()
+  },
+)

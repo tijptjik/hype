@@ -40,73 +40,25 @@ Ensure you have:
 
 - Cloudflare account with Workers access
 - GitHub repository with appropriate permissions
-- Wrangler CLI installed locally
+- Repository dependencies installed with `bun install --frozen-lockfile`
 - Bun runtime installed
 
 ### 2. Create Cloudflare Resources
 
-#### Create D1 Databases
-
-```sh
-# Authenticate with Cloudflare
-bun wrangler login
-
-# Create production database
-bun wrangler d1 create hype-db-prod
-
-# Create preview database
-bun wrangler d1 create hype-db-preview
-```
+Use the Cloudflare dashboard to provision `hype-db-preview` and `hype-db-prod` only when
+bringing up a new account. Existing deployments reuse their database IDs.
 
 ### 3. Configure Database IDs
 
-Update `wrangler.toml` with the database IDs returned from the create commands:
-
-```toml
-# Production environment
-[[env.production.d1_databases]]
-binding = "DB"
-database_name = "hype-db-prod"
-database_id = "YOUR_PROD_DATABASE_ID"
-
-# Preview environment
-[[env.preview.d1_databases]]
-binding = "DB"
-database_name = "hype-db-preview"
-database_id = "YOUR_PREVIEW_DATABASE_ID"
-```
+In `cloudflare.resources.jsonc`, set the `database_id` for the `DB` binding under
+`env.preview.d1_databases` and `env.production.d1_databases`. Keep the local ID
+unchanged so development continues to open the existing Miniflare database.
 
 ### 4. Run Initial Database Migrations
 
-First seed the database with the initial schema:
-
-```bash
-# Deploy schema to production database
-bunx wrangler d1 execute hype-db-prod --env production --remote --file=sql/data/init_schema.sql
-
-# Deploy schema to preview database
-bunx wrangler d1 execute hype-db-preview --env preview --remote --file=sql/data/init_schema.sql
-```
-
-Load in data:
-
-```bash
-# Deploy data to production database
-bunx wrangler d1 execute hype-db-prod --env production --remote --file=sql/data/init_data_{01,02,03}.sql
-
-# Deploy data to preview database
-bunx wrangler d1 execute hype-db-preview --env preview --remote --file=sql/data/init_data_{01,02,03}.sql
-```
-
-Apply any migrations:
-
-```bash
-# Deploy migrations to production database
-bun run db:migration:run:cf:production
-
-# Deploy migrations to preview database
-bun run db:migration:run:cf:preview
-```
+Use the checked migrations in [Deployment](Deployment.md) for the selected target. Run
+`bun run db:migration:run:cf:preview` for preview or `bun run db:migration:run:cf:prod`
+for production.
 
 ### 5. Configure GitHub Secrets
 
@@ -123,34 +75,16 @@ Then add the other secrets the build relies on. See `.dev.vars.production` and
 
 ### 6. Environment Variables
 
-Public environment variables are configured in `wrangler.toml` and read at runtime.
-Secret variables are uploaded separately using `wrangler secret put`.
-
-**Public Variables** (in `wrangler.toml`):
-
-```toml
-[vars]
-PUBLIC_DRIZZLE_LOGGER=false
-# ... other public vars
-```
-
-For detailed information about environment variable configuration and usage patterns,
-see [Deployment.md](./Deployment.md).
+Public environment variables are configured in `cloudflare.resources.jsonc` and read at
+runtime. Configure public values in each environment's `vars` object. Keep credentials
+outside the inventory.
 
 ### 7. Upload Secrets
 
-Upon a successful deployment, the worker resources should have been created.
-
-For all the secrets defined in `.dev.vars.*`, upload them manually with wrangler to both
-production and preview environments:
-
-```bash
-# PRODUCTION: Replace <KEY> with the Env Variable you want to set
-npx wrangler secret put <KEY> --env production
-
-# PREVIEW: Replace <KEY> with the Env Variable you want to set
-npx wrangler secret put <KEY> --env preview
-```
+Use `bun run auth:secrets:configure preview` or
+`bun run auth:secrets:configure production` for authentication and the shared cleanup
+token. Configure other required bindings on the corresponding Worker with
+`cf workers secrets update`. See [Deployment](Deployment.md).
 
 ### 8. Google OAuth
 

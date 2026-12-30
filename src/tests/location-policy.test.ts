@@ -5,10 +5,7 @@ import {
   ProjectLocationPolicySchema,
   resolveRelocationPolicy,
 } from '#lib/locations/model.js'
-import {
-  stageProjectPolicyDraft,
-  stagedProjectRelocationPolicy,
-} from '#lib/locations/policyDraft.js'
+import { stageProjectPolicyDraft } from '#lib/locations/policyDraft.js'
 import { evaluateLocationAdoption } from '#lib/locations/policy.js'
 
 const policy = {
@@ -25,16 +22,16 @@ describe('pre-release v1 Location policy and consent', () => {
     const submitted = JSON.stringify(policy)
     expect(ProjectLocationPolicySchema.parse(policy)).toEqual({
       ...policy,
-      relocation: 'review',
     })
     expect(JSON.stringify(policy)).toBe(submitted)
   })
-  it('preserves distance/review rules and defaults missing relocation to review', () => {
+  it('preserves distance/review rules and drops legacy relocation', () => {
     const coordinates = { mode: 'withinDistance', maxMetres: 12 }
     const normalized = ProjectLocationPolicySchema.parse({ ...policy, coordinates })
     expect(normalized.coordinates).toEqual(coordinates)
-    const { relocation: _relocation, ...missing } = DEFAULT_PROJECT_LOCATION_POLICY
-    expect(ProjectLocationPolicySchema.parse(missing).relocation).toBe('review')
+    expect(
+      ProjectLocationPolicySchema.parse({ ...policy, relocation: 'fixed' }),
+    ).toEqual(policy)
     expect(DEFAULT_PROJECT_LOCATION_POLICY.version).toBe(1)
   })
   it('rejects mixed vocabulary, unknown versions and malformed distance policies', () => {
@@ -54,10 +51,10 @@ describe('pre-release v1 Location policy and consent', () => {
     ])
       expect(ProjectLocationPolicySchema.safeParse(candidate).success).toBe(false)
   })
-  it('resolves Layer override, then Project choice, then review', () => {
+  it('resolves Layer override, then Project choice, then Review', () => {
     expect(resolveRelocationPolicy(null)).toBe('review')
-    expect(resolveRelocationPolicy(policy)).toBe('review')
-    const parent = { ...DEFAULT_PROJECT_LOCATION_POLICY, relocation: 'follow' }
+    expect(resolveRelocationPolicy(policy)).toBe('follow')
+    const parent = { ...DEFAULT_PROJECT_LOCATION_POLICY, address: 'follow' }
     expect(resolveRelocationPolicy(parent, null)).toBe('follow')
     expect(resolveRelocationPolicy(parent, 'fixed')).toBe('fixed')
   })
@@ -94,6 +91,7 @@ describe('pre-release v1 Location policy and consent', () => {
     expect(
       evaluateLocationAdoption(evidence, {
         ...DEFAULT_PROJECT_LOCATION_POLICY,
+        address: 'review',
         relocation: 'follow',
       }).location,
     ).toBe('review')
@@ -101,23 +99,29 @@ describe('pre-release v1 Location policy and consent', () => {
 })
 
 describe('shared Locations/Advanced form draft', () => {
-  const initial = { policy: DEFAULT_PROJECT_LOCATION_POLICY, revision: 4 }
+  const initial = {
+    policy: {
+      ...DEFAULT_PROJECT_LOCATION_POLICY,
+      address: 'review' as const,
+      unit: 'review' as const,
+    },
+    revision: 4,
+  }
   it('preserves changes from either section in either edit order', () => {
     const advanced = stageProjectPolicyDraft(initial, undefined, {
-      relocation: 'follow',
+      unit: 'follow',
     })
     const both = stageProjectPolicyDraft(initial, advanced, { address: 'follow' })
     expect(JSON.parse(both ?? 'null')).toMatchObject({
       expectedRevision: 4,
-      policy: { relocation: 'follow', address: 'follow' },
+      policy: { unit: 'follow', address: 'follow' },
     })
     const updates = stageProjectPolicyDraft(initial, undefined, { address: 'follow' })
     expect(
       JSON.parse(
-        stageProjectPolicyDraft(initial, updates, { relocation: 'fixed' }) ?? 'null',
+        stageProjectPolicyDraft(initial, updates, { unit: 'fixed' }) ?? 'null',
       ),
-    ).toMatchObject({ policy: { relocation: 'fixed', address: 'follow' } })
-    expect(stagedProjectRelocationPolicy(initial, both)).toBe('follow')
+    ).toMatchObject({ policy: { unit: 'fixed', address: 'follow' } })
   })
   it('preserves unfinished distance controls and an older dirty revision fence', () => {
     const incomplete = stageProjectPolicyDraft(initial, undefined, {
@@ -125,11 +129,11 @@ describe('shared Locations/Advanced form draft', () => {
     })
     const refreshed = { ...initial, revision: 5 }
     const advanced = stageProjectPolicyDraft(refreshed, incomplete, {
-      relocation: 'fixed',
+      unit: 'fixed',
     })
     expect(JSON.parse(advanced ?? '{}')).toMatchObject({
       expectedRevision: 4,
-      policy: { coordinates: { mode: 'withinDistance' }, relocation: 'fixed' },
+      policy: { coordinates: { mode: 'withinDistance' }, unit: 'fixed' },
     })
     expect(
       ProjectLocationPolicySchema.safeParse(JSON.parse(advanced ?? '{}').policy)
@@ -141,14 +145,13 @@ describe('shared Locations/Advanced form draft', () => {
       stageProjectPolicyDraft(initial, undefined, { discoveryRadiusMetres: undefined }),
     ).toBeUndefined()
     expect(
-      stageProjectPolicyDraft(initial, undefined, { relocation: 'review' }),
+      stageProjectPolicyDraft(initial, undefined, { unit: 'review' }),
     ).toBeUndefined()
-    expect(stagedProjectRelocationPolicy(initial, '{invalid')).toBe('review')
     const advanced = stageProjectPolicyDraft(initial, undefined, {
-      relocation: 'follow',
+      unit: 'follow',
     })
     expect(
-      stageProjectPolicyDraft(initial, advanced, { relocation: 'review' }),
+      stageProjectPolicyDraft(initial, advanced, { unit: 'review' }),
     ).toBeUndefined()
   })
 })

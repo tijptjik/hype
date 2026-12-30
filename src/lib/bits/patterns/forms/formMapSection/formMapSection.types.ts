@@ -10,6 +10,7 @@ export type FormMapSectionProps = {
   coordinates: number[]
   /** Holds coordinate updates until the accompanying gallery image is ready. */
   coordinateTransitionPending?: boolean
+  editorSize?: { width: number; height: number }
   initialZoom?: number
   initialCenter?: [number, number] | null
   addressMeta: import('#lib/utils/address.types.js').AddressMeta | null

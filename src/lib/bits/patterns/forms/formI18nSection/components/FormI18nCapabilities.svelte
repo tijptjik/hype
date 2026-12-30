@@ -227,6 +227,7 @@ const review = new MultilingualReview(
                   {#if review.current(`${capabilityKey}:${locale}`)}
                     {@const key = `${capabilityKey}:${locale}`}
                     <TranslationSuggestion
+                      copied={Boolean(review.proposals[key]?.copied)}
                       value={review.proposals[key]?.value ?? ''}
                       label={`${capabilityKey} · ${shortLocaleLabel(canonicalContentTag(locale))}`}
                       prefix={shortLocaleLabel(canonicalContentTag(locale))}

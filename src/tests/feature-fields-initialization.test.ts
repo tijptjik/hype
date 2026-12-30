@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs'
 // TESTS
 import { describe, expect, it, vi } from 'vitest'
-import ts from 'typescript'
+import ts from 'typescript-legacy'
 
 // Exercise the route's prerequisite guard through resource settlement and form hydration.
 const route = readFileSync('src/routes/admin/features/[feature]/+page.svelte', 'utf8')

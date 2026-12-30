@@ -47,6 +47,7 @@ let {
   resourceLabel:
     | ChangelogEntry['resourceType']
     | Capitalize<ChangelogEntry['resourceType']>
+    | 'Location'
   loadPage: (
     before?: number,
     kind?: 'profile' | 'fields' | 'staff',
@@ -408,9 +409,10 @@ $effect(() => {
                   data-tooltip={fields.length > 2 ? fields.join(', ') : undefined}
                 >
                   {#if historyKind === 'staff'}
-                    {#each Object.entries(
-                      entry.fieldLabels ?? {},
-                    ) as [id, label], index (id)}
+                    {#each Object.entries(entry.fieldLabels ?? {}) as [
+                      id,
+                      label,
+                    ], index (id)}
                       {#if index > 0}
                         <span>, </span>
                       {/if}

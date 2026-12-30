@@ -11,6 +11,7 @@ let {
   splitResizeLabel,
   onHeightChange,
   isCollapsed = false,
+  heightLimit,
   expandedHeight = 520,
   minimumHeight = 200,
   collapsedHeight = 64,
@@ -47,7 +48,10 @@ function markResizeActivity(): void {
 onDestroy(() => clearTimeout(settleTimer))
 
 const visualId = $props.id()
-const maximumHeight = 1200
+const maximumHeight = $derived(
+  Math.max(minimumHeight, Math.min(1200, heightLimit ?? 1200)),
+)
+let manuallySized = false
 let automaticResize = $state(false)
 let customHeight = $state<number | null>(null)
 let heightBeforeFit: number | null = null
@@ -107,13 +111,16 @@ function resizeSplitWithKeyboard(event: KeyboardEvent): void {
   )
 }
 
-const height = $derived(Math.max(minimumHeight, customHeight ?? expandedHeight))
+const height = $derived(
+  Math.max(minimumHeight, Math.min(maximumHeight, customHeight ?? expandedHeight)),
+)
 
 /** Sets the expanded height within the same bounds as the address map.
  * @param value Requested height in CSS pixels.
  * @returns Nothing.
  */
 function resize(value: number): void {
+  manuallySized = true
   automaticResize = false
   markResizeActivity()
   customHeight = Math.max(minimumHeight, Math.min(maximumHeight, value))
@@ -155,6 +162,14 @@ export function makeRoom(overflow: number): void {
   automaticResize = true
   markResizeActivity()
   customHeight = next
+}
+
+/** Fit a measured profile unless the user has already positioned its divider.
+ * @param targetHeight Measured spare height in pixels. @returns Nothing.
+ */
+export function fitProfile(targetHeight: number): void {
+  if (!manuallySized && !drag && Math.abs(height - targetHeight) > 1)
+    restoreAfterFit(targetHeight)
 }
 
 /** Slide the map back to its pre-review height when returning to discovery results.
@@ -346,7 +361,10 @@ const rootStyle = $derived(
       onpointercancel={() => (drag = null)}
       onlostpointercapture={() => (drag = null)}
       onkeydown={resizeWithKeyboard}
-      ondblclick={() => (customHeight = null)}
+      ondblclick={() => {
+        manuallySized = false
+        customHeight = null
+      }}
     >
       <span aria-hidden="true" class="bg-foreground/35 h-1 w-10 rounded-full"></span>
     </div>

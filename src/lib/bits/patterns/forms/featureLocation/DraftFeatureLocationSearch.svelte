@@ -1,10 +1,13 @@
 <script lang="ts">
+// COMPONENTS
 const sourceDescriptionId = $props.id()
 
 // SVELTE
 import { onDestroy, tick, untrack, type Snippet } from 'svelte'
 import { prefersReducedMotion } from 'svelte/motion'
 // COMPONENTS
+import { areaAddress, commonLevel } from '#lib/locations/venueLevel.js'
+import VenueTargets from './VenueTargets.svelte'
 import LocationSearchRadius from './LocationSearchRadius.svelte'
 import { locationSyncMode } from '#lib/locations/associationSync.js'
 import LocationSyncSelect from './LocationSyncSelect.svelte'
@@ -16,10 +19,14 @@ import {
 } from '#lib/locations/buildingSearch.js'
 import { groupDraftSearchResults } from '#lib/locations/draftSearchGroups.js'
 import { createDraftSearchFilter } from '#lib/locations/draftSearchFilter.js'
+import { placeTaxonomyPath } from '#lib/locations/placeTaxonomy.js'
 import { hasPlaceSearchCategory } from '#lib/locations/placeSearchFilters.js'
 import LocationAssociationHeading from './LocationAssociationHeading.svelte'
 import LocationAssociationPicker from './LocationAssociationPicker.svelte'
-import { searchAssociationCandidates } from '#lib/locations/associationSearch.js'
+import {
+  previewContacts,
+  searchAssociationCandidates,
+} from '#lib/locations/associationSearch.js'
 import AddressSearchParts from './AddressSearchParts.svelte'
 import PlaceSearchFiltersPanel from './PlaceSearchFilters.svelte'
 import {
@@ -47,6 +54,7 @@ import {
   searchDraftLocations,
   searchNearbyDraftLocations,
 } from '#lib/api/draftLocation.remote.js'
+import { structureDraftPlaceStreet } from '#lib/api/addressLocation.remote.js'
 import {
   geocodeAddressCandidates,
   geocodeAddressPage,
@@ -55,6 +63,8 @@ import {
 // ADDRESS
 import {
   loadAddressNames,
+  completeStreetNames,
+  type AddressName,
   structurePlaceAddress,
 } from '#lib/addresses/nameCatalogue.js'
 import {
@@ -148,7 +158,7 @@ let {
   currentAddress?: FeatureAddress
   currentNameMode?: Result['nameMode']
   focusRequest: number
-  onUnlink?: () => void
+  onUnlink?: (manual: Result) => void
   onPreview?: (result: Result, preserveZoom?: boolean) => void
   onAcceptedChange?: (accepted: boolean) => void
   onAssociationSpaceNeeded?: (overflow: number) => void
@@ -385,6 +395,7 @@ $effect(() => {
   })
 })
 let accepted = $state(false)
+// Keep search rows compact. Highlighting a release does not need its contact details.
 // Prefer saved identities; unpersisted selections remain reviewable through their owning draft.
 const selectedLocationLookup = $derived(
   accepted && selected?.source?.ssId && !selected.identity?.locationId
@@ -413,6 +424,7 @@ let previousScrollTop = 0
 let receivedRows = $state.raw<Result[]>([])
 let localRows = $state.raw<Result[]>([])
 let localSearchFailed = $state(false)
+let localLimited = $state(false)
 const providerRevisions: Record<Result['kind'], number> = {
   establishment: 0,
   service_point: 0,
@@ -430,15 +442,67 @@ const providerRevisions: Record<Result['kind'], number> = {
   address: 0,
 }
 let cachedKinds = new Set<Result['kind']>()
+type LocalPage = Awaited<ReturnType<typeof searchTargetLocations>>
+/** Keep the saved identity and effective address on every local selection.
+ * @param found Authorised local search results.
+ * @returns Rows for the picker and map.
+ */
+function localSearchRows(found: LocalPage): Result[] {
+  return found.data.flatMap<Result>(row =>
+    row.facts &&
+    row.revisionId &&
+    row.state !== 'redirect' &&
+    row.kind !== 'unknown' &&
+    row.kind !== 'area'
+      ? [
+          {
+            id: `location:${row.id}`,
+            kind: row.kind,
+            names: row.facts.names,
+            contacts: previewContacts(row.facts),
+            taxonomyLabel: row.placeCategory
+              ? placeTaxonomyPath(row.placeCategory)
+                  .map(node => node.label)
+                  .join(' › ')
+              : undefined,
+            areas: row.areas,
+            linkedAddresses: row.linkedAddresses,
+            catalogueBuildingId: row.catalogueBuildingId,
+            identity: {
+              locationId: row.id,
+              revisionId: row.revisionId,
+              ...(row.ssId ? { ssId: row.ssId } : {}),
+            },
+            address: {
+              version: 1 as const,
+              source: row.facts.location.address,
+              coordinates: row.facts.location.geometry.coordinates,
+              matchStatus: row.facts.location.address.status,
+              overrides: {},
+            },
+          },
+        ]
+      : [],
+  )
+}
 // Keep provider ranking within each kind while late responses reorder both list and map.
 const rows = $derived(
   [
-    ...localRows,
+    ...localRows.map(local => {
+      if (!local.identity?.ssId || local.taxonomyLabel) return local
+      const provider = receivedRows.find(
+        row => row.id === local.id || row.source?.ssId === local.identity?.ssId,
+      )
+      return provider?.taxonomyLabel
+        ? { ...local, taxonomyLabel: provider.taxonomyLabel }
+        : local
+    }),
     ...receivedRows.filter(
       row =>
         !localRows.some(
           local =>
             local.id === row.id ||
+            (local.identity?.ssId && local.identity.ssId === row.source?.ssId) ||
             (preferExistingBuildings &&
               row.buildingSource &&
               local.catalogueBuildingId === row.buildingSource.id),
@@ -703,6 +767,7 @@ async function search(nearby = false, onlyKind?: Result['kind']): Promise<void> 
   if (!onlyKind) {
     if (localRows.length) localRows = []
     localSearchFailed = false
+    localLimited = false
   }
   if ((!nearby && !canSearch) || (nearby && !coordinates) || !hasSearchTypes) {
     if (!onlyKind) {
@@ -829,38 +894,26 @@ async function search(nearby = false, onlyKind?: Result['kind']): Promise<void> 
     return { rows: [...unique.values()], total: unique.size, nextCursor: null }
   }
   await Promise.allSettled([
-    !nearby && preferredKind && projectId && q && !onlyKind
-      ? searchTargetLocations({ projectId, kind: preferredKind as Result['kind'], q })
+    // Legacy Features without a target context can still reuse local establishments.
+    projectId &&
+    (preferredKind ||
+      !allowedLocationKinds ||
+      allowedLocationKinds.includes('establishment')) &&
+    (nearby
+      ? near &&
+        requestedKinds.has('establishment') &&
+        (!preferredKind || preferredKind === 'establishment')
+      : q && !onlyKind)
+      ? searchTargetLocations({
+          projectId,
+          kind: preferredKind ?? 'establishment',
+          q,
+          ...(near ? { near: { ...near, filters } } : {}),
+        })
           .then(found => {
-            if (request !== version) return
-            localRows = found.data.flatMap(row =>
-              row.facts &&
-              row.revisionId &&
-              row.state !== 'redirect' &&
-              row.kind !== 'unknown'
-                ? [
-                    {
-                      id: `location:${row.id}`,
-                      kind: row.kind,
-                      names: row.facts.names,
-                      linkedAddresses: row.linkedAddresses,
-                      catalogueBuildingId: row.catalogueBuildingId,
-                      identity: {
-                        locationId: row.id,
-                        revisionId: row.revisionId,
-                        ...(row.ssId ? { ssId: row.ssId } : {}),
-                      },
-                      address: {
-                        version: 1 as const,
-                        source: row.facts.location.address,
-                        coordinates: row.facts.location.geometry.coordinates,
-                        matchStatus: row.facts.location.address.status,
-                        overrides: {},
-                      },
-                    },
-                  ]
-                : [],
-            )
+            if (request !== version || (nearby && !isCurrent('establishment'))) return
+            localLimited = Boolean(found.limited)
+            localRows = localSearchRows(found)
           })
           .catch(() => {
             if (request === version) localSearchFailed = true
@@ -1011,14 +1064,41 @@ async function placeSearchRows(
       overrides: {},
     })),
   )
-  return places.map((place, index) => ({
-    id: `place:${place.id}`,
-    kind: 'establishment',
-    source: { ssId: place.id, resourceReleaseId: place.resourceReleaseId },
-    names: place.facts.names,
-    taxonomyLabel: placeTaxonomyLabel(place.facts.classification),
-    address: addresses[index],
-  }))
+  // A renamed local record may be absent from text results, or outside the first page.
+  // Resolve one bounded page of exact provider identities, never a name-based merge.
+  const linked = new Map<string, Result>()
+  if (
+    projectId &&
+    places.length &&
+    (!preferredKind || preferredKind === 'establishment')
+  ) {
+    try {
+      const page = await searchTargetLocations({
+        projectId,
+        kind: 'establishment',
+        q: '',
+        sourceIds: places.map(place => place.id),
+      })
+      for (const row of localSearchRows(page))
+        if (row.identity?.ssId) linked.set(row.identity.ssId, row)
+    } catch {
+      // Provider-only results remain selectable when the local directory is unavailable.
+    }
+  }
+  return places.map((place, index) => {
+    const local = linked.get(place.id)
+    const taxonomyLabel = placeTaxonomyLabel(place.facts.classification)
+    if (local) return { ...local, taxonomyLabel: local.taxonomyLabel || taxonomyLabel }
+    return {
+      id: `place:${place.id}`,
+      kind: 'establishment',
+      source: { ssId: place.id, resourceReleaseId: place.resourceReleaseId },
+      names: place.facts.names,
+      contacts: previewContacts(place.facts),
+      taxonomyLabel,
+      address: addresses[index],
+    }
+  })
 }
 /** Project every fetched address without changing provider order or canonical identity.
  * @param addresses Parsed candidates from one page.
@@ -1530,10 +1610,14 @@ async function acceptResult(result: Result): Promise<void> {
       loadAddressNames('buildings').catch(() => []),
     ])
     if (selected?.id !== result.id || request !== version) return
-    result = {
-      ...result,
-      address: structurePlaceAddress(result.address, streets, buildings),
-    }
+    // Local catalogue hosts can be reachable only from the Hype server.
+    const address = structurePlaceAddress(result.address, streets, buildings)
+    const structured =
+      streets.length || address.source.authored
+        ? address
+        : await structureDraftPlaceStreet({ address }).catch(() => address)
+    if (selected?.id !== result.id || request !== version) return
+    result = { ...result, address: structured }
     selected = result
   }
   // Address-only choices use the same deferred creation/link path as other local identities.
@@ -1554,6 +1638,8 @@ async function acceptResult(result: Result): Promise<void> {
     }
     selected = result
   }
+  // A highlighted row can share the ID but lack the reviewed Area choice and venue names.
+  selected = result
   // Direct same-kind acceptance must carry the same identity and naming intent as picker acceptance.
   onSelect({
     ...result,
@@ -1570,17 +1656,22 @@ async function acceptResult(result: Result): Promise<void> {
   linked = true
 }
 
+let reviewedStreets: AddressName[] = []
 let autoAcceptSpecific = $state(false)
 let createNewAssociation = $state(false)
+let creationKind = $state<'establishment' | undefined>()
 /** Open association review, allowing an explicit selection to skip redundant confirmation.
  * @param result Starting record. @param explicitSelection User chose Locate feature here.
+ * @param createNew Start with a new local record. @param intended Explicit creation kind at the chosen address.
  * @returns Nothing; any accepted identity remains a draft until the Feature is saved.
  */
 function openAssociation(
   result: Result,
   explicitSelection = false,
   createNew = false,
+  intended?: 'establishment',
 ): void {
+  creationKind = intended
   if (
     explicitSelection &&
     !createNew &&
@@ -1599,8 +1690,24 @@ function openAssociation(
   associationOrigin = {
     ...result,
     nameMode: currentNameMode ?? result.nameMode,
-    ...(accepted && currentAddress ? { address: currentAddress } : {}),
+    // Keep the accepted marker when the current structured address lacks coordinates.
+    ...(accepted && currentAddress
+      ? {
+          address: {
+            ...currentAddress,
+            coordinates: currentAddress.coordinates ?? result.address.coordinates,
+          },
+        }
+      : {}),
   }
+  // Reuse the building search vocabulary without holding review or modifying a later draft.
+  reviewedStreets = []
+  const reviewing = associationOrigin
+  void loadAddressNames('streets')
+    .then(rows => {
+      if (associationOrigin === reviewing) reviewedStreets = rows
+    })
+    .catch(() => {})
   associationOpen = true
 }
 
@@ -1620,6 +1727,17 @@ function leaveAssociation(): void {
  * @param result Reviewed identity, names and Feature-owned address. @returns Nothing.
  */
 function acceptAssociation(result: Result): void {
+  if (
+    reviewedStreets.length &&
+    (associationOrigin?.buildingSource ||
+      result.buildingSource ||
+      associationOrigin?.kind === 'building')
+  ) {
+    result = {
+      ...result,
+      address: completeStreetNames(result.address, reviewedStreets, true),
+    }
+  }
   selected = result
   associationOpen = false
   associationPreview = null
@@ -1693,7 +1811,35 @@ export async function resolveAssociation(
  */
 function unlinkResult(): void {
   linked = false
-  onUnlink?.()
+  if (!selected) return
+  // Keep the original target on the selected search row for a later re-enable.
+  const address = currentAddress ?? selected.address
+  const names = Object.values(address.association?.names ?? {}).some(Boolean)
+    ? address.association!.names
+    : selected.names
+  onUnlink?.({
+    id: selected.id,
+    kind: selected.kind,
+    localKind: selected.kind,
+    names,
+    associationConfirmed: true,
+    nameMode: 'independent',
+    recordMode: 'manual',
+    address: {
+      ...address,
+      coordinates: address.coordinates ?? selected.address.coordinates,
+      association: {
+        ...address.association,
+        originKind: address.association?.originKind ?? selected.kind,
+        kind: selected.kind,
+        names,
+        mode: 'manual',
+        lookup: 'not-checked',
+        targetId: undefined,
+        checkedAt: undefined,
+      },
+    },
+  })
 }
 
 /** Turn sync back on without renaming the Location or discarding edited address components.
@@ -2465,6 +2611,7 @@ function handleResultTab(event: KeyboardEvent, index: number): void {
         {autoAcceptSpecific}
         showKindFields={!preferredKind}
         createNew={createNewAssociation}
+        {creationKind}
         {onMapCandidates}
         markerNumberFor={result =>
           result.id === selected?.id && selectedResultNumber !== undefined
@@ -2755,6 +2902,22 @@ function handleResultTab(event: KeyboardEvent, index: number): void {
                     ? m.location_create_here()
                     : m.location_use_existing()}
                 </button>
+                {#if (result.kind === 'building' ||
+                  result.kind === 'address' ||
+                  result.kind === 'premises') &&
+                  (!allowedLocationKinds ||
+                    (allowedLocationKinds.includes('establishment') &&
+                      allowedLocationKinds.includes(result.kind)))}
+                  <button
+                    type="button"
+                    class="border-primary text-primary rounded-md border px-3 py-2 text-sm font-medium"
+                    onkeydown={event => handleResultTab(event, index)}
+                    onclick={() =>
+                      openAssociation(result, false, true, 'establishment')}
+                  >
+                    {m.feature_search_establishment_here()}
+                  </button>
+                {/if}
                 {#if !allowedLocationKinds || allowedLocationKinds.includes('address')}
                   <button
                     type="button"
@@ -2805,6 +2968,27 @@ function handleResultTab(event: KeyboardEvent, index: number): void {
               ></span>
             {/if}
           </div>
+          {#if result.identity &&
+            result.areas?.length &&
+            (!allowedLocationKinds || allowedLocationKinds.includes('establishment'))}
+            {@const identity = result.identity}
+            <VenueTargets
+              areas={result.areas}
+              onChoose={areaIds =>
+                void acceptResult({
+                  ...result,
+                  address: areaIds.length
+                    ? areaAddress(
+                        $state.snapshot(result.address),
+                        commonLevel(result.areas ?? [], areaIds),
+                      )
+                    : result.address,
+                  identity: { ...identity, areaIds },
+                  associationConfirmed: true,
+                  localKind: 'establishment',
+                })}
+            />
+          {/if}
           {#if visibleRows[index + 1]?.kind !== result.kind}
             {@render pagination(
               result.kind === 'establishment' || result.kind === 'address'
@@ -2872,6 +3056,7 @@ function handleResultTab(event: KeyboardEvent, index: number): void {
     searched &&
     (placesFailed ||
       placesPartial ||
+      localLimited ||
       (placesLimited && !placePaging?.nextCursor) ||
       buildingsFailed ||
       buildingsLimited ||
@@ -2894,7 +3079,7 @@ function handleResultTab(event: KeyboardEvent, index: number): void {
         {#if placesPartial}
           <p>{m.feature_start_partial()}</p>
         {/if}
-        {#if placesLimited && !placePaging?.nextCursor}
+        {#if localLimited || (placesLimited && !placePaging?.nextCursor)}
           <p>{m.feature_start_places_limited()}</p>
         {/if}
         {#if buildingsLimited}

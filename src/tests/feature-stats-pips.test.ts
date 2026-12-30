@@ -12,24 +12,26 @@ it('keeps delegated status labels and tri-state colors current without tooltip t
     tooltipMode: 'native',
     statuses: { Published: true, 'No description': false, 'Translation pending': null },
   })
-  expect(screen.getByRole('img', { name: 'Published' }).className).toContain('--ok')
-  expect(screen.getByRole('img', { name: 'No description' }).className).toContain(
+  expect(screen.getByRole('img', { name: 'Published · Yes' }).className).toContain(
+    '--ok',
+  )
+  expect(screen.getByRole('img', { name: 'No description · No' }).className).toContain(
     '--error',
   )
-  expect(screen.getByRole('img', { name: 'Translation pending' }).className).toContain(
-    '--pending',
-  )
   expect(
-    screen.getByRole('img', { name: 'Published' }).getAttribute('data-tooltip'),
-  ).toBe('Published')
+    screen.getByRole('img', { name: 'Translation pending · Partial' }).className,
+  ).toContain('--pending')
+  expect(
+    screen.getByRole('img', { name: 'Published · Yes' }).getAttribute('data-tooltip'),
+  ).toBe('Published · Yes')
   expect(view.container.querySelector('[data-tooltip-trigger]')).toBeNull()
   await view.rerender({
     title: 'Content',
     tooltipMode: 'native',
     statuses: { 'Not published': false },
   })
-  expect(screen.queryByRole('img', { name: 'Published' })).toBeNull()
-  expect(screen.getByRole('img', { name: 'Not published' }).className).toContain(
+  expect(screen.queryByRole('img', { name: 'Published · Yes' })).toBeNull()
+  expect(screen.getByRole('img', { name: 'Not published · No' }).className).toContain(
     '--error',
   )
 })

@@ -1,5 +1,8 @@
 import { expect, it } from 'vitest'
-import { fillBuildingDetails } from '../lib/addresses/buildingSelection'
+import {
+  buildingSelectionMode,
+  fillBuildingDetails,
+} from '../lib/addresses/buildingSelection'
 import {
   emptyFeatureAddress,
   getAddressLocale,
@@ -111,4 +114,16 @@ it('recognizes the selected Chinese building name instead of parsing it as a blo
   expect(getAddressLocale(result, 'zhHant').buildingName).toBe('金門商業大廈')
   expect(getAddressLocale(result, 'zhHant').blockRef).toBeFalsy()
   expect(getAddressLocale(result, 'zhHant').blockExpression).toBeFalsy()
+})
+
+it('keeps a building name inside an establishment with an existing street range', () => {
+  const address = emptyFeatureAddress()
+  address.overrides.en = {
+    streetName: 'Wellington Street',
+    buildingNumberExpression: '14-24',
+    floorExpression: '2/F',
+  }
+  expect(buildingSelectionMode(address, 'establishment')).toBe('name')
+  expect(buildingSelectionMode(address, 'building')).toBe('association')
+  expect(buildingSelectionMode(emptyFeatureAddress(), 'establishment')).toBe('address')
 })

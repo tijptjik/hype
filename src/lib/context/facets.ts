@@ -13,6 +13,7 @@ const Facets = [
   'messaging',
   'users',
   'location',
+  'events',
   'updates',
   'images',
   'fields',

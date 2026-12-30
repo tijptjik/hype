@@ -107,6 +107,7 @@ export const LocationEntitySchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('premises_address'), details: z.strictObject({}) }),
   z.strictObject({ kind: z.literal('cadastral_address'), details: z.strictObject({}) }),
   z.strictObject({ kind: z.literal('linear_reference'), details: z.strictObject({}) }),
+  z.strictObject({ kind: z.literal('area'), details: z.strictObject({}) }),
 ])
 export type LocationEntity = z.infer<typeof LocationEntitySchema>
 export type BuildingDetails = z.infer<typeof BuildingDetailsSchema>

@@ -1,5 +1,5 @@
 // CLOUDFLARE
-import { getPlatformProxy } from 'wrangler'
+import { openLocal } from '../cloud/local'
 // DRIZZLE
 import { drizzle } from 'drizzle-orm/d1'
 import { and, eq } from 'drizzle-orm'
@@ -68,10 +68,7 @@ const changes = [
   },
 ]
 const apply = process.argv.includes('--apply')
-const proxy = await getPlatformProxy<{ DB: D1Database; ASSET_RAW_DEV: R2Bucket }>({
-  configPath: './wrangler.local.toml',
-  remoteBindings: false,
-})
+const proxy = await openLocal<{ DB: D1Database; ASSET_RAW_DEV: R2Bucket }>()
 try {
   const db = drizzle(proxy.env.DB) as Database
   const bucket = proxy.env.ASSET_RAW_DEV

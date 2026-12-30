@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
 // CLOUDFLARE
-import { getPlatformProxy } from 'wrangler'
+import { openLocal } from '../cloud/local'
 // DRIZZLE
 import { sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/d1'
@@ -138,10 +138,7 @@ for (const decision of plan.decisions) {
 if (seen.size !== byKey.size)
   throw new Error('Plan does not account for every research label')
 
-const proxy = await getPlatformProxy<{ DB: D1Database }>({
-  configPath: './wrangler.local.toml',
-  remoteBindings: false,
-})
+const proxy = await openLocal<{ DB: D1Database }>()
 const db = drizzle(proxy.env.DB) as Database
 const receipts: unknown[] = []
 const codes = new Map<string, string>()

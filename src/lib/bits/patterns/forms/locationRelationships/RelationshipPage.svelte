@@ -1,4 +1,11 @@
 <script lang="ts">
+// COMPONENTS
+import RelationshipHelp from './RelationshipHelp.svelte'
+// ICONS
+import MembershipIcon from 'virtual:icons/lucide/building-2'
+import OperatingIcon from 'virtual:icons/lucide/calendar-days'
+import AddressIcon from 'virtual:icons/lucide/map-pin'
+
 // THIRD-PARTY
 import { draggable, droppable, dndState, type DragDropState } from '@thisux/sveltednd'
 // SERVICES
@@ -201,17 +208,59 @@ async function saveOrder(clear = false): Promise<void> {
     busy = false
   }
 }
+const heading = $derived(
+  table === 'locationMembership'
+    ? 'Physical membership'
+    : table === 'locationOccupancy'
+      ? 'Operating periods'
+      : 'Address choices',
+)
+const SectionIcon = $derived(
+  table === 'locationMembership'
+    ? MembershipIcon
+    : table === 'locationOccupancy'
+      ? OperatingIcon
+      : AddressIcon,
+)
 </script>
-<section class="border-border/50 min-w-0 space-y-4 rounded-xl border p-5">
-  <div class="flex flex-wrap items-center justify-between gap-2">
-    <h4 class="text-sm font-medium">
-      {table === 'locationMembership'
-        ? 'Physical membership'
-        : table === 'locationOccupancy'
-          ? 'Operating periods'
-          : 'Address choices'}
-    </h4>
-    <div class="flex items-center gap-2">
+<section class="min-w-0 space-y-1 py-3" aria-label={heading}>
+  <div class="flex flex-wrap items-center justify-between gap-x-2">
+    <div class="flex min-w-0 items-center gap-1">
+      <h4 class="flex min-w-0 items-center gap-2 text-sm font-semibold">
+        <SectionIcon
+          class="text-muted-foreground size-4 shrink-0"
+          aria-hidden="true"
+        />{heading}
+      </h4>
+      <RelationshipHelp label={heading}
+        >{#if table === 'locationMembership'}
+          <p>Physical membership connects a complex to its parts.</p>
+          {#if hostRequest}
+            <p>
+              For establishments, check the host building or complex for physical
+              membership.
+            </p>
+          {/if}
+        {:else if table === 'locationOccupancy'}
+          <p>
+            Where an establishment operates. Current, former and unconfirmed periods are
+            kept separately.
+          </p>
+          {#if canEdit}
+            <p>{m.location_operating_help()}</p>
+          {/if}
+        {:else}
+          <p>Addresses belong to a place but do not define its identity.</p>
+          {#if canEdit}
+            <p>
+              Drag addresses or sort by street number, with ranges first. Save the order
+              to give the first address highest priority.
+            </p>
+          {/if}
+        {/if}</RelationshipHelp
+      >
+    </div>
+    <div class="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1">
       {@render actions?.()}
       <Button
         size="sm"
@@ -232,29 +281,20 @@ async function saveOrder(clear = false): Promise<void> {
       />
     </div>
   </div>
-  <p class="text-muted-foreground max-w-3xl text-sm">
-    {table === 'locationMembership'
-      ? 'The physical complex this place belongs to, or the parts it contains.'
-      : table === 'locationOccupancy'
-        ? 'Where an establishment operates. Current, former and unconfirmed periods are kept separately.'
-        : 'Addresses associated with this place. Rank current choices in Edit mode; an address is separate from the place’s identity.'}
-  </p>
   {#if history}
-    <p class="text-primary text-xs font-medium">
-      Version history · includes superseded assertions
-    </p>
+    <p class="text-primary text-xs font-medium">Version history</p>
   {/if}
   {@render editor?.()}
   {#if !request.ready}
     <div
-      class="bg-muted h-16 animate-pulse rounded-md"
+      class="bg-muted ml-6 h-5 w-40 animate-pulse rounded-md"
       role="status"
       aria-label={m.relationship_loading()}
     ></div>
   {/if}
   {#each displayRows as row (String(row.id))}
     <div
-      class="bg-muted/20 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-lg p-4 text-sm"
+      class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 py-1.5 pl-6 text-sm"
     >
       {#if table !== 'locationAddress'}
         <span class="text-muted-foreground text-xs"
@@ -262,18 +302,19 @@ async function saveOrder(clear = false): Promise<void> {
             ? row.parentLocationId === locationId
               ? 'Contains'
               : 'Part of'
-            : 'Operates in'}</span
+            : row.isOperator
+              ? row.containerLocationId
+                ? 'Operates in'
+                : 'Address'
+              : 'Operator'}</span
         >
       {/if}
       {#each table === 'locationMembership'
         ? [row.parentLocationId === locationId ? 'childLocationId' : 'parentLocationId']
         : table === 'locationOccupancy'
-          ? ['establishmentLocationId', 'containerLocationId']
-          : ['locationId'] as endpoint, endpointIndex}
+          ? [row.isOperator ? 'containerLocationId' : 'establishmentLocationId']
+          : ['locationId'] as endpoint}
         {#if row[endpoint]}
-          {#if endpointIndex > 0}
-            <span aria-hidden="true" class="text-muted-foreground">→</span>
-          {/if}
           <a
             class="min-w-0 font-medium break-words whitespace-normal hover:underline"
             href={`/admin/locations/${row[endpoint]}${organisationId ? `?organisation=${encodeURIComponent(organisationId)}` : ''}`}
@@ -281,6 +322,11 @@ async function saveOrder(clear = false): Promise<void> {
           >
         {/if}
       {/each}
+      {#if table === 'locationOccupancy' && row.addressRevisionId}
+        <span class="min-w-0 font-medium break-words whitespace-normal"
+          >{String(row.addressLabel || 'Address unavailable')}</span
+        >
+      {/if}
       <span class="text-muted-foreground"
         >{String(
           row.assertionState === 'suppressed'
@@ -329,52 +375,54 @@ async function saveOrder(clear = false): Promise<void> {
         <span>{row.priority === null ? 'Unranked' : `Priority ${row.priority}`}</span>
       {/if}
       {#if canEdit && !history && row.assertionState !== 'suppressed'}
-        {#if table !== 'locationAddress' &&
-          (row.occupancyState ?? row.membershipState) !== 'former'}
+        <div class="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1">
+          {#if table !== 'locationAddress' &&
+            (row.occupancyState ?? row.membershipState) !== 'former'}
+            <Button
+              text="Mark former"
+              size="sm"
+              style="ghost"
+              disabled={saving}
+              onClick={() =>
+                onSave({
+                  ...row,
+                  [table === 'locationOccupancy'
+                    ? 'occupancyState'
+                    : 'membershipState']: 'former',
+                })}
+            />
+          {/if}
           <Button
-            text="Mark former"
+            text={table === 'locationMembership'
+              ? row.parentLocationId === locationId
+                ? 'Remove constituent'
+                : 'Remove from building'
+              : organisationId
+                ? 'Hide for this organisation'
+                : 'Withdraw shared relationship'}
+            attrs={{
+              'data-tooltip':
+                table === 'locationMembership'
+                  ? organisationId
+                    ? 'Remove this incorrect membership for this organisation. Both Locations and the recorded history are retained.'
+                    : 'Withdraw this incorrect shared membership. Both Locations and the recorded history are retained.'
+                  : organisationId
+                    ? 'Exclude this relationship from this organisation’s view. Other organisations and version history are unchanged.'
+                    : 'Withdraw this shared assertion from current views. Its recorded history remains available.',
+            }}
             size="sm"
             style="ghost"
             disabled={saving}
-            onClick={() =>
-              onSave({
-                ...row,
-                [table === 'locationOccupancy' ? 'occupancyState' : 'membershipState']:
-                  'former',
-              })}
+            onClick={() => onSave(row, true)}
           />
-        {/if}
-        <Button
-          text={table === 'locationMembership'
-            ? row.parentLocationId === locationId
-              ? 'Remove constituent'
-              : 'Remove from building'
-            : organisationId
-              ? 'Hide for this organisation'
-              : 'Withdraw shared relationship'}
-          attrs={{
-            'data-tooltip':
-              table === 'locationMembership'
-                ? organisationId
-                  ? 'Remove this incorrect membership for this organisation. Both Locations and the recorded history are retained.'
-                  : 'Withdraw this incorrect shared membership. Both Locations and the recorded history are retained.'
-                : organisationId
-                  ? 'Exclude this relationship from this organisation’s view. Other organisations and version history are unchanged.'
-                  : 'Withdraw this shared assertion from current views. Its recorded history remains available.',
-          }}
-          size="sm"
-          style="ghost"
-          disabled={saving}
-          onClick={() => onSave(row, true)}
-        />
+        </div>
       {/if}
     </div>
   {:else}
     {#if request.ready && !displayRows.length && !currentAddresses.length}
-      <p class="text-muted-foreground bg-muted/20 rounded-lg px-4 py-6 text-sm">
+      <p class="text-muted-foreground pl-6 text-sm">
         {#if hostRequest}
-          This establishment has operating locations, not physical membership. Physical
-          groupings belong to its host building or complex.
+          Managed by the host building or complex.
         {:else}
           {m.relationship_empty()}
         {/if}
@@ -403,10 +451,6 @@ async function saveOrder(clear = false): Promise<void> {
     <Button type="button" text={m.relationship_more()} onClick={more} disabled={busy} />
   {/if}
   {#if canOrder}
-    <p class="text-muted-foreground text-xs">
-      Sort by street number (ranges first) or drag addresses into order, then save. The
-      first address has the highest priority.
-    </p>
     <!-- Match Project layer rows: the grip starts dragging and each row owns its insertion gap. -->
     <div
       class="flex min-w-0 flex-col gap-0 py-1.5 [--bits-dnd-gap:0px]"

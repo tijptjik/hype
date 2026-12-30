@@ -3,7 +3,6 @@ import FormSurface from '#lib/bits/patterns/forms/formSurface/FormSurface.svelte
 import { m } from '#lib/i18n.js'
 import { SectionHeader } from '#lib/bits/custom/form/index.js'
 import PolicySelect from '#lib/bits/patterns/forms/locationUpdatePolicy/PolicySelect.svelte'
-import RelocationPolicySection from '#lib/bits/patterns/forms/locationUpdatePolicy/RelocationPolicySection.svelte'
 import DescriptionsIcon from 'virtual:icons/lucide/file-text'
 let isEditing = $state(false)
 const canEditLayerFields = true
@@ -14,7 +13,6 @@ let policies = $state<Record<string, boolean | undefined>>({})
 function setFeaturePolicyOverride(key: string, value: string) {
   policies[key] = value === '' ? undefined : value === 'true'
 }
-let relocation = $state<'fixed' | 'review' | 'follow' | null>('fixed')
 </script>
 <button type="button" onclick={() => (isEditing = !isEditing)}>Toggle editing</button>
 <div class="bits-theme bg-background text-foreground" data-policy-surface>
@@ -88,13 +86,6 @@ let relocation = $state<'fixed' | 'review' | 'follow' | null>('fixed')
           {/each}
         </div>
       </section>
-      <RelocationPolicySection
-        value={relocation}
-        inherited="review"
-        allowInherit
-        {isEditing}
-        onValueChange={value => (relocation = value)}
-      />
     </FormSurface>
   </div>
 </div>

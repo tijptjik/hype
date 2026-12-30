@@ -510,6 +510,7 @@ export async function listProjects<
 ): Promise<ListResponse<TRow>> {
   const startedAt = Date.now()
   if (!query?.ignoreHubFilter) {
+    conditions.push(sql`${project.id} <> 'hypeIndex001'`)
     const hubFilter = getProjectHubFilter(db, opts)
     if (hubFilter) {
       conditions.push(hubFilter)

@@ -36,7 +36,7 @@ def compile_sql(db):
     if len(donors) != 311:
         raise RuntimeError('Expected exactly 311 generated-template consumers')
     enabled = 'EXISTS(SELECT 1 FROM _donor_template_pending)'
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(timezone.utc).isoformat(timespec='milliseconds').replace('+00:00', 'Z')
     actor = 'hype-local-agent-admin'
     sql = ['PRAGMA foreign_keys=ON; BEGIN IMMEDIATE;',
            f'CREATE TEMP TABLE _donor_template_pending AS SELECT 1 WHERE NOT EXISTS(SELECT 1 FROM revisionChangeSet WHERE id={literal(CHANGE)});',

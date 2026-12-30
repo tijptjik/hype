@@ -559,7 +559,9 @@ async function save(): Promise<void> {
             ? {}
             : {
                 geographicReference: {
-                  footprint,
+                  footprint: planCalibrationSchema.shape.registration
+                    .unwrap()
+                    .shape.footprint.parse(footprint),
                   footprintId: selected[0],
                   footprintIds: selected,
                 },

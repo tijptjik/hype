@@ -139,6 +139,25 @@ export const LocationFactsSchema = z.strictObject({
   brandId: z.string().min(1).nullable().optional(),
   names,
   phoneNumber: z.array(z.string()),
+  emails: z
+    .array(
+      z.strictObject({
+        address: z.string().trim().max(254).email(),
+        label: z
+          .string()
+          .trim()
+          .max(80)
+          .regex(/^[^\r\n]*$/)
+          .transform(label => label || undefined)
+          .optional(),
+      }),
+    )
+    .max(30)
+    .refine(
+      rows => new Set(rows.map(row => row.address.toLowerCase())).size === rows.length,
+      'Enter each email address only once',
+    )
+    .optional(),
   websites: z
     .array(
       z
@@ -184,6 +203,7 @@ export const FeatureLocationOverridesSchema = z.strictObject({
       z.strictObject({ mode: z.enum(['retain', 'follow']), original: z.unknown() }),
     )
     .optional(),
+  emails: override(LocationFactsSchema.shape.emails.unwrap()).optional(),
   websites: override(LocationFactsSchema.shape.websites.unwrap()).optional(),
   socials: override(LocationFactsSchema.shape.socials.unwrap()).optional(),
   accessibility: override(AccessibilitySchema).optional(),
@@ -220,5 +240,15 @@ export const FeatureLocationOverridesSchema = z.strictObject({
   names: z.record(z.string(), override(z.string())).optional(),
   phoneNumber: override(z.array(z.string())).optional(),
   brands: override(brands).optional(),
-  location: override(location).optional(),
+  location: z
+    .discriminatedUnion('mode', [
+      z.strictObject({ mode: z.literal('inherit') }),
+      z.strictObject({ mode: z.literal('clear') }),
+      z.strictObject({
+        mode: z.literal('override'),
+        value: location,
+        scope: z.enum(['address', 'geometry']).optional(),
+      }),
+    ])
+    .optional(),
 }) satisfies z.ZodType<FeatureLocationOverrides>

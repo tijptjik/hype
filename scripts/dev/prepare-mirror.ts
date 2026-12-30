@@ -1,5 +1,5 @@
 // CLOUDFLARE
-import { getPlatformProxy } from 'wrangler'
+import { openLocal } from '../cloud/local'
 // LOCAL DEVELOPMENT
 import { getDevPersona } from './config'
 import { seedDevPersonas } from './seed'
@@ -24,10 +24,7 @@ export async function prepareLocalMirror(): Promise<void> {
   })
 
   // Production mirrors already include H3 cells; validate instead of rebuilding.
-  const proxy = await getPlatformProxy<{ DB: D1Database }>({
-    configPath: './wrangler.local.toml',
-    remoteBindings: false,
-  })
+  const proxy = await openLocal<{ DB: D1Database }>()
   try {
     const pending = await proxy.env.DB.prepare(
       "SELECT count(*) AS count FROM feature WHERE spatialIndex IS NULL AND json_extract(geometry, '$.type') = 'Point'",

@@ -1,4 +1,9 @@
 <script lang="ts">
+// COMPONENTS
+import RelationshipHelp from './RelationshipHelp.svelte'
+// ICONS
+import LineageIcon from 'virtual:icons/lucide/git-fork'
+
 // I18N
 import * as m from '#lib/paraglide/messages.js'
 // BITS
@@ -100,11 +105,25 @@ function toggle(): void {
   pages = []
   afterId = undefined
 }
+const heading = $derived(m.relationship_lineage())
 </script>
-<section class="border-border/50 min-w-0 space-y-4 rounded-xl border p-5">
-  <div class="flex flex-wrap items-center justify-between gap-3">
-    <h4 class="text-sm font-medium">{m.relationship_lineage()}</h4>
-    <div class="flex items-center gap-2">
+<section class="min-w-0 space-y-1 py-3" aria-label={heading}>
+  <div class="flex flex-wrap items-center justify-between gap-x-2">
+    <div class="flex min-w-0 items-center gap-1">
+      <h4 class="flex min-w-0 items-center gap-2 text-sm font-semibold">
+        <LineageIcon
+          class="text-muted-foreground size-4 shrink-0"
+          aria-hidden="true"
+        />{heading}
+      </h4>
+      <RelationshipHelp label={heading}
+        ><p>{m.relationship_lineage_hint()}</p>
+        {#if canEdit}
+          <p>Leave Before empty to use this location.</p>
+        {/if}</RelationshipHelp
+      >
+    </div>
+    <div class="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1">
       {#if canEdit}
         <Button
           text={adding ? 'Cancel' : m.lineage_record()}
@@ -131,21 +150,18 @@ function toggle(): void {
       />
     </div>
   </div>
-  <p class="text-muted-foreground max-w-3xl text-sm">{m.relationship_lineage_hint()}</p>
   {#if history}
-    <p class="text-primary text-xs font-medium">
-      Version history · includes superseded events
-    </p>
+    <p class="text-primary text-xs font-medium">Version history</p>
   {/if}
   {#if !request.ready}
     <div
-      class="bg-muted h-16 animate-pulse rounded"
+      class="bg-muted ml-6 h-5 w-40 animate-pulse rounded"
       role="status"
       aria-label={m.relationship_loading()}
     ></div>
   {/if}
   {#each rows as row (String(row.id))}
-    <article class="bg-muted/20 space-y-3 rounded-lg p-4 text-sm">
+    <article class="space-y-2 py-2 pl-6 text-sm">
       <p>
         {row.type === 'merge'
           ? m.lineage_merge()
@@ -165,7 +181,7 @@ function toggle(): void {
     </article>
   {:else}
     {#if request.ready}
-      <p class="text-muted-foreground bg-muted/20 rounded-lg px-4 py-6 text-sm">
+      <p class="text-muted-foreground pl-6 text-sm">
         {m.relationship_empty()}
       </p>
     {/if}
@@ -174,10 +190,7 @@ function toggle(): void {
     <Button type="button" text={m.relationship_more()} onClick={more} />
   {/if}
   {#if canEdit && adding}
-    <fieldset
-      disabled={busy}
-      class="bg-muted/20 grid min-w-0 gap-6 rounded-xl p-5 md:grid-cols-2"
-    >
+    <fieldset disabled={busy} class="grid min-w-0 gap-4 py-3 md:grid-cols-2">
       <div class="md:col-span-2">
         <SelectField
           triggerClass="bg-transparent! hover:bg-transparent! shadow-none!"
@@ -203,7 +216,6 @@ function toggle(): void {
           multiple
           disabled={busy}
         />
-        <p class="text-muted-foreground text-xs">Leave empty to use this Location.</p>
       </div>
       <RelationshipLocationPicker
         label="After · Resulting Locations"

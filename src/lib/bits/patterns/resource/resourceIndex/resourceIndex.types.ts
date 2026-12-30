@@ -5,6 +5,7 @@ import type { ResourceIndexRowSelectionState } from '#lib/client/services/bulkEd
 export type ResourceIndexProps<T extends ResourceIndexEntity> = {
   /** Omitting a layout preference renders a row-only index. */
   resource?: NavigableResource
+  layout?: 'table' | 'card'
   entities: T[]
   card?: Snippet<[T, number]>
   row?: Snippet<[T, number, ResourceIndexRowSelectionState | null, boolean]>
@@ -25,8 +26,7 @@ export type ResourceIndexGridRow<T extends ResourceIndexEntity> = {
 }
 
 export type ResourceIndexItem<T extends ResourceIndexEntity> =
-  | T
-  | ResourceIndexGridRow<T>
+  T | ResourceIndexGridRow<T>
 
 export type GroupedResourceIndexGroup<
   T extends { id: string },

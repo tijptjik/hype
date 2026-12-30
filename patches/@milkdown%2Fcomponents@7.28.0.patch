@@ -1,0 +1,18 @@
+diff --git a/lib/table-block/index.js b/lib/table-block/index.js
+--- a/lib/table-block/index.js
++++ b/lib/table-block/index.js
+@@ -1482,5 +1482,5 @@
+   const select = () => {
+     const current = view.state;
+-    if (current.doc !== state.doc) return;
++    if (view.isDestroyed || current.doc !== state.doc) return;
+     const { selection: currentSelection } = current;
+     const placedByClick = currentSelection instanceof TextSelection && currentSelection.from > from && currentSelection.to < to;
+diff --git a/src/table-block/view/view.ts b/src/table-block/view/view.ts
+--- a/src/table-block/view/view.ts
++++ b/src/table-block/view/view.ts
+@@ -113,3 +113,3 @@
+     const select = () => {
+       const current = view.state
+-      if (current.doc !== state.doc) return
++      if (view.isDestroyed || current.doc !== state.doc) return

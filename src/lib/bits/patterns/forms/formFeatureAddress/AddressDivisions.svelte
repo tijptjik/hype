@@ -1,4 +1,11 @@
 <script lang="ts">
+// ICONS
+import DivisionsIcon from 'virtual:icons/lucide/layers'
+// LOCATION EVIDENCE
+import ProviderOriginalDot from '#lib/bits/patterns/forms/localLocationAddress/ProviderOriginalDot.svelte'
+import { getOriginals } from '#lib/bits/patterns/forms/localLocationAddress/originals.js'
+const originalSource = getOriginals()
+
 // SVELTE
 import { slide } from 'svelte/transition'
 import { prefersReducedMotion } from 'svelte/motion'
@@ -37,6 +44,7 @@ import type {
 } from '#lib/addresses/divisions.js'
 
 let {
+  standalone = false,
   address,
   coordinates,
   isEditing = false,
@@ -48,6 +56,7 @@ let {
   onToggle,
   class: className = '',
 }: {
+  standalone?: boolean
   class?: string
   stacked?: boolean
   compact?: boolean
@@ -76,6 +85,23 @@ const divisions = $derived(context ? effectiveAddressDivisions(context, override
 $effect(() => {
   if (context?.available && !stale)
     onResolved?.({ coordinates: JSON.parse(key), divisions })
+})
+// Compare only user-selectable locality paths with the resolved geography at this marker.
+const originalLocality = $derived.by(() => {
+  const source = originalSource?.()?.position?.address
+  if (!source || !context || stale || !Array.isArray(overrides.localityPath)) return
+  const before = effectiveAddressDivisions(context, {
+    ...authoredDivisionOverrides(source.authored),
+    ...source.divisionOverrides,
+  })
+  const names = (rows: AddressDivision[]) =>
+    rows
+      .filter(row =>
+        Object.values(SUBJECTIVE_DIVISIONS).some(kind => row.class === kind),
+      )
+      .map(row => addressDivisionName(row, getLocaleKey()))
+      .join(' · ')
+  return { before: names(before), after: names(divisions) }
 })
 const groups = $derived(groupAddressDivisions(divisions))
 const groupLabels = $derived({
@@ -220,7 +246,15 @@ let localityEditor: AddressLocalityEditor | undefined = $state()
   aria-busy={loading}
 >
   <div class="flex min-h-10 items-center justify-between gap-3">
-    <h2 class="text-lg font-semibold">{m.feature_address_divisions()}</h2>
+    <h2
+      class={standalone
+        ? 'flex min-h-10 items-center gap-2 text-lg font-semibold'
+        : 'text-lg font-semibold'}
+    >
+      {#if standalone}
+        <DivisionsIcon class="text-primary size-5 shrink-0" aria-hidden="true" />
+      {/if}{m.feature_address_divisions()}
+    </h2>
     <div class="flex items-center gap-1">
       <SimpleTooltip contentProps={{ role: 'tooltip' }}>
         {#snippet trigger()}
@@ -316,6 +350,14 @@ let localityEditor: AddressLocalityEditor | undefined = $state()
                 class="text-muted-foreground pt-1.5 text-xs font-medium tracking-wide"
               >
                 {groupLabels[group.key]}
+                {#if group.key === 'locality' && originalLocality}
+                  <ProviderOriginalDot
+                    field="locality"
+                    shared={originalSource?.()?.shared}
+                    original={originalLocality.before}
+                    value={originalLocality.after}
+                  />
+                {/if}
               </h3>
               {#if isEditing && group.key === 'locality'}
                 <button

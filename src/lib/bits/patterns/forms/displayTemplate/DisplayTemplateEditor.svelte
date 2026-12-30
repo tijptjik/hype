@@ -58,6 +58,7 @@ let {
   textMode = $bindable(false),
   showLLMButton = true,
   expressionActions,
+  examplesLoading = $bindable(false),
   exampleScope,
   loadExamples,
   allowSequence = false,
@@ -77,6 +78,7 @@ let {
   textMode?: boolean
   showLLMButton?: boolean
   expressionActions?: Snippet
+  examplesLoading?: boolean
   exampleScope?: FeatureIntentScope
   loadExamples?: (input: {
     paths: string[]
@@ -157,7 +159,7 @@ const examplePaths = $derived.by(() => {
     return []
   }
 })
-let examplesLoading = $state(false)
+let loadedLocale = $state('')
 let examplesFailed = $state(false)
 let examplesRetry = $state(0)
 const dependencyKey = $derived(JSON.stringify([...parsed.dependencies].sort()))
@@ -186,6 +188,7 @@ $effect(() => {
         if (!cancelled) {
           examples = rows
           loadedKey = JSON.stringify(paths)
+          loadedLocale = language
           exampleSource = untrack(() => value)
         }
       })
@@ -199,10 +202,12 @@ $effect(() => {
   return () => {
     cancelled = true
     clearTimeout(timer)
+    examplesLoading = false
   }
 })
 $effect(() => {
-  if (queryKey === loadedKey && !parsed.error) exampleSource = value
+  if (locale === loadedLocale && queryKey === loadedKey && !parsed.error)
+    exampleSource = value
 })
 
 /** Render the draft against one saved record without applying its custom-title override.
@@ -517,11 +522,6 @@ function changeMapping(index?: number): void {
       record examples. Nothing is sent automatically. Paste its final expression into
       the Expression text view when you return.
     </p>
-    {#if examplesLoading}
-      <p role="status" class="text-muted-foreground text-xs">
-        Loading examples for all available fields…
-      </p>
-    {/if}
     {#if examplesFailed}
       <p role="alert" class="text-muted-foreground text-xs">
         Examples could not be refreshed. The prompt may contain only earlier examples.
@@ -921,13 +921,15 @@ function changeMapping(index?: number): void {
       </div>
     {/if}
     <div use:animateSection>
-      <div class="grid gap-2">
+      <div class="grid gap-2" aria-busy={examplesLoading} data-template-preview>
         <h4 class="text-sm font-medium">{m.display_templates_preview()}</h4>
         {#if exampleScope}
           {#if examplesLoading && !examples.length}
-            <p role="status" class="text-muted-foreground text-sm">
-              Finding saved examples…
-            </p>
+            <div class="grid gap-3 motion-safe:animate-pulse" aria-hidden="true">
+              <div class="bg-muted h-4 w-3/4 rounded"></div>
+              <div class="bg-muted h-6 w-1/2 rounded"></div>
+              <div class="bg-muted h-16 rounded"></div>
+            </div>
           {:else if examplesFailed && !examples.length}
             <p role="alert" class="text-muted-foreground text-sm">
               Could not load saved examples.
@@ -948,11 +950,7 @@ function changeMapping(index?: number): void {
               language. This previews the template, without changing their saved names
               or custom titles.
             </p>
-            {#if examplesLoading}
-              <span role="status" class="text-muted-foreground text-xs"
-                >Updating examples…</span
-              >
-            {:else if examplesFailed}
+            {#if examplesFailed}
               <p role="alert" class="text-muted-foreground text-xs">
                 Could not refresh examples. Showing the previous preview.
               </p>

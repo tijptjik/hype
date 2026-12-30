@@ -45,7 +45,7 @@ it('edits existing floor and unit fields and retains values across flag changes'
   )
   const view = render(Fixture, { initialAddress })
   const floor = view.container.querySelector<HTMLInputElement>(
-    '#address-en-floorExpression',
+    '[aria-label="Venue level 1"]',
   )
   const unit = view.container.querySelector<HTMLInputElement>(
     '#address-en-unitExpression',
@@ -60,11 +60,11 @@ it('edits existing floor and unit fields and retains values across flag changes'
   await fireEvent.blur(floor)
   await fireEvent.blur(unit)
   await view.rerender({ show3dAddressOptions: false })
-  expect(view.container.querySelector('#address-en-floorExpression')).toBeNull()
+  expect(view.container.querySelector('[aria-label="Venue level 1"]')).toBeNull()
   expect(view.container.querySelector('#address-en-unitExpression')).toBeNull()
   await view.rerender({ show3dAddressOptions: true })
   expect(
-    view.container.querySelector<HTMLInputElement>('#address-en-floorExpression')
+    view.container.querySelector<HTMLInputElement>('[aria-label="Venue level 1"]')
       ?.value,
   ).toBe('3')
   expect(

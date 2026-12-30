@@ -1,3 +1,5 @@
+import { canonicalContentTag } from '#lib/i18n/contentRecords.js'
+import { automaticDivisions } from './automaticAddress'
 // DRIZZLE
 import { and, eq, or } from 'drizzle-orm'
 // SCHEMA
@@ -36,6 +38,7 @@ export type PersistedLocationBaseline = {
   modifiedAt: string
   effective: EffectiveLocationFacts
   address: FeatureAddress
+  detachedBrands?: boolean
   legacyPropertyIds: string[]
 }
 export type LocationBaselineResult =
@@ -114,7 +117,7 @@ export async function readFeatureLocationBaseline(
   for (const translation of translations) {
     const locale =
       ADDRESS_LOCALES[translation.locale as LocaleKey] ?? translation.locale
-    names[locale] = translation.title
+    names[canonicalContentTag(locale)] = translation.title
     if (translation.displayAddress !== null) labels[locale] = translation.displayAddress
   }
   const parsedAddress = FeatureAddressSchema.safeParse(
@@ -122,6 +125,7 @@ export async function readFeatureLocationBaseline(
   )
   if (!parsedAddress.success) return { status: 'review', reason: 'invalid-address' }
   const address = parsedAddress.data
+  const divisions = await automaticDivisions(db, address, row.geometry)
   // Preserve effective labels while retaining the full structured correction envelope.
   const fallbackDisplay = { ...address.source.fallbackDisplay }
   const { displayOverrides: retainedDisplayOverrides, ...sourceEvidence } =
@@ -141,10 +145,23 @@ export async function readFeatureLocationBaseline(
       Object.hasOwn(address.overrides, tag) ||
       (Object.hasOwn(labels, tag) &&
         (!address.source.authored ||
-          labels[tag] !== getAddressDisplay(address, locale)))
+          labels[tag] !==
+            getAddressDisplay(
+              address,
+              locale,
+              divisions,
+              undefined,
+              row.geometry.coordinates,
+            )))
     )
       fallbackDisplay[tag] = Object.hasOwn(address.overrides, tag)
-        ? getAddressDisplay(address, locale)
+        ? getAddressDisplay(
+            address,
+            locale,
+            divisions,
+            undefined,
+            row.geometry.coordinates,
+          )
         : labels[tag]
   }
   // Carry Feature corrections into its effective location without changing the shared Location revision.
@@ -190,11 +207,14 @@ export async function readFeatureLocationBaseline(
         ...authored.unit,
         ...Object.fromEntries(
           Object.entries(address.unitDetails).filter(
-            ([, value]) => value !== undefined && value !== null,
+            ([key, value]) => key !== 'levels' && value !== undefined && value !== null,
           ),
         ),
       }
-      authored.unitI18n = {}
+      if (address.unitDetails.levels) {
+        authored.unit.floorType = 'X'
+        authored.unit.floorRef = String(address.overrides.en?.floorExpression ?? '')
+      } else authored.unitI18n = {}
     }
   }
   let properties = await db
@@ -328,6 +348,7 @@ export async function readFeatureLocationBaseline(
       modifiedAt: row.modifiedAt,
       effective: facts.data,
       address,
+      ...(detached ? { detachedBrands: true } : {}),
       legacyPropertyIds: properties.map(item => item.id),
     },
   }

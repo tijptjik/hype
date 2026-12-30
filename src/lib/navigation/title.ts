@@ -53,6 +53,7 @@ export const resolveAdminTitle = (
     import: 'Import',
     catalogue: 'Catalogue',
     features: 'Features',
+    events: 'Events',
     locations: 'Locations',
     organisations: 'Organisations',
     projects: 'Projects',

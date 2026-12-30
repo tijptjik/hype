@@ -15,9 +15,6 @@ export type LocationChangeEvidence = {
   establishmentChanged: boolean
   communicationsChanged?: boolean
   origin?: 'saanseoi' | 'community'
-  missing?: Partial<
-    Record<'establishment' | 'communications' | 'address' | 'unit', boolean>
-  >
 }
 
 export type LocationAdoptionDecision = {
@@ -62,7 +59,7 @@ function displacement(before: LocationPosition, after: LocationPosition): number
 /**
  * Evaluate one project's adoption independently of shared source mirror refresh.
  * @param evidence Changes relative to this Feature's accepted revision.
- * @param input Validated project policy; absence uses review as the default.
+ * @param input Validated project policy; absence uses the defaults for the evidence origin.
  * @returns Decisions for facts and the atomic geometry/address/unit group.
  * @remarks Identity review holds all source facts. Other review holds only location.
  * Callers must not automatically reconsider previously rejected revisions.
@@ -75,16 +72,6 @@ export function evaluateLocationAdoption(
     ProjectLocationPolicySchema.parse(input),
     evidence.origin ?? 'saanseoi',
   )
-  const exempt = (
-    field: 'address' | 'unit' | 'establishment' | 'communications',
-  ): boolean =>
-    Boolean(policy.acceptMissing && evidence.missing?.[field]) ||
-    Boolean(
-      policy.acceptUnresolved &&
-        (field === 'address' || field === 'unit') &&
-        evidence.before.address.status === 'unresolved' &&
-        evidence.after.address.status === 'resolved',
-    )
   const distanceMetres = displacement(evidence.before, evidence.after)
   const reasons: LocationAdoptionDecision['reasons'] = []
   // Independent controls combine conservatively: any review holds the location group.
@@ -96,21 +83,11 @@ export function evaluateLocationAdoption(
   ) {
     reasons.push('coordinates')
   }
-  if (evidence.addressChanged && policy.address === 'review' && !exempt('address'))
-    reasons.push('address')
-  if (evidence.unitChanged && policy.unit === 'review' && !exempt('unit'))
-    reasons.push('unit')
-  if (
-    evidence.establishmentChanged &&
-    policy.establishment === 'review' &&
-    !exempt('establishment')
-  )
+  if (evidence.addressChanged && policy.address === 'review') reasons.push('address')
+  if (evidence.unitChanged && policy.unit === 'review') reasons.push('unit')
+  if (evidence.establishmentChanged && policy.establishment === 'review')
     reasons.push('establishment')
-  if (
-    evidence.communicationsChanged &&
-    policy.communications === 'review' &&
-    !exempt('communications')
-  )
+  if (evidence.communicationsChanged && policy.communications === 'review')
     reasons.push('communications')
   return {
     facts:

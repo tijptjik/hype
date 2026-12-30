@@ -68,6 +68,22 @@ beforeEach(async () => {
   })
 })
 describe('immutable image HTTP delivery', () => {
+  it('reads local ELN originals alongside hosted development bindings', async () => {
+    const storageKey = 'h/cgczhk/eln/local/digest'
+    readPin.mockResolvedValue({ ...(await readPin()), storageKey })
+    const get = vi.fn().mockResolvedValue({
+      size: bytes.length,
+      arrayBuffer: async () => bytes.buffer,
+    })
+    const response = await GET({
+      params: { revision: 'r1' },
+      locals: { platform: { env: { LOCAL_EXTERIOR_COMPARISONS: { get } } } },
+      url: new URL('https://example.test/api/images/revisions/r1'),
+    } as never)
+    expect(response.status).toBe(200)
+    expect(get).toHaveBeenCalledWith(storageKey)
+    expect(getObject).not.toHaveBeenCalled()
+  })
   it('delivers a discovered image without a session or feature authorization', async () => {
     const response = await request()
     expect(response.status).toBe(200)

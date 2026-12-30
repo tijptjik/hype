@@ -36,6 +36,7 @@ export const CURATION_LOCK_LABELS: Record<CurationLockField, string> = {
   branchId: 'Branch ID',
   entity: 'Classification',
   phoneNumber: 'Phone numbers',
+  emails: 'Emails',
   websites: 'Websites',
   socials: 'Social profiles',
   accessibility: 'Accessibility',
@@ -66,7 +67,7 @@ export const CURATION_LOCK_GROUPS = [
   { label: 'Address', fields: ['location.address', 'accessibility'] },
   { label: 'Map position', fields: ['location.geometry', 'footprint'] },
   { label: 'Relocation', fields: ['successorLocationId'] },
-  { label: 'Communications', fields: ['phoneNumber', 'websites', 'socials'] },
+  { label: 'Communications', fields: ['phoneNumber', 'emails', 'websites', 'socials'] },
 ] as const satisfies ReadonlyArray<{
   label: string
   fields: readonly CurationLockField[]

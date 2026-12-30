@@ -1,3 +1,6 @@
+// CLOUDFLARE
+import { d1Target } from './cloud/d1'
+import { importDatabase } from './cloud/d1-files'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -7,26 +10,6 @@ import { REGISTERED_MAP_STYLE_CATALOG } from '../src/lib/map/styles/catalog'
 import { getMapStyleCatalogI18n } from '../src/lib/map/styles/i18n'
 
 type SyncTarget = 'local' | 'preview' | 'prod'
-
-type SyncTargetConfig = {
-  databaseName: string
-  wranglerArgs: string[]
-}
-
-const TARGET_CONFIG: Record<SyncTarget, SyncTargetConfig> = {
-  local: {
-    databaseName: 'hype-db-local',
-    wranglerArgs: [],
-  },
-  preview: {
-    databaseName: 'hype-db-preview',
-    wranglerArgs: ['--remote', '--env', 'preview'],
-  },
-  prod: {
-    databaseName: 'hype-db-prod',
-    wranglerArgs: ['--remote', '--env', 'production'],
-  },
-}
 
 const escapeSqlString = (value: string): string => value.replaceAll("'", "''")
 
@@ -52,7 +35,7 @@ const shouldWrapInTransaction = (target: SyncTarget): boolean => target === 'loc
  * Render the checked-in map-style catalog for a selected environment.
  * @param target Explicit destination; local output includes an atomic transaction.
  * @param wrapInTransaction Whether to own the transaction; false when called inside a rebuild transaction.
- * @returns Escaped SQL reusable by the local bootstrap without invoking Wrangler.
+ * @returns Escaped SQL reusable by the local bootstrap without invoking CF.
  */
 export const buildSyncSql = (
   target: SyncTarget,
@@ -130,34 +113,13 @@ const parseTarget = (rawTarget: string | undefined): SyncTarget => {
 
 const main = async (): Promise<void> => {
   const target = parseTarget(process.argv[2])
-  const { databaseName, wranglerArgs } = TARGET_CONFIG[target]
   const tempDir = await mkdtemp(join(tmpdir(), 'hype-map-style-sync-'))
   const sqlFile = join(tempDir, `sync-map-styles-${target}.sql`)
 
   try {
     await Bun.write(sqlFile, buildSyncSql(target))
 
-    const wranglerProcess = Bun.spawn(
-      [
-        'bunx',
-        'wrangler',
-        'd1',
-        'execute',
-        databaseName,
-        ...wranglerArgs,
-        `--file=${sqlFile}`,
-      ],
-      {
-        stdout: 'inherit',
-        stderr: 'inherit',
-      },
-    )
-
-    const exitCode = await wranglerProcess.exited
-    if (exitCode !== 0) {
-      throw new Error(`Map-style sync failed for ${target} with exit code ${exitCode}`)
-    }
-
+    await importDatabase(d1Target(target), sqlFile)
     console.log(`✅ Synced map styles for ${target}`)
   } finally {
     await rm(tempDir, { recursive: true, force: true })

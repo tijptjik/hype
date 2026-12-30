@@ -47,8 +47,8 @@ let initialInlineEntrance = untrack(() => shouldShowInline)
  */
 function inlineTransition(
   node: Element,
-  _params: undefined,
-  options: { direction: 'in' | 'out' | 'both' },
+  _params: undefined = undefined,
+  options: { direction: 'in' | 'out' | 'both' } = { direction: 'both' },
 ): TransitionConfig {
   const initialEntrance = initialInlineEntrance && options.direction !== 'out'
   initialInlineEntrance = false

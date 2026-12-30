@@ -68,7 +68,7 @@ const statSections = $derived([
   },
   {
     key: 'category',
-    title: m.filters__categories(),
+    title: m.sunny_day_lemur_conquer_short(),
     icon: TagsIcon,
     statuses: model.stats.category,
     className: 'bits-resource-row-stats__category',

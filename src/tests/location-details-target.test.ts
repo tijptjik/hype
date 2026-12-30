@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
-import ts from 'typescript'
+import ts from 'typescript-legacy'
 import { and, eq, ne, sql } from 'drizzle-orm'
 import { sqliteTable, text, SQLiteSyncDialect } from 'drizzle-orm/sqlite-core'
 import { z } from 'zod'
@@ -10,7 +10,7 @@ import { expect, it, vi } from 'vitest'
 it('resolves only existing shared source identities and checks access before reading', async () => {
   const source = readFileSync('src/lib/api/locationDirectory.remote.ts', 'utf8')
   const start = source.indexOf('export const getSharedLocationIdBySource')
-  const end = source.indexOf('/**\n * Read a Location by', start)
+  const end = source.indexOf('\n)', start) + 2
   const code = ts.transpileModule(
     source.slice(start, end).replace('export const', 'const'),
     { compilerOptions: { target: ts.ScriptTarget.ES2022 } },

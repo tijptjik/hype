@@ -25,9 +25,10 @@ and the normal local database on 2026-11-06. The earlier landscape versions rema
 
 A production database mirror retains each image's `env = production` and its hub
 assignment. It does not copy R2 objects. When the separate asset worker runs with
-`workers/asset-service/wrangler.local.toml`, its production bucket is simulated local
-storage, so it also needs the approved originals. Missing originals produce image errors
-and geometric fallback cards even when database assignments are correct.
+`workers/asset-service/cloudflare.resources.local.jsonc`, its production bucket is
+simulated local storage, so it also needs the approved originals. Missing originals
+produce image errors and geometric fallback cards even when database assignments are
+correct.
 
 Restore these five originals without changing database assignments or remote R2:
 

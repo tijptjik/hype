@@ -31,6 +31,7 @@ let {
   label,
   onChange,
   onBlur,
+  focusOnMount = true,
 }: {
   address: FeatureAddress
   group: 'floor' | 'unit'
@@ -38,6 +39,7 @@ let {
   label: string
   onChange: (value: AssociationUnitEdits) => void
   onBlur: () => void
+  focusOnMount?: boolean
 } = $props()
 let root: HTMLDivElement
 let input: HTMLInputElement
@@ -63,7 +65,9 @@ const items = $derived(
         label: addressTerm(unitTerms[value], locale),
       })),
 )
-onMount(() => input?.focus())
+onMount(() => {
+  if (focusOnMount) input?.focus()
+})
 onDestroy(() => clearTimeout(blurTimer))
 
 /** Store shared references with the regular address editor's parsing and type vocabulary.

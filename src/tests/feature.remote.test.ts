@@ -124,7 +124,10 @@ const {
   mockSaveFeatureFormRevision: vi.fn<
     (
       ...args: unknown[]
-    ) => Promise<{ status: 'legacy' } | { status: 'applied'; revisionId: string }>
+    ) => Promise<
+      | { status: 'legacy' }
+      | { status: 'applied'; revisionId: string; modifiedAt: string }
+    >
   >(async () => ({ status: 'legacy' })),
   mockSaveUnlinkedFeatureForm: vi.fn(
     async (): Promise<unknown> => ({
@@ -907,6 +910,7 @@ describe('feature.remote authz matrix', () => {
     mockSaveFeatureFormRevision.mockResolvedValueOnce({
       status: 'applied',
       revisionId: 'partial',
+      modifiedAt: '2026-03-18T00:00:01.000Z',
     })
     await remote.featureForm(
       {
@@ -948,6 +952,7 @@ describe('feature.remote authz matrix', () => {
     mockSaveFeatureFormRevision.mockResolvedValueOnce({
       status: 'applied',
       revisionId: 'accepted',
+      modifiedAt: '2026-03-18T00:00:01.000Z',
     })
     const result = await remote.featureForm(
       {
@@ -973,7 +978,10 @@ describe('feature.remote authz matrix', () => {
       throwingInvalid,
     )
 
-    expect(result).toEqual({ data: { id: 'feature-1' }, revisionApplied: 'accepted' })
+    expect(result).toEqual({
+      data: { id: 'feature-1', modifiedAt: '2026-03-18T00:00:01.000Z' },
+      revisionApplied: 'accepted',
+    })
     expect(mockSaveLinkedFeatureForm).not.toHaveBeenCalled()
     expect(mockSaveUnlinkedFeatureForm).not.toHaveBeenCalled()
   })

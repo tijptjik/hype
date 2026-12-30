@@ -11,7 +11,7 @@ owned `hype.hk` zone.
 
 Set the dedicated `HUB_DOMAINS_API_TOKEN` Worker secret in each deployed app. It needs
 DNS Read for the hype.hk zone and Workers Scripts Write for the app's account.
-`HUB_DOMAINS_ZONE_ID` is configured in `wrangler.toml`; the existing
+`HUB_DOMAINS_ZONE_ID` is configured in `cloudflare.resources.jsonc`; the existing
 `CLOUDFLARE_ACCOUNT_ID` binding identifies the account. Local saves skip Cloudflare.
 Missing configuration or Cloudflare failures prevent a hosted hub save, with a field
 error, rather than publishing an unreachable new hostname.
@@ -43,9 +43,9 @@ first-level hype.hk namespace found in those records.
 
 The dedicated secret is installed on both deployed Workers. Runtime checks found the
 production account ID already installed, but preview lacked it; preview now has an
-explicit account ID variable in `wrangler.toml`. Both environments receive the zone ID
-from the same config. The integration and these configuration changes still require an
-application deployment before automatic registration is active.
+explicit account ID variable in `cloudflare.resources.jsonc`. Both environments receive
+the zone ID from the same config. The integration and these configuration changes still
+require an application deployment before automatic registration is active.
 
 On 2026-10-20 the production D1 hub inventory was reconciled with Cloudflare.
 `mappinghk.hype.hk` was registered on `hype-prod`; all four production hub hosts

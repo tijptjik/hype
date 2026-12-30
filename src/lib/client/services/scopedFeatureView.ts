@@ -3,11 +3,7 @@ import { DivisionCtx } from '#lib/context/division.svelte.js'
 import { ResourceViewCtx } from '#lib/context/resourceView.svelte.js'
 
 export type FeaturePrismResource =
-  | 'organisation'
-  | 'project'
-  | 'layer'
-  | 'location'
-  | 'brand'
+  'organisation' | 'project' | 'layer' | 'location' | 'brand'
 
 /**
  * Create an independent feature index for one persisted resource.

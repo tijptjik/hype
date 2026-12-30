@@ -1,8 +1,10 @@
 // NODE
-import { writeFile, unlink } from 'node:fs/promises'
-import { randomUUID } from 'node:crypto'
+import { cp, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { exit, stderr, stdout } from 'node:process'
 // DOMAIN
+import { hypeConfig } from './config'
 import { preserveHubDomainRoutes } from './hub-domain-deploy'
 
 type DeployTarget = 'preview' | 'production'
@@ -68,12 +70,11 @@ export async function deployDatabaseConsumers(
   for (const consumer of ['division-refresh', 'location-refresh']) {
     const status = await run([
       'bun',
-      'wrangler',
-      'deploy',
-      '--config',
-      `workers/${consumer}/wrangler.jsonc`,
-      '--env',
+      'run',
+      'scripts/cloud/deploy-standalone.ts',
+      consumer,
       target,
+      '--deploy',
     ])
     if (status !== 0) return status
   }
@@ -81,7 +82,7 @@ export async function deployDatabaseConsumers(
 }
 
 /**
- * Runs a Wrangler worker deployment for the requested environment.
+ * Deploys a prebuilt CF Worker for the requested environment.
  *
  * @param target Deployment target being executed.
  * @returns Process exit code.
@@ -89,56 +90,72 @@ export async function deployDatabaseConsumers(
 export const deployWorker = async (target: DeployTarget): Promise<number> => {
   const { name, env } = DEPLOY_TARGETS[target]
 
-  // Wrangler replaces domain registrations: preserve live assignments before any deployment.
-  const buildDirectory = '.svelte-kit/cloudflare/worker'
-  const config = await Bun.file(`${buildDirectory}/wrangler.json`).json()
-  if (
-    config.name !== name ||
-    config.vars?.ENVIRONMENT !== env ||
-    config.d1_databases?.find(
-      (binding: { binding: string }) => binding.binding === 'DB',
-    )?.database_name !== `hype-db-${target === 'production' ? 'prod' : 'preview'}` ||
-    config.main !== 'index.js' ||
-    config.assets?.directory !== '../client' ||
-    config.assets.binding !== 'ASSETS'
-  )
-    throw new Error('Cloudflare build does not match the deployment target')
-  config.routes = await preserveHubDomainRoutes(
-    {
-      CLOUDFLARE_ACCOUNT_ID: config.account_id ?? process.env.CLOUDFLARE_ACCOUNT_ID,
-      HUB_DOMAINS_API_TOKEN:
-        process.env.HUB_DOMAINS_API_TOKEN ?? process.env.CLOUDFLARE_API_TOKEN,
-    },
-    name,
-    config.routes ?? [],
-  )
-  // Keep the adapter's Worker entry and assets relative to its generated configuration.
-  const configPath = `${buildDirectory}/.hub-deploy-${randomUUID()}.json`
-  await writeFile(configPath, JSON.stringify(config), { mode: 0o600 })
+  // CF replaces domain registrations. Snapshot the build before validating it so
+  // another build cannot swap targets while we inventory the live assignments.
+  const directory = await mkdtemp(join(tmpdir(), 'hype-deploy-'))
   try {
+    const outputDir = join(directory, '.cloudflare/output/v1')
+    await cp('.cloudflare/output/v1', outputDir, { recursive: true })
+    const configPath = join(outputDir, 'workers/default/worker.config.json')
+    const root = await Bun.file(join(outputDir, 'config.json')).json()
+    const config = await Bun.file(configPath).json()
+    const expected = hypeConfig(target, { CLOUDFLARE_ENV: target })
+    const database = expected.worker.env?.DB
+    if (
+      root.producer?.name !== '@sveltejs/adapter-cloudflare' ||
+      root.buildContext?.mode !== env ||
+      root.buildContext.isPreview !== false ||
+      root.settings?.accountId !== expected.accountId ||
+      (process.env.CLOUDFLARE_ACCOUNT_ID &&
+        process.env.CLOUDFLARE_ACCOUNT_ID !== expected.accountId) ||
+      config.name !== name ||
+      config.env?.ENVIRONMENT?.value !== env ||
+      config.env.DB?.type !== 'd1' ||
+      !database ||
+      database.type !== 'd1' ||
+      config.env.DB.name !== database.name ||
+      config.env.DB.id !== database.id ||
+      config.manifest?.mainModule !== 'index.js' ||
+      config.env.ASSETS?.type !== 'assets' ||
+      JSON.stringify(config.domains) !== JSON.stringify(expected.worker.domains)
+    )
+      throw new Error('Cloudflare build does not match the deployment target')
+
+    const routes = await preserveHubDomainRoutes(
+      {
+        CLOUDFLARE_ACCOUNT_ID: expected.accountId,
+        HUB_DOMAINS_API_TOKEN:
+          process.env.HUB_DOMAINS_API_TOKEN ?? process.env.CLOUDFLARE_API_TOKEN,
+      },
+      name,
+      config.domains,
+    )
+    // Only the private copy receives live domains. Leave the build reproducible.
+    config.domains = routes.map(route =>
+      typeof route === 'string' ? route : route.pattern,
+    )
+    await writeFile(configPath, JSON.stringify(config), { mode: 0o600 })
     // Keep both database consumers compatible with the application release.
     const refreshExitCode = await deployDatabaseConsumers(target)
     if (refreshExitCode !== 0) return refreshExitCode
 
     const command = [
-      'bun',
-      'wrangler',
+      resolve('node_modules/.bin/cf'),
       'deploy',
-      '--config',
-      configPath,
-      '--name',
-      name,
+      '--prebuilt',
+      '--mode',
+      target,
     ]
-
-    const process = Bun.spawn(command, {
+    const child = Bun.spawn(command, {
+      cwd: directory,
       stdout: 'pipe',
       stderr: 'pipe',
     })
 
     const [stdoutText, stderrText, exitCode] = await Promise.all([
-      new Response(process.stdout).text(),
-      new Response(process.stderr).text(),
-      process.exited,
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+      child.exited,
     ])
 
     stdout.write(stdoutText)
@@ -150,18 +167,18 @@ export const deployWorker = async (target: DeployTarget): Promise<number> => {
       return exitCode
     }
 
-    // Allow deploy success when Wrangler only failed while re-attaching a known
+    // Allow deploy success when the CLI only failed while re-attaching a known
     // future domain that still has external DNS in place.
     if (shouldTreatDeployErrorAsSuccess(output, target)) {
       console.warn(
-        `Wrangler deployed ${name} but could not attach a tolerated custom domain. Continuing with success.`,
+        `CF deployed ${name} but could not attach a tolerated custom domain. Continuing with success.`,
       )
       return 0
     }
 
     return exitCode
   } finally {
-    await unlink(configPath)
+    await rm(directory, { recursive: true, force: true })
   }
 }
 

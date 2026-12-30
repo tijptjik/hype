@@ -218,11 +218,7 @@ type AnalyticsScope = {
 }
 
 type BreakdownBucketKey =
-  | 'cropModes'
-  | 'formats'
-  | 'dimensions'
-  | 'qualities'
-  | 'gravities'
+  'cropModes' | 'formats' | 'dimensions' | 'qualities' | 'gravities'
 
 type AnalyticsBreakdownAccumulator = Record<BreakdownBucketKey, Map<string, number>>
 

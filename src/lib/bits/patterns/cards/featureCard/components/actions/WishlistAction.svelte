@@ -155,8 +155,8 @@ async function toggleWishlisted(): Promise<void> {
       return
     const settled = (response?.data as UserFeature | null) ?? null
     appCtx.account.collections.applyList(featureId, 'wishlist', settled)
-    // Successful list edits revalidate active query pages and their authoritative totals.
-    void appCtx.cacheCtx.reconcile('feature')
+    // Successful list edits revalidate affected list pages and their authoritative totals.
+    void appCtx.cacheCtx.reconcileMembership(featureId, 'wishlist')
     if (!('id' in feature) || feature.id !== featureId) return
     settledWishlisted = Boolean(settled?.isWishlisted)
   } catch (error) {

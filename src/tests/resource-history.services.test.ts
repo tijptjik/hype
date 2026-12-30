@@ -89,7 +89,7 @@ it('reads organisation attribution only in its current hub', async () => {
     hubId: 'hub',
   })
   expect(result.entries[0].actor?.username).toBe('history.editor')
-  expect(result.entries[0].previousCreatedAt).toBe('2026-11-05T09:00:00Z')
+  expect(result.entries[0].previousCreatedAt).toBe('2026-11-05T09:00:00.000Z')
   expect(
     (await listOrganisationHistory(db, { organisationId: 'org', hubId: 'other' }))
       .entries,

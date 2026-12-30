@@ -10,12 +10,14 @@ import {
   locationRevision,
 } from '../schema/location'
 // DOMAIN
+import { canonicalLocationNames } from '#lib/locations/canonicalNames.js'
 import { preserveFeatureLocationBaseline } from '#lib/locations/baseline.js'
 import {
   LocationFactsSchema,
   FeatureLocationOverridesSchema,
 } from '#lib/locations/validation.js'
 // SERVICES
+import { currentPeriod } from './operatingPeriods'
 import { getAcceptedFeatureLocation } from './location'
 import { readFeatureLocationBaseline } from './locationBaseline'
 import { prepareFeatureLocationAssociationWrite } from './locationAssociation'
@@ -49,6 +51,8 @@ export async function relinkFeatureLocation(
     featureId: string
     projectId: string
     locationId: string
+    areaIds?: string[]
+    sharedMatch?: boolean
     revisionId: string
     expectedFeatureModifiedAt: string
     expectedRevision: string
@@ -85,7 +89,7 @@ export async function relinkFeatureLocation(
     return { status: 'conflict' }
   // Destination scope is checked before any canonical or private facts are returned.
   const destination = await db
-    .select({ facts: locationRevision.facts })
+    .select({ facts: locationRevision.facts, state: locationTable.state })
     .from(locationRevision)
     .innerJoin(locationTable, eq(locationTable.id, locationRevision.locationId))
     .where(
@@ -111,6 +115,7 @@ export async function relinkFeatureLocation(
     LocationFactsSchema.parse(destination.facts),
   )
   const facts = shared.facts
+  const sharedMatch = input.sharedMatch && destination.state !== 'manual'
   let overrides = preserveFeatureLocationBaseline(
     // Lifecycle describes the selected entity; reassociation cannot copy the old entity's closure.
     {
@@ -125,8 +130,13 @@ export async function relinkFeatureLocation(
     facts,
     facts.location,
   )
+  // Empty inherited lists must not suppress the destination. Restore explicit clears below.
+  if (current.effective.phoneNumber?.length === 0) delete overrides.phoneNumber
+  if (current.effective.brands?.length === 0) delete overrides.brands
   // Reassociation is not a reset: explicit user choices remain explicit across sources.
-  for (const [locale, override] of Object.entries(previousOverrides.names ?? {})) {
+  for (const [locale, override] of Object.entries(
+    canonicalLocationNames(previousOverrides.names ?? {}),
+  )) {
     if (override.mode !== 'inherit') {
       overrides.names ??= {}
       overrides.names[locale] = override
@@ -134,6 +144,7 @@ export async function relinkFeatureLocation(
   }
   for (const key of [
     'phoneNumber',
+    'emails',
     'websites',
     'socials',
     'accessibility',
@@ -145,26 +156,37 @@ export async function relinkFeatureLocation(
       Object.assign(overrides, { [key]: override })
   }
   const organisationId = await readProjectLocationOwner(db, input.projectId)
-  const corrections = await readOrganisationLocation(
-    db,
-    organisationId,
-    input.locationId,
-  )
+  const corrections = sharedMatch
+    ? null
+    : await readOrganisationLocation(db, organisationId, input.locationId)
   const independentPlacement = Boolean(baseline.baseline.address.association)
   if (independentPlacement) delete overrides.location
   if (input.nameMode && !corrections) delete overrides.names
-  if (corrections) overrides = corrections.overrides
+  if (sharedMatch) overrides = {}
+  else if (corrections) overrides = corrections.overrides
+  // A new link accepts the current tenancy. Keep explicit local placement and Area choices independent.
+  const period =
+    input.areaIds?.length ||
+    corrections?.overrides.location ||
+    previousOverrides.location ||
+    current.locationId === input.locationId ||
+    (independentPlacement && baseline.baseline.address.association?.mode !== 'linked')
+      ? null
+      : await currentPeriod(db, input.locationId, organisationId, facts)
+  if (period && !corrections) delete overrides.location
   if (!corrections && Object.keys(overrides).length)
     await input.authorizeLocationCorrection?.()
-  // Seed preserved values once at Organisation scope; subsequent Features reuse that head.
+  // Legacy preservation seeds the Organisation head. A shared match leaves that head untouched.
   const fence = sql`EXISTS(SELECT 1 FROM feature WHERE id=${input.featureId} AND projectId=${input.projectId} AND modifiedAt=${input.expectedFeatureModifiedAt}) AND EXISTS(SELECT 1 FROM featureLocation WHERE featureId=${input.featureId} AND version=${input.expectedRevision})`
-  const correction = await prepareOrganisationLocationWrite(db, {
-    organisationId,
-    locationId: input.locationId,
-    actorId: input.actorId,
-    overrides,
-    guard: fence,
-  })
+  const correction = sharedMatch
+    ? { revision: null, queries: [], guard: sql`1` }
+    : await prepareOrganisationLocationWrite(db, {
+        organisationId,
+        locationId: input.locationId,
+        actorId: input.actorId,
+        overrides,
+        guard: fence,
+      })
   const write = prepareFeatureLocationAssociationWrite(db, {
     ...input,
     ...(independentPlacement
@@ -185,6 +207,7 @@ export async function relinkFeatureLocation(
       ? { acceptancePolicy: { nameMode: input.nameMode ?? current.nameMode } }
       : {}),
     acceptancePolicy: {
+      ...(input.areaIds ? { areaIds: input.areaIds } : {}),
       nameMode: input.nameMode ?? current.nameMode ?? 'independent',
       ...(independentPlacement ? { locationMode: 'independent' } : {}),
       ...(shared.revision
@@ -201,14 +224,21 @@ export async function relinkFeatureLocation(
     overrides,
     factsOrganisationRevision: correction.revision,
     locationOrganisationRevision: correction.revision,
-    additionalGuard: correction.guard,
+    ...(period && {
+      occupancyRevisionId: period.binding.occupancyRevisionId,
+      addressRevisionId: period.binding.addressRevisionId,
+      acceptedGeometry: independentPlacement
+        ? baseline.baseline.effective.location?.geometry
+        : period.binding.acceptedGeometry,
+    }),
+    additionalGuard: sql`(${correction.guard}) AND (${period?.guard ?? sql`1`})`,
   })
   const projections =
-    corrections || input.nameMode
+    period || sharedMatch || corrections || input.nameMode
       ? await prepareLinkedLocationProjection(db, {
           ...input,
           revision: write.version,
-          facts,
+          facts: period?.facts ?? facts,
           overrides,
         })
       : undefined

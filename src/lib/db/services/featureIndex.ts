@@ -19,6 +19,7 @@ import {
   featureIndexFilterConditions,
   featureIndexLicenseConditions,
 } from './featureIndexFilters.js'
+import { applyFeatureGalleryPins } from './featureGalleryRead.js'
 import { getFeatureQueryCounts } from './featureCounts.js'
 import { retryBusyRead } from './sqlite.js'
 import { featureAuthoringSQL } from './featureAuthoringProjection.js'
@@ -26,7 +27,10 @@ import {
   featureLocationBrandCondition,
   featureLocationBrandsSQL,
 } from './locationBrandProjection.js'
-import { featureLocationNamesSQL } from './locationNameProjection.js'
+import {
+  featureLocationNamesSQL,
+  acceptedLocationKindSQL,
+} from './locationNameProjection.js'
 import { featureLocationLifecycleSQL } from './locationLifecycleProjection.js'
 import { featureIndoorUnitSQL } from './featureIndoorProjection'
 // SEARCH
@@ -53,7 +57,19 @@ import type { HubOptsExtended } from '#lib/db/zod/schema/hub.types.js'
 export function featureIndexSearchCondition(q: string, locale: Locale): SQL {
   const search = foldFeatureSearchText(q)
   const storageLocale = contentStorageTag(locale)
+  // Published author names remain searchable even when the display template omits credits.
   return sql`(
+    ${feature.id} in (
+      select a.featureId from currentAppearance a join person p on p.id=a.personId
+      join json_each(case when json_type(a.overrides,'$.name') is null
+        then json_extract(p.profile,'$.name')
+        when exists(select 1 from json_each(a.overrides,'$.localized') where value='name')
+        then json_patch(json_extract(p.profile,'$.name'),json_extract(a.overrides,'$.name')) else json_extract(a.overrides,'$.name') end) n
+      where a.role='author' and a.eventId='' and exists(
+        select 1 from layerPeopleField lf join feature owner on owner.id=a.featureId and owner.layerId=lf.layerId
+        where lf.projectId=a.projectId and lf.role=a.role) and json_extract(a.overrides,'$.published')=1
+        and json_extract(p.profile,'$.published')=1 and instr(lower(n.value), ${search})>0
+    ) or
     instr(lower(${feature.id}), ${search}) > 0 or
     exists(select 1 from user u where u.id = ${feature.contributorId} and instr(lower(u.name), ${search}) > 0) or
     (${feature.id} in (select d.featureId from featureSearchFts join featureSearchDocument d on d.id = featureSearchFts.rowid
@@ -233,6 +249,7 @@ export async function queryFeatureIndex(
       extras: {
         locationBrands: featureLocationBrandsSQL().as('locationBrands'),
         locationNames: featureLocationNamesSQL().as('locationNames'),
+        locationKind: acceptedLocationKindSQL().as('locationKind'),
         authoring: featureAuthoringSQL().as('authoring'),
         locationLifecycle: featureLocationLifecycleSQL().as('locationLifecycle'),
         indoorUnitId: featureIndoorUnitSQL().as('indoorUnitId'),
@@ -243,9 +260,13 @@ export async function queryFeatureIndex(
       ),
     }),
   )
+  // Resolve the same immutable image revisions as the authorized detail view.
+  const pinned = await applyFeatureGalleryPins(db, rows)
   const shaped = await toListResponseShape(
     {
-      data: rows.sort((a, b) => pageIds.indexOf(a.id) - pageIds.indexOf(b.id)) as never,
+      data: pinned.sort(
+        (a, b) => pageIds.indexOf(a.id) - pageIds.indexOf(b.id),
+      ) as never,
       totalCount: metadata.totalCount ?? 0,
     },
     'admin',

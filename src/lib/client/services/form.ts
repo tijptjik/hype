@@ -903,11 +903,13 @@ export function getEditorCtrl({
  *
  * @param container Root form element containing `data-facet-id` sections.
  * @param facet Active facet identifier.
+ * @param options Disable scrolling when the facet already fills its own viewport.
  * @returns Nothing.
  */
 export function focusFacetFromHash(
   container: HTMLElement | null | undefined,
   facet: FacetType | false,
+  options: { scroll?: boolean } = {},
 ): void {
   if (typeof window === 'undefined' || !container || !facet) return
 
@@ -923,7 +925,8 @@ export function focusFacetFromHash(
   if (!target) return
 
   requestAnimationFrame(() => {
-    target.scrollIntoView({ block: 'start', behavior: 'auto' })
+    if (options.scroll !== false)
+      target.scrollIntoView({ block: 'start', behavior: 'auto' })
 
     const hadTabIndex = target.hasAttribute('tabindex')
     if (!hadTabIndex) target.setAttribute('tabindex', '-1')

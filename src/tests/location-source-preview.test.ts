@@ -9,6 +9,9 @@ const response = {
     resourceReleaseId: 'release',
     geometry: { type: 'Point', coordinates: [114.18201, 22.278698] },
     phones: ['3615 8777'],
+    emails: ['gallery@example.org'],
+    websites: ['https://example.org'],
+    socials: ['https://social.example.org/gallery'],
     basicCategory: 'bakery',
     taxonomy: {
       primary: 'bakery',
@@ -36,6 +39,11 @@ it('previews a latest-source record without canonical collection support or fabr
     taxonomy: response.place.taxonomy,
   })
   expect(facts.phoneNumber).toEqual(['+85236158777'])
+  expect(facts.emails).toEqual([{ address: 'gallery@example.org' }])
+  expect(facts.websites).toEqual(response.place.websites)
+  expect(facts.socials).toEqual({
+    'social.example.org': 'https://social.example.org/gallery',
+  })
   expect(facts.location.address).toMatchObject({
     status: 'unresolved',
     rawSource: {},

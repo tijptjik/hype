@@ -21,6 +21,11 @@ jobs:
       - name: "GIT :: Checkout"
         uses: actions/checkout@v6
 
+      - name: "INSTALL :: Node for Cloudflare tooling"
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
       - name: "INSTALL :: Bun"
         uses: oven-sh/setup-bun@v2
         with:
@@ -39,6 +44,11 @@ jobs:
 
       - name: "VERIFY :: SvelteKit Patch"
         run: bun run verify:sveltekit-patch
+
+      - name: "VERIFY :: Standalone Worker configuration"
+        run: |
+          bun run check:standalone
+          bun test scripts/cloud/standalone.test.ts scripts/cloud/deploy-worker.test.ts
 
       # Run before CI rewrites tsconfig so this checks the committed tree.
       - name: "LINT :: Check repository"
@@ -61,7 +71,7 @@ jobs:
               "target": "ES2022",
               "lib": ["ES2022"],
               "module": "ESNext",
-              "moduleResolution": "node",
+              "moduleResolution": "bundler",
               "allowJs": true,
               "checkJs": true,
               "esModuleInterop": true,
@@ -71,7 +81,6 @@ jobs:
               "skipLibCheck": true,
               "sourceMap": true,
               "strict": true,
-              "baseUrl": ".",
               "paths": {
                 "#lib": ["./src/lib"],
                 "#lib/*": ["./src/lib/*"]

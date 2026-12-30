@@ -1,6 +1,7 @@
 // VALIDATION
 import { z } from 'zod'
 import { LocationFactsSchema } from './validation'
+import { placeContactFields } from './saanseoi'
 // DOMAIN
 import { normalizeHongKongPhoneNumber } from '#lib/utils/phone-property.js'
 // TYPES
@@ -28,6 +29,9 @@ const previewSchema = z.object({
     id: z.string().min(1),
     resourceReleaseId: z.string().min(1),
     geometry: LocationFactsSchema.shape.location.shape.geometry,
+    emails: placeContactFields.emails,
+    websites: placeContactFields.websites.catch(undefined),
+    socials: placeContactFields.socials.catch(undefined),
     phones: z.array(z.string()).nullish(),
     basicCategory: z.string().nullish(),
     taxonomyPrimary: z.string().nullish(),
@@ -110,6 +114,9 @@ export function projectSaanSeoiPlacePreview(
     },
     names,
     brands: Object.keys(brands).length ? [{ identifiers: {}, names: brands }] : [],
+    ...(data.place.emails && { emails: data.place.emails }),
+    ...(data.place.websites && { websites: data.place.websites }),
+    ...(data.place.socials && { socials: data.place.socials }),
     phoneNumber: (data.place.phones ?? []).flatMap(value => {
       const normalized = normalizeHongKongPhoneNumber(value)
       return normalized ? [normalized] : []

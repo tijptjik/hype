@@ -223,25 +223,43 @@ it('publishes catalogue changes as new community evidence while keeping accepted
   await linkImportedLocationBrands(f.db, 'place', 'import')
   const before = await sharedLocationFacts(f.db, 'place', f.facts)
   const record = (await searchIdentityCatalogue(f.db, 'brand', ''))[0]
+  const groupId = crypto.randomUUID()
   await saveIdentityCatalogue(f.db, {
     id: record.id,
     kind: 'brand',
     expectedVersion: 1,
-    content: seedIdentityCatalogue({ en: 'Updated brand' }),
+    content: {
+      ...seedIdentityCatalogue({ en: 'Updated brand', 'zh-Hant': '測試' }),
+      logo: '/api/identity-catalogue/logos/abcdef',
+      groupId,
+    },
+    newGroup: { id: groupId, i18n: seedIdentityCatalogue({ en: 'Parent' }).i18n },
     actorId: 'editor',
     guard: sql`1`,
   })
+  f.sqlite.exec(`CREATE TABLE feature(id TEXT,projectId TEXT,isDraft INTEGER);
+    CREATE TABLE featureLocation(featureId TEXT,locationId TEXT,version TEXT,acceptancePolicy TEXT);
+    CREATE TABLE project(id TEXT,organisationId TEXT,locationPolicy TEXT);
+    CREATE TABLE organisation(id TEXT,settings TEXT);
+    CREATE TABLE locationRefreshItem(runId TEXT,locationId TEXT,origin TEXT,status TEXT);`)
   const { publishCatalogueLocationPage } = await import(
     '../lib/db/services/identityCatalogueImport'
   )
   expect(await publishCatalogueLocationPage(f.db, record.id, null, 'editor')).toEqual({
     linked: 1,
+    locationIds: ['place'],
     failed: [],
     next: null,
   })
+  const updated = await sharedLocationFacts(f.db, 'place', f.facts)
+  expect(updated.facts.brands[0]).toMatchObject({
+    names: { en: 'Updated brand', 'zh-Hant': '測試' },
+    logo: '/api/identity-catalogue/logos/abcdef',
+  })
+  expect(updated.facts.groupId).toBe(groupId)
   expect(
-    (await sharedLocationFacts(f.db, 'place', f.facts)).facts.brands[0].names.en,
-  ).toBe('Updated brand')
+    await publishCatalogueLocationPage(f.db, record.id, null, 'editor'),
+  ).toMatchObject({ linked: 0, failed: [] })
   expect(
     (await sharedLocationFacts(f.db, 'place', f.facts, before.revision)).facts.brands[0]
       .names.en,
@@ -926,3 +944,76 @@ it.each(['brand', 'group'] as const)(
     expect(ids).toEqual([...ids].sort())
   },
 )
+
+it('keeps marketed formats on brand revisions and releases a previous brand group', async () => {
+  const f = fixture()
+  const evidence = f.sqlite.prepare('SELECT * FROM locationRevision').get()
+  const author = { actorId: 'editor', guard: sql`1` }
+  const formats: Record<string, string>[] = [
+    { en: 'Express', 'zh-Hant': '快捷' },
+    { en: 'Market' },
+  ]
+  for (const id of ['parent', 'chain', 'independent']) {
+    await saveIdentityCatalogue(f.db, {
+      ...author,
+      id,
+      kind: id === 'parent' ? 'group' : 'brand',
+      expectedVersion: 0,
+      content: {
+        ...seedIdentityCatalogue({ en: id }),
+        ...(id === 'chain' ? { groupId: 'parent', formats } : {}),
+      },
+    })
+  }
+  expect((await readIdentityCatalogue(f.db, 'chain'))?.formats).toEqual(formats)
+  let expectedRevision: string | null = null
+  for (const id of ['chain', 'independent']) {
+    const prepared = await prepareSharedLocationCorrection(f.db, {
+      ...author,
+      locationId: 'place',
+      sourceRevisionId: 'source',
+      expectedRevision,
+      rights: { canEdit: true, superAdmin: false },
+      patch: { brandId: { mode: 'override', value: id } },
+    })
+    await executeRevisionBatch(f.db, prepared.guard, prepared.queries)
+    expectedRevision = prepared.id
+    const { facts } = await sharedLocationFacts(f.db, 'place', f.facts)
+    expect(facts.brandId).toBe(id)
+    expect(facts.groupId ?? null).toBe(id === 'chain' ? 'parent' : null)
+    expect(facts.group?.id ?? null).toBe(id === 'chain' ? 'parent' : null)
+    expect(facts.format).toBeUndefined()
+  }
+  expect(f.sqlite.prepare('SELECT * FROM locationRevision').get()).toEqual(evidence)
+})
+
+it('rechecks successor eligibility before publishing shared Location changes', async () => {
+  const f = fixture()
+  f.sqlite.exec(
+    "INSERT INTO location(id,kind,state) VALUES ('next','establishment','linked'),('private','establishment','manual')",
+  )
+  const prepare = (id: string) =>
+    prepareSharedLocationCorrection(f.db, {
+      locationId: 'place',
+      sourceRevisionId: 'source',
+      expectedRevision: null,
+      actorId: 'editor',
+      guard: sql`1`,
+      rights: { canEdit: true, superAdmin: false },
+      patch: { successorLocationId: { mode: 'override', value: id } },
+    })
+  for (const id of ['place', 'private', 'missing', 'next']) {
+    const change = await prepare(id)
+    if (id === 'next')
+      f.sqlite.exec("UPDATE location SET state='redirect' WHERE id='next'")
+    await expect(
+      executeRevisionBatch(f.db, change.guard, change.queries),
+    ).resolves.toBeNull()
+  }
+  f.sqlite.exec("UPDATE location SET state='linked' WHERE id='next'")
+  const change = await prepare('next')
+  await executeRevisionBatch(f.db, change.guard, change.queries)
+  expect(
+    (await sharedLocationFacts(f.db, 'place', f.facts)).facts.successorLocationId,
+  ).toBe('next')
+})

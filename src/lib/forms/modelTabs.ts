@@ -40,11 +40,15 @@ export const MODEL_FORM_TABS = {
       'locationNameMode',
       'locationFieldModes',
       'locationNames',
+      'locationPolicyEdit',
+      'venueAreaEdit',
+      'operatingPeriodEdit',
       'locationReset',
       'locationBrandEdit',
       'locationProfileEdit',
     ],
     fields: ['properties'],
+    people: ['peopleDraft'],
   },
   hub: {
     profile: [

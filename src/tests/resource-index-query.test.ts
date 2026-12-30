@@ -58,7 +58,10 @@ function setup() {
   ]) {
     sqlite.exec(
       `create table "${getTableName(table)}" (${Object.values(getTableColumns(table))
-        .map(column => `"${column.name}" ${column.getSQLType()}`)
+        .map(
+          column =>
+            `"${column.name}" ${column.getSQLType()}${column.name === 'memberType' ? " DEFAULT 'feature'" : ''}`,
+        )
         .join(',')})`,
     )
   }

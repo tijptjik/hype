@@ -9,6 +9,7 @@ scripts/.venv
 /output/
 .output
 .wrangler
+.cloudflare
 /.svelte-kit
 /build
 /build-static

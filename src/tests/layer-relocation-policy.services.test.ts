@@ -110,7 +110,6 @@ describe('Layer relocation settings and additive migration', () => {
     expect((await getProjectLocationSettings(db, 'p')).policy).toMatchObject({
       version: 1,
       address: 'follow',
-      relocation: 'review',
     })
     expect(
       sqlite.prepare('SELECT locationPolicy FROM project').get()?.locationPolicy,
@@ -118,7 +117,7 @@ describe('Layer relocation settings and additive migration', () => {
     const saved = await saveProjectLocationSettings(
       db,
       'p',
-      { ...DEFAULT_PROJECT_LOCATION_POLICY, relocation: 'follow' },
+      { ...DEFAULT_PROJECT_LOCATION_POLICY, address: 'follow' },
       0,
     )
     expect(saved?.revision).toBe(1)
@@ -156,7 +155,7 @@ describe('Layer relocation settings and additive migration', () => {
     await saveProjectLocationSettings(
       db,
       'p',
-      { ...DEFAULT_PROJECT_LOCATION_POLICY, relocation: 'follow' },
+      { ...DEFAULT_PROJECT_LOCATION_POLICY, address: 'follow' },
       0,
     )
     expect(await getLayerRelocationSettings(db, 'l')).toMatchObject({

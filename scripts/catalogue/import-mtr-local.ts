@@ -1,7 +1,7 @@
 // NODE
 import { createHash } from 'node:crypto'
 // CLOUDFLARE
-import { getPlatformProxy } from 'wrangler'
+import { openLocal } from '../cloud/local'
 // DRIZZLE
 import { drizzle } from 'drizzle-orm/d1'
 import { sql } from 'drizzle-orm'
@@ -65,10 +65,7 @@ const root = '.research/catalogue/mtr'
 const brands: Entity[] = await Bun.file('scripts/catalogue/mtr-brands.json').json()
 const groups: Entity[] = await Bun.file('scripts/catalogue/mtr-groups.json').json()
 const assets: Artwork[] = await Bun.file(`${root}/prepared-artwork.json`).json()
-const proxy = await getPlatformProxy<{ DB: D1Database; ASSET_PUBLIC_DEV: R2Bucket }>({
-  configPath: './wrangler.local.toml',
-  remoteBindings: false,
-})
+const proxy = await openLocal<{ DB: D1Database; ASSET_PUBLIC_DEV: R2Bucket }>()
 const receipts: unknown[] = []
 try {
   const db = drizzle(proxy.env.DB) as Database

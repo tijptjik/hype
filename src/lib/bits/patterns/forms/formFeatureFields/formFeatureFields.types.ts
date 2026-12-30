@@ -2,6 +2,7 @@
 import type { FormFacetNavAction } from '#lib/bits/patterns/forms/formFacetNav/index.js'
 import type { FeatureFieldSectionItem } from '#lib/bits/patterns/forms/formFeatureFieldsSection/index.js'
 // TYPES
+import type { PeopleEdit } from '#lib/people/model.js'
 import type { FeatureFormInput } from '#lib/db/zod/schema/feature.types.js'
 import type { Locale, LocaleKey } from '#lib/types.js'
 
@@ -11,6 +12,12 @@ export type FormFeatureFieldsTranslatableItem = NonNullable<
 
 export type FormFeatureFieldsProps = {
   // Non-translatable field labels follow the compiled interface language.
+  people?: {
+    projectId: string
+    featureId: string
+    draft?: string
+    stage: (edit: PeopleEdit, changed: boolean) => void
+  }
   localeKey: LocaleKey
   locales: string[]
   onReveal?: () => void

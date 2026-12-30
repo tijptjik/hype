@@ -2,7 +2,8 @@
 """Copy missing catalogue PNGs from isolated local R2 to the shared development bucket.
 
 Existing objects must match byte-for-byte. This command never changes catalogue URLs,
-production buckets, or database records. Run without --apply to preview missing assets.
+production buckets, or database records. Uploads require CLOUDFLARE_ACCOUNT_ID,
+R2_S3_ACCESS_KEY_ID and R2_S3_SECRET_ACCESS_KEY. Run without --apply to preview missing assets.
 """
 import argparse
 import hashlib
@@ -66,10 +67,7 @@ def main():
                 asset_id = path.rsplit('/', 1)[1]
                 filename = Path(folder) / f'{asset_id}.png'
                 filename.write_bytes(source)
-                subprocess.run(['bun', 'x', 'wrangler', 'r2', 'object', 'put',
-                    f'hype-assets-dev/identity-catalogue/{asset_id}.png', '--remote',
-                    '--file', str(filename), '--content-type', 'image/png',
-                    '--cache-control', 'public, max-age=31536000, immutable'], check=True)
+                subprocess.run(['bun', 'scripts/catalogue/put-dev-logo.ts', str(filename)], check=True)
                 if fetch(args.target_origin + path) != source:
                     raise RuntimeError(f'Target verification failed: {path}')
                 state = 'uploaded-and-verified'

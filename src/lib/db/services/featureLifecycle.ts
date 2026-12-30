@@ -69,6 +69,8 @@ export type CurrentFeatureRevision = {
   retired: boolean
 }
 export type FeatureEditCommand = RevisionCommand & {
+  /** Publication can stage the exact version checked inside the same revision batch. */
+  pendingTemplate?: import('#lib/templates/registry.js').DisplayTemplateDefinition
   /** Trusted adoption adapter supplies evidence prepared in the same transaction. */
   templateLocation?: (
     content: FeatureRevisionContent,
@@ -257,6 +259,7 @@ export async function prepareFeatureEdit(
     featureId: input.featureId,
     previous: current.content,
     content,
+    pendingTemplate: input.pendingTemplate,
     acceptedLocation: input.templateLocation?.(content),
     creationScope: { organisationId: state.organisationId, projectId: state.projectId },
   })

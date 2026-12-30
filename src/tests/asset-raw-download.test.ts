@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { afterEach, expect, it, vi } from 'vitest'
 // IMAGE
 import sharp from 'sharp'
-import ts from 'typescript'
+import ts from 'typescript-legacy'
 import { rotatePixels } from '../../workers/asset-service/src/rotation'
 
 // Exercise the Worker route with real raster codecs without importing its WASM bindings into Node.

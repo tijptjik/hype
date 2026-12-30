@@ -11,6 +11,8 @@ import Label from '#lib/bits/custom/form/src/label/Label.svelte'
 import TextIcon from 'virtual:icons/lucide/type'
 import ParagraphIcon from 'virtual:icons/lucide/align-left'
 import PhoneIcon from 'virtual:icons/lucide/phone'
+import ListIcon from 'virtual:icons/lucide/list'
+import { listItems } from '#lib/properties/value.js'
 import LinkIcon from 'virtual:icons/lucide/link'
 import CalendarIcon from 'virtual:icons/lucide/calendar-days'
 import ClockIcon from 'virtual:icons/lucide/clock'
@@ -61,27 +63,29 @@ const title = $derived(
   propertyI18n?.label?.trim() || m.admin__forms_property_untitled(),
 )
 const FieldIcon = $derived(
-  property.dataType === 'link'
-    ? LinkIcon
-    : property.dataType === 'date' || property.dataType === 'dateRange'
-      ? CalendarIcon
-      : property.dataType === 'timeRange'
-        ? ClockIcon
-        : property.component === 'PhoneField'
-          ? PhoneIcon
-          : property.component === 'RangeField'
-            ? RangeIcon
-            : property.component === 'SelectField'
-              ? SelectIcon
-              : ['CheckboxField', 'Toggle', 'ToggleField'].includes(
-                    property.component ?? '',
-                  )
-                ? ToggleIcon
-                : property.component === 'TextareaField'
-                  ? ParagraphIcon
-                  : property.dataType === 'number'
-                    ? NumberIcon
-                    : TextIcon,
+  property.dataType === 'list'
+    ? ListIcon
+    : property.dataType === 'link'
+      ? LinkIcon
+      : property.dataType === 'date' || property.dataType === 'dateRange'
+        ? CalendarIcon
+        : property.dataType === 'timeRange'
+          ? ClockIcon
+          : property.component === 'PhoneField'
+            ? PhoneIcon
+            : property.component === 'RangeField'
+              ? RangeIcon
+              : property.component === 'SelectField'
+                ? SelectIcon
+                : ['CheckboxField', 'Toggle', 'ToggleField'].includes(
+                      property.component ?? '',
+                    )
+                  ? ToggleIcon
+                  : property.component === 'TextareaField'
+                    ? ParagraphIcon
+                    : property.dataType === 'number'
+                      ? NumberIcon
+                      : TextIcon,
 )
 const placeholder = $derived(propertyI18n?.placeholder ?? '')
 const isRangeField = $derived(property.component === 'RangeField')
@@ -90,7 +94,9 @@ const isToggleField = $derived(
     property.component === 'Toggle' ||
     property.component === 'ToggleField',
 )
-const isTextareaField = $derived(property.component === 'TextareaField')
+const isTextareaField = $derived(
+  property.dataType === 'list' || property.component === 'TextareaField',
+)
 const hasValue = $derived(
   isToggleField
     ? checked
@@ -166,16 +172,20 @@ const fieldClass = $derived(
       {/if}
     </div>
 
-    <!-- Align displayed values with dropdown text (border + 4.5 spacing units); keep the grade slider full-width. -->
+    <!-- Align values in both modes with the label after the icon (15px inset + border + 8px padding); keep the grade slider full-width. -->
     <div
       class={[
         String.raw`min-w-0 [&_.bits-form\_\_label]:hidden!`,
-        !isEditing && !isRangeField
-          ? String.raw`pl-[calc(1px+var(--spacing)*4.5)] [&_.bits-form\_\_control-wrap]:border-l-0! [&_.bits-form\_\_control-wrap]:pl-0! [&_.bits-form\_\_control]:pl-0! [&_.bits-form\_\_select-display]:pl-0!`
+        !isRangeField && !isToggleField
+          ? String.raw`pl-[15px] [&_.bits-form\_\_control-wrap]:border-l! [&_.bits-form\_\_control-wrap]:pl-0! [&_.bits-form\_\_control]:pl-2! [&_.bits-form\_\_select-display]:pl-2!`
           : '',
       ]}
     >
-      {#if !isEditing && !hasValue && !isToggleField}
+      {#if !isEditing &&
+        property.dataType === 'list' &&
+        !listItems(String(value ?? '')).length}
+        <span>—</span>
+      {:else if !isEditing && !hasValue && !isToggleField}
         <TextInput
           id={`${idPrefix}-${property.id}`}
           value=""
@@ -261,6 +271,12 @@ const fieldClass = $derived(
             onChange={nextValue => onChange(nextValue)}
           />
         </div>
+      {:else if property.dataType === 'list' && !isEditing}
+        <ul class="list-disc space-y-1 pl-5">
+          {#each listItems(String(value ?? '')) as entry}
+            <li>{entry}</li>
+          {/each}
+        </ul>
       {:else if isTextareaField}
         <div
           class={[
@@ -272,6 +288,9 @@ const fieldClass = $derived(
             .join(' ')}
         >
           <FeatureFieldTextArea
+            describedBy={property.dataType === 'list'
+              ? `${idPrefix}-${property.id}-hint`
+              : undefined}
             isPhone={property.component === 'PhoneField'}
             id={`${idPrefix}-${property.id}`}
             value={value ?? ''}
@@ -279,6 +298,14 @@ const fieldClass = $derived(
             {isEditing}
             onChange={nextValue => onChange(nextValue)}
           />
+          {#if property.dataType === 'list'}
+            <p
+              id={`${idPrefix}-${property.id}-hint`}
+              class="text-muted-foreground mt-1.5 text-xs leading-5"
+            >
+              One item per line
+            </p>
+          {/if}
         </div>
       {:else}
         <div
@@ -291,7 +318,8 @@ const fieldClass = $derived(
             .join(' ')}
         >
           <FeatureFieldInput
-            inputType={property.dataType === 'date'
+            inputType={property.dataType === 'date' &&
+            (!property.dateResolution || property.dateResolution === 'day')
               ? 'date'
               : property.dataType === 'number'
                 ? 'number'
@@ -299,7 +327,10 @@ const fieldClass = $derived(
             isPhone={property.component === 'PhoneField'}
             id={`${idPrefix}-${property.id}`}
             value={value ?? ''}
-            {placeholder}
+            placeholder={property.dataType === 'date' &&
+            property.dateResolution === 'year'
+              ? 'YYYY, YYYY-MM or YYYY-MM-DD'
+              : placeholder}
             {isEditing}
             onChange={nextValue => onChange(nextValue)}
           />

@@ -2,9 +2,8 @@
 import { z } from 'zod'
 // DOMAIN
 import { equalLocationValue } from './baseline'
-import { RelocationPolicySchema } from './model'
 // TYPES
-import type { ProjectLocationPolicy, RelocationPolicy } from './model'
+import type { ProjectLocationPolicy } from './model'
 
 type Settings = { policy: ProjectLocationPolicy; revision: number }
 const draftSchema = z.strictObject({
@@ -30,20 +29,6 @@ function readDraft(staged: string | undefined): z.infer<typeof draftSchema> | nu
   } catch {
     return null
   }
-}
-
-/**
- * Read the staged relocation choice without validating unrelated unfinished controls.
- * @param initial Last committed Project settings.
- * @param staged Current hidden-field draft.
- * @returns Staged relocation consent, or the committed default.
- */
-export function stagedProjectRelocationPolicy(
-  initial: Settings,
-  staged: string | undefined,
-): RelocationPolicy {
-  const parsed = RelocationPolicySchema.safeParse(readDraft(staged)?.policy.relocation)
-  return parsed.success ? parsed.data : initial.policy.relocation
 }
 
 /**

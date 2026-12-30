@@ -68,7 +68,9 @@ async function main(): Promise<void> {
         'Usage: prepare-local.ts [--fixtures path] [--application-snapshot existing.sqlite] [--apply --database-file local.sqlite]',
       )
   }
-  const config = Bun.TOML.parse(readFileSync('wrangler.local.toml', 'utf8')) as {
+  const config = Bun.JSONC.parse(
+    readFileSync('cloudflare.resources.local.jsonc', 'utf8'),
+  ) as {
     vars?: { ENVIRONMENT?: string }
     d1_databases?: Array<{
       binding: string

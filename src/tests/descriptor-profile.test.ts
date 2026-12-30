@@ -10,6 +10,7 @@ import {
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import Fixture from './fixtures/components/DescriptorProfileFixture.svelte'
 
+const originalAnimate = Element.prototype.animate
 beforeEach(() => {
   vi.useRealTimers()
   // JSDOM has no layout observer; browser checks cover the measured sticky offset.
@@ -27,8 +28,11 @@ beforeEach(() => {
     removeEventListener() {},
   }))
   if (!Element.prototype.getAnimations) Element.prototype.getAnimations = () => []
+  // JSDOM lacks the Web Animations API used by profile transitions.
+  Element.prototype.animate = () => ({ cancel() {} }) as Animation
 })
 afterEach(() => {
+  Element.prototype.animate = originalAnimate
   cleanup()
   vi.unstubAllGlobals()
 })

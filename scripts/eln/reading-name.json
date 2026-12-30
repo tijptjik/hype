@@ -1,0 +1,10 @@
+{
+  "code": "eln-2027-books-v1",
+  "name": "ELN 2027 reading",
+  "target": "feature",
+  "locales": {
+    "en": "{{ properties.eln_bookTitle }}",
+    "zh-hans": "{{ properties.eln_bookTitle }}",
+    "zh-hant": "{{ properties.eln_bookTitle }}"
+  }
+}

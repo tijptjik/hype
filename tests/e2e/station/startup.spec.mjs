@@ -4,10 +4,20 @@ import { join } from 'node:path'
 // biome-ignore lint/suspicious/noUndeclaredEnvVars: supplied by the managed Chrome runner.
 const output = process.env.DEV_RUNNER_ARTIFACTS
 
+test.use({
+  launchOptions: {
+    args: [
+      '--ozone-platform=x11',
+      `--class=${process.env.DEV_RUNNER_CHROME_CLASS}`,
+      '--disable-web-security',
+    ],
+  },
+})
+
 for (const width of [1440, 390]) {
-  test(`direct indoor startup and retained overworld at ${width}px`, async ({
-    page,
-  }) => {
+  test(`direct indoor startup and retained overworld at ${width}px`, {
+    tag: width === 390 ? ['@station', '@mobile'] : '@station',
+  }, async ({ page }) => {
     test.setTimeout(120000)
     await page.setViewportSize({ width, height: 1000 })
     const overworldRequests = []
@@ -82,9 +92,9 @@ for (const width of [1440, 390]) {
   })
 }
 
-test('indoor catalogue failure offers retry without starting the overworld', async ({
-  page,
-}) => {
+test('indoor catalogue failure offers retry without starting the overworld', {
+  tag: '@station',
+}, async ({ page }) => {
   test.setTimeout(90000)
   await page.route('**/api/premises-maps', route =>
     route.fulfill({ status: 503, body: '{}' }),

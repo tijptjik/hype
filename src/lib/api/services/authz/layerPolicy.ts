@@ -10,20 +10,13 @@ import type { AuthorizationDecision } from '#lib/api/services/authz/authorizatio
 import type { UserRoleDisco } from '#lib/types.js'
 
 type LayerPolicyCode =
-  | 'UNAUTHENTICATED'
-  | 'ACCOUNT_REQUIRED'
-  | 'INSUFFICIENT_ROLE'
-  | 'FIELD_FORBIDDEN'
+  'UNAUTHENTICATED' | 'ACCOUNT_REQUIRED' | 'INSUFFICIENT_ROLE' | 'FIELD_FORBIDDEN'
 
 export type LayerVisibilityPolicy =
-  | 'all_states'
-  | 'include_unpublished_exclude_archived'
-  | 'published_only'
+  'all_states' | 'include_unpublished_exclude_archived' | 'published_only'
 
 export type LayerReadStatePolicy =
-  | 'all'
-  | 'nonArchivedAnyPublish'
-  | 'publishedNonArchived'
+  'all' | 'nonArchivedAnyPublish' | 'publishedNonArchived'
 
 const LAYER_AUTHZ_DENY_LOG_SCOPE = '[authz][layer][deny]'
 

@@ -4,6 +4,7 @@ import { getContext, setContext, untrack } from 'svelte'
 import { SurfaceNavigation, setSurfaceNavigation } from './surfaceNavigation.svelte.js'
 import { getHubs } from '#lib/api/hub.remote.js'
 import { getFeatures } from '#lib/api/feature.remote.js'
+import { getEventIndexPage } from '#lib/api/eventIndex.remote.js'
 import { getFeatureIndexPage } from '#lib/api/featureIndex.remote.js'
 import { getTasks } from '#lib/api/tasks.remote.js'
 import {
@@ -18,6 +19,7 @@ import { getLocaleKey } from '#lib/i18n.js'
 import { LocationCreation } from './locationCreation.svelte.js'
 import { FeatureMultilingualState } from './featureMultilingual.svelte.js'
 import { ResourceIndexUi } from './resourceIndexUi.svelte.js'
+import type { EventFilters } from '#lib/events/indexQuery.js'
 import type { FeatureIndexQuery } from '#lib/features/indexQuery.js'
 import type { ResourceViewCtx } from '#lib/context/resourceView.svelte.js'
 // ENUMS
@@ -48,6 +50,8 @@ import type { Hub } from '#lib/db/zod/schema/hub.types.js'
 import type { AdminPreferences } from '#lib/db/zod/schema/user.types.js'
 
 export class AdminCtx {
+  eventFilters = $state<EventFilters>({})
+  eventIndexCount = $state<number | null>(null)
   readonly locationCreation = new LocationCreation()
   readonly featureMultilingual = new FeatureMultilingualState()
   readonly navigation = new SurfaceNavigation((type, ref) => {
@@ -817,6 +821,18 @@ export class AdminCtx {
   filteredFeatures = $derived.by(() => {
     return this.view.filteredFeatures
   })
+
+  /** Share the current badge query so an Event save refreshes the active prism count.
+   * @returns Exact count query for the current account and filters.
+   */
+  get eventCountQuery(): ReturnType<typeof getEventIndexPage> {
+    return getEventIndexPage({
+      meta: { ...this.view.resources.queryMeta },
+      prisms: this.view.scope.prisms,
+      filters: { ...this.eventFilters, purpose: undefined },
+      offset: null,
+    })
+  }
 
   private featureIndexTotal = $state.raw<{ key: string; count: number | null } | null>(
     null,

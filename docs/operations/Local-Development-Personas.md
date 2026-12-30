@@ -48,8 +48,8 @@ reserved email addresses use `.invalid`.
 
 - Explicit launcher mode is required. Ordinary `bun run dev` has no automatic login
   endpoint.
-- Vite validates `wrangler.local.toml`: `DB` must be the nonremote `hype-db-local`
-  binding and the configured runtime environment must be `local`.
+- Vite validates `cloudflare.resources.local.jsonc`: `DB` must be the nonremote
+  `hype-db-local` binding and the configured runtime environment must be `local`.
 - Named `CLOUDFLARE_ENV` values and static builds are rejected. Production builds
   compile the persona setting to `null`.
 - Runtime requests also require `ENVIRONMENT=local` and matching URL/Host authorities on

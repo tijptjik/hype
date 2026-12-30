@@ -309,7 +309,7 @@ $effect(() => {
         <XIcon class="size-5" />
       </button>
       <div
-        style="view-transition-name: catalog-preview"
+        style="view-transition-name: catalog-preview;"
         class="flex aspect-square max-h-[60dvh] w-full max-w-96 items-center justify-center overflow-hidden rounded-xl"
       >
         {#if model.urls[enlarged.id]}

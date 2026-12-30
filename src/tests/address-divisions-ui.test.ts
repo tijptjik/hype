@@ -389,19 +389,22 @@ it('keeps generated display text in sync with locality selection, removal and ma
   await waitFor(() => expect(composed()).toBe('70 Sai Yeung Choi St South'))
   await fireEvent.click(view.getByRole('button', { name: 'From marker' }))
   await waitFor(() => expect(composed()).toBe('70 Sai Yeung Choi St South, Tsuen Wan'))
+  const header = view.container.querySelector('[data-address-toolbar-display]')!
+  expect(
+    header.querySelector('textarea,button[aria-pressed],[data-original-field]'),
+  ).toBeNull()
   await fireEvent.click(
-    view.container.querySelector(
-      '[data-address-toolbar-display] button[aria-pressed]',
-    )!,
+    view.getByRole('button', { name: 'Write a custom display address' }),
   )
-  const display = view.container.querySelector(
-    '[data-address-toolbar-display] textarea',
-  ) as HTMLTextAreaElement
+  const display = view.getByRole('textbox', {
+    name: 'Display address',
+  }) as HTMLTextAreaElement
   await fireEvent.input(display, { target: { value: 'Custom entrance' } })
   await fireEvent.click(
     view.getByRole('button', { name: 'Clear neighbourhood: Tsuen Wan' }),
   )
   expect(display.value).toBe('Custom entrance')
+  expect(composed()).toBe('Custom entrance')
 })
 
 it('retains resolved divisions after an unavailable response for the moved marker', async () => {

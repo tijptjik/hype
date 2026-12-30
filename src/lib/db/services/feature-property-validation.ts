@@ -8,7 +8,11 @@ import { layerProperty } from '../schema/layer'
 import { normalizeRangeValue, isRangeProperty } from '#lib/properties/range.js'
 import { normalizePhoneNumber, readPhoneNumbers } from '#lib/utils/phone-property.js'
 import * as m from '#lib/paraglide/messages.js'
-import { normalizeLinkValue, propertyValueRegistry } from '#lib/properties/value.js'
+import {
+  normalizeDate,
+  normalizeLinkValue,
+  propertyValueRegistry,
+} from '#lib/properties/value.js'
 // TYPES
 import type { Database } from '#lib/types.js'
 // PROPERTY SELECTION
@@ -139,7 +143,36 @@ export async function validateFeaturePhoneProperties<T extends PropertyInput>(
         throw new Error(
           'Structured values require a link, range or multi-select property',
         )
+      // Localized lists carry one ordered multiline value per locale.
+      if (definition?.dataType === 'list' && definition.isTranslatable) {
+        if (
+          row.propertyValueId ||
+          row.value ||
+          (row.i18n && typeof row.i18n !== 'object')
+        )
+          throw new Error('Localized lists require translated values')
+        const i18n = Object.fromEntries(
+          Object.entries(row.i18n ?? {}).map(([locale, entry]) => {
+            if (
+              !entry ||
+              typeof entry !== 'object' ||
+              !('value' in entry) ||
+              (entry.value != null && typeof entry.value !== 'string')
+            )
+              throw new Error('Invalid list translation')
+            return [
+              locale,
+              {
+                ...entry,
+                value: propertyValueRegistry.list.normalize(entry.value ?? ''),
+              },
+            ]
+          }),
+        )
+        return { ...row, value: null, valueJson: null, i18n }
+      }
       if (
+        definition?.dataType === 'list' ||
         definition?.dataType === 'number' ||
         definition?.dataType === 'date' ||
         definition?.dataType === 'boolean'
@@ -157,7 +190,10 @@ export async function validateFeaturePhoneProperties<T extends PropertyInput>(
           )
         return {
           ...row,
-          value: propertyValueRegistry[definition.dataType].normalize(row.value),
+          value:
+            definition.dataType === 'date'
+              ? normalizeDate(row.value, definition.dateResolution)
+              : propertyValueRegistry[definition.dataType].normalize(row.value),
           valueJson: null,
         }
       }

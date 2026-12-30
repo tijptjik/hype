@@ -1,9 +1,5 @@
 export type FeatureCardResponsiveMode =
-  | 'tiny'
-  | 'small'
-  | 'smallWide'
-  | 'desktop'
-  | 'desktopWide'
+  'tiny' | 'small' | 'smallWide' | 'desktop' | 'desktopWide'
 
 export type PropertyLayoutItem = {
   display?: import('#lib/properties/value.js').PropertyDisplay

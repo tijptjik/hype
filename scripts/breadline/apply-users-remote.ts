@@ -1,7 +1,7 @@
 // NODE
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 // CLOUDFLARE
-import { getPlatformProxy } from 'wrangler'
+import { openRemote } from '../cloud/remote.ts'
 // PIPELINE
 import { userSyncHash, type UserSyncPlan } from './lib/user-sync-contract'
 import { applyUserSyncRemote, type UserSyncJournal } from './lib/user-sync-remote'
@@ -37,11 +37,8 @@ async function main(): Promise<void> {
     : null
   if (previous && previous.planHash !== expectedHash && !previous.complete)
     throw new Error('Another production plan is unfinished')
-  const proxy = await getPlatformProxy<{ DB: D1Database }>({
+  const proxy = await openRemote<{ DB: D1Database }>({
     configPath,
-    envFiles: [],
-    persist: false,
-    remoteBindings: true,
   })
   try {
     const result = await applyUserSyncRemote(

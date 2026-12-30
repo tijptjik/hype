@@ -155,8 +155,10 @@ export function revisionActivityTime(
   revisionId: SQL,
   createdAt: SQL,
 ): SQL<string> {
+  // Normalize before SQL ordering, date filters and pagination, even on pre-migration databases.
+  const original = sql<string>`strftime('%Y-%m-%dT%H:%M:%fZ',${createdAt})`
   return installed
     ? sql<string>`COALESCE((SELECT strftime('%Y-%m-%dT%H:%M:%fZ',ew.lastEditedAt/1000.0,'unixepoch')
-    FROM revisionEditWindow ew WHERE ew.resource=${resource} AND ew.revisionId=${revisionId}),${createdAt})`
-    : sql<string>`${createdAt}`
+    FROM revisionEditWindow ew WHERE ew.resource=${resource} AND ew.revisionId=${revisionId}),${original})`
+    : original
 }

@@ -16,7 +16,7 @@ const classes = [
   'hamlet',
 ]
 </script>
-<div style="display:grid;grid-template-columns:1fr 1fr;gap:24px;padding:24px">
+<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 24px; padding: 24px;">
   {#each ['dark', 'light'] as theme}
     <section
       data-theme={theme}

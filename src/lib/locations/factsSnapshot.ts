@@ -36,6 +36,7 @@ const storedAddress = z.strictObject(addressShape).superRefine((value, ctx) => {
 const common = z.strictObject({
   footprint: LocationFactsSchema.shape.footprint,
   phoneNumber: z.array(z.string()).optional(),
+  emails: LocationFactsSchema.shape.emails,
   websites: LocationFactsSchema.shape.websites,
   socials: LocationFactsSchema.shape.socials,
   accessibility: LocationFactsSchema.shape.accessibility,
@@ -95,6 +96,7 @@ export const LocationFactsSnapshotSchema = z.discriminatedUnion('kind', [
   LocationEntitySchema.options[15].extend(envelope),
   LocationEntitySchema.options[16].extend(envelope),
   LocationEntitySchema.options[17].extend(envelope),
+  LocationEntitySchema.options[18].extend(envelope),
 ])
 export type LocationFactsSnapshot = z.infer<typeof LocationFactsSnapshotSchema>
 
@@ -168,6 +170,7 @@ export function createLocationFactsSnapshot(
     i18n,
     kind,
     common: {
+      emails: facts.emails,
       websites: facts.websites,
       socials: facts.socials,
       accessibility: facts.accessibility,
@@ -261,6 +264,7 @@ export function readLocationFacts(value: unknown): LocationFacts {
         return Object.keys(values).length ? [[field, values]] : []
       }),
     ),
+    ...(snapshot.common.emails !== undefined ? { emails: snapshot.common.emails } : {}),
     ...(snapshot.common.websites !== undefined
       ? { websites: snapshot.common.websites }
       : {}),
@@ -305,7 +309,8 @@ export function readLocationFacts(value: unknown): LocationFacts {
     entity.kind === 'landform' ||
     entity.kind === 'coastal_feature' ||
     entity.kind === 'water_feature' ||
-    entity.kind === 'service_point'
+    entity.kind === 'service_point' ||
+    entity.kind === 'area'
       ? { entity }
       : {}),
   })

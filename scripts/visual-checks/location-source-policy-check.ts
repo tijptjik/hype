@@ -25,12 +25,8 @@ for (const [name, engine] of [
       )
       if (!draft.policy.sameSources) throw new Error('Source coupling was not staged')
       await page.getByLabel('Same policy for community changes').uncheck()
-      await page.getByLabel('Accept when our value is empty').last().check()
-      const split = JSON.parse(
-        (await page.locator('[data-draft]').textContent()) ?? '{}',
-      )
-      if (!split.policy.community.acceptMissing || split.policy.acceptMissing)
-        throw new Error('Exceptions crossed origins')
+      if (await page.getByText('Fill empty sections').count())
+        throw new Error('Retired exception still visible')
       if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth))
         throw new Error('Horizontal overflow')
       await page.screenshot({
@@ -39,7 +35,7 @@ for (const [name, engine] of [
       })
       if (errors.length) throw new Error(errors.join('\n'))
       console.log(
-        `${name} ${width}: source toggle, independent exceptions, no overflow`,
+        `${name} ${width}: source toggle, retired exception absent, no overflow`,
       )
       await page.close()
     }

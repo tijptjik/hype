@@ -4,7 +4,7 @@
 // ═══════════════════════
 //
 // 1. MIGRATION PREFLIGHT
-// - prepareConvertedFeatureMigrations
+// - stageMigrations
 // - pendingMigrations
 // - main
 // ---
@@ -20,7 +20,9 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
-import { planD1Export, readSchema } from './export-d1'
+// CLOUDFLARE
+import { d1Target, queryD1, runD1 } from '../cloud/d1'
+import { planD1Export } from './export-d1'
 
 const convertedWriters = new Map([
   ['0281_field_research_location_geometry.sql', '0281-accepted-geometry.sql'],
@@ -30,22 +32,22 @@ const convertedWriters = new Map([
 /**
  * Stage the pending files with the writers for the converted Feature schema.
  * @param stage Private preflight directory.
- * @param target Original Wrangler D1 arguments.
+ * @param converted Whether the target uses the converted Feature schema.
  * @param migrations Ordered pending files from the target ledger.
- * @returns Wrangler arguments and matching files for preflight and apply.
+ * @returns Private copies used for both preflight and apply.
  */
-function prepareConvertedFeatureMigrations(
+function stageMigrations(
   stage: string,
-  target: string[],
+  converted: boolean,
   migrations: string[],
-): { target: string[]; migrations: string[] } {
+): string[] {
   const directory = join(stage, 'migrations')
   mkdirSync(directory)
-  const files = migrations.map(source => {
+  return migrations.map(source => {
     const name = basename(source)
     const destination = join(directory, name)
     const file = convertedWriters.get(name)
-    if (file) {
+    if (converted && file) {
       const writer = readFileSync(
         join('migrations/pending/feature-lifecycle', file),
         'utf8',
@@ -54,75 +56,23 @@ function prepareConvertedFeatureMigrations(
     } else copyFileSync(source, destination)
     return destination
   })
-  // Copy the selected binding so Wrangler uses the original database identity and ledger.
-  const config = Bun.TOML.parse(
-    readFileSync(target[target.indexOf('--config') + 1], 'utf8'),
-  ) as {
-    name: string
-    account_id: string
-    d1_databases: { database_name: string }[]
-    env?: Record<string, { d1_databases: { database_name: string }[] }>
-  }
-  const local = target.includes('--local')
-  const environment = local ? config : config.env?.[target[target.indexOf('--env') + 1]]
-  const binding = environment?.d1_databases.find(row => row.database_name === target[0])
-  if (!binding)
-    throw new Error('Missing target D1 binding for converted geometry migration')
-  const path = join(stage, 'wrangler.json')
-  writeFileSync(
-    path,
-    JSON.stringify({
-      name: config.name,
-      account_id: config.account_id,
-      d1_databases: [{ ...binding, migrations_dir: 'migrations' }],
-    }),
-  )
-  return {
-    migrations: files,
-    target: [
-      target[0],
-      local ? '--local' : '--remote',
-      '--config',
-      path,
-      ...(local ? ['--persist-to', resolve('.wrangler/state')] : []),
-    ],
-  }
 }
 
 /**
- * Ask Wrangler for pending filenames in the exact order it will apply them.
- * @param target Database and Wrangler configuration arguments.
- * @returns Relative paths of pending migrations.
- * @remarks Wrangler initializes its migration ledger if it does not exist yet.
+ * Ask CF for pending filenames in the exact order it will apply them.
+ * @param target Database identity and environment options.
+ * @returns Absolute paths of pending migrations.
+ * @remarks CF initializes its migration ledger if it does not exist yet.
  */
-async function pendingMigrations(target: string[]): Promise<string[]> {
-  const list = Bun.spawn(['bun', 'wrangler', 'd1', 'migrations', 'list', ...target], {
-    env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' },
-    stdout: 'pipe',
-    stderr: 'inherit',
-  })
-  const output = await new Response(list.stdout).text()
-  if ((await list.exited) !== 0)
-    throw new Error('Could not read target D1 migration history')
-
-  const lines = output.split('\n').map(line => line.trim())
-  if (lines.includes('✅ No migrations to apply!')) return []
-  const start = lines.indexOf('Migrations to be applied:')
-  const table = lines.slice(start + 1).filter(line => line !== '')
-  const rows = table.filter(line => line.startsWith('│'))
-  if (
-    start < 0 ||
-    !/^│\s*Name\s*│$/.test(rows[0] ?? '') ||
-    rows.length < 2 ||
-    table.some(line => !/^[┌├└│]/.test(line)) ||
-    !table.at(-1)?.startsWith('└')
-  )
-    throw new Error('Could not parse Wrangler’s pending migration list')
-
-  return rows.slice(1).map(row => {
-    const name = /^│ (.+?\.sql) +│$/.exec(row)?.[1]
-    if (!name || !/^[^/\\]+\.sql$/.test(name))
-      throw new Error(`Unexpected D1 migration filename: ${row}`)
+async function pendingMigrations(
+  target: ReturnType<typeof d1Target>,
+): Promise<string[]> {
+  const list = await runD1(target, ['migrations', 'list'])
+  if (!Array.isArray(list)) throw new Error('Invalid CF migration list')
+  return list.map(row => {
+    const name = row?.Name
+    if (typeof name !== 'string' || !/^[^/\\]+\.sql$/.test(name))
+      throw new Error('Unexpected D1 migration filename')
     return resolve('migrations', name)
   })
 }
@@ -133,7 +83,7 @@ async function pendingMigrations(target: string[]): Promise<string[]> {
 // +++ Migration Preflight
 
 /**
- * Check unapplied migrations against the target's current schema before Wrangler applies them.
+ * Check unapplied migrations against the target's current schema before CF applies them.
  * @returns Nothing when the preflight and migration command both succeed.
  * @remarks Refuses to apply any migrations when schema inspection or the cascade scan fails.
  */
@@ -142,15 +92,7 @@ async function main(): Promise<void> {
   if (!['local', 'preview', 'prod'].includes(environment))
     throw new Error('Usage: check-migration-cascades.ts <local|preview|prod>')
 
-  const remote = environment !== 'local'
-  const database = `hype-db-${environment === 'prod' ? 'prod' : environment}`
-  const target = [
-    database,
-    remote ? '--remote' : '--local',
-    '--config',
-    remote ? 'wrangler.toml' : 'wrangler.local.toml',
-    ...(remote ? ['--env', environment === 'prod' ? 'production' : 'preview'] : []),
-  ]
+  const target = d1Target(environment)
   const migrations = await pendingMigrations(target)
   if (!migrations.length) {
     console.log('No pending D1 migrations.')
@@ -160,8 +102,11 @@ async function main(): Promise<void> {
   const schema = join(stage, 'schema.sql')
   try {
     // D1 export rejects virtual tables. Read their definitions and recreate the FTS shadows locally.
-    const metadata = await readSchema(target, join(stage, 'schema.json'))
-    const plan = planD1Export(metadata)
+    const results = await queryD1(
+      target,
+      'SELECT type,name,sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY type,name',
+    )
+    const plan = planD1Export([{ success: true, results }])
     writeFileSync(schema, plan.schemaOnlySql, { mode: 0o600 })
     const converted = plan.objects.some(
       object =>
@@ -169,17 +114,14 @@ async function main(): Promise<void> {
         object.name === 'feature' &&
         /\bcurrentRevisionId\b/i.test(object.sql),
     )
-    const prepared =
-      converted && migrations.some(file => convertedWriters.has(basename(file)))
-        ? prepareConvertedFeatureMigrations(stage, target, migrations)
-        : { target, migrations }
+    const prepared = stageMigrations(stage, converted, migrations)
 
     const check = Bun.spawn(
       [
         'python3',
         join(import.meta.dir, 'check-migration-cascades.py'),
         schema,
-        ...prepared.migrations,
+        ...prepared,
       ],
       { stdout: 'inherit', stderr: 'inherit' },
     )
@@ -196,15 +138,11 @@ async function main(): Promise<void> {
         'Pending D1 migrations changed during preflight; retry the command',
       )
 
-    const apply = Bun.spawn(
-      ['bun', 'wrangler', 'd1', 'migrations', 'apply', ...prepared.target],
-      {
-        stdin: 'inherit',
-        stdout: 'inherit',
-        stderr: 'inherit',
-      },
-    )
-    if ((await apply.exited) !== 0) throw new Error('Wrangler migration apply failed')
+    // CF receives the original binding ID and ledger with only the migration directory changed.
+    await runD1(target, ['migrations', 'apply'], ['--dir', join(stage, 'migrations')])
+    if ((await pendingMigrations(target)).length)
+      throw new Error('D1 migrations remain pending after apply')
+    console.log(`Applied ${prepared.length} D1 migrations.`)
   } finally {
     rmSync(stage, { recursive: true, force: true })
   }

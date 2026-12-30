@@ -509,3 +509,38 @@ it('invalidates merge evidence when an intermediate membership closes a transiti
   expect(after.blockers).toContain('membership-cycle-after-merge')
   expect(after.token).not.toBe(before.token)
 })
+
+it('reads each scoped operating period at its pinned address in both views', async () => {
+  const { db, sqlite } = setup()
+  sqlite.exec(`
+    INSERT INTO location(id,kind,state,ownerOrganisationId)
+      VALUES('gallery','establishment','unresolved','p');
+    INSERT INTO addressRevision(id,addressId,scope,contentHash,components,rawSource,sourceReferences) VALUES
+      ('old','a','floor','old','{"i18n":{"en":{"formattedAddress":""},"zh-hant":{"formattedAddress":"荷李活道197號地下"}}}','{}','[]'),
+      ('new','a','unit','new','{"i18n":{"en":{"formattedAddress":"Suite 126, 12/F"}}}','{}','[]');
+    INSERT INTO locationOccupancy(id,relationshipId,scopeOrganisationId,establishmentLocationId,containerLocationId,addressRevisionId,occupancyState) VALUES
+      ('a','a','p','gallery',NULL,'old','former'),
+      ('b','b','p','gallery','building','new','current');
+  `)
+  for (const history of [false, true]) {
+    const input = {
+      table: 'locationOccupancy' as const,
+      locationId: 'gallery',
+      scope: 'p',
+      history,
+    }
+    expect((await readRelationshipPage(db, input)).rows).toMatchObject([
+      { addressLabel: '荷李活道197號地下', occupancyState: 'former', isOperator: 1 },
+      {
+        addressLabel: 'Suite 126, 12/F',
+        occupancyState: 'current',
+        containerLocationId: 'building',
+        isOperator: 1,
+      },
+    ])
+    expect((await readRelationshipPage(db, { ...input, scope: null })).rows).toEqual([])
+    expect(
+      (await readRelationshipPage(db, { ...input, locationId: 'building' })).rows,
+    ).toMatchObject([{ establishmentLocationId: 'gallery', isOperator: 0 }])
+  }
+})

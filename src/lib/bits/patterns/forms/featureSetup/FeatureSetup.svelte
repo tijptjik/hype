@@ -32,6 +32,7 @@ import type { FeatureType } from '#lib/features/intents.js'
 import type { TargetContext } from '#lib/features/locationPolicy.js'
 
 let {
+  mapOnly = false,
   step = $bindable(0),
   layer,
   sourceLayerId,
@@ -48,6 +49,7 @@ let {
   onHeightChange,
   visible = true,
 }: {
+  mapOnly?: boolean
   step?: number
   visible?: boolean
   layer: ParentSectionLayerItem | null
@@ -171,7 +173,15 @@ $effect(() => {
 })
 // Resolve linked and sole destinations without mounting their determined stages.
 $effect(() => {
-  if (step !== 0 || loading || failed || pendingLayer || automaticLayerAttempted) return
+  if (
+    mapOnly ||
+    step !== 0 ||
+    loading ||
+    failed ||
+    pendingLayer ||
+    automaticLayerAttempted
+  )
+    return
   const initialLayer = initialLayerId
     ? catalogue.layers.find(item => item.id === initialLayerId)
     : catalogue.layers.length === 1
@@ -280,6 +290,7 @@ function navigateToStep(next: number): void {
  * @remarks Only the latest request may commit; failures retain the current page for retry.
  */
 async function selectLayer(next: ParentSectionLayerItem): Promise<void> {
+  if (mapOnly) return onLayer(next)
   const version = ++selectionVersion
   pendingLayer = next
   failedLayer = null
@@ -355,7 +366,7 @@ async function selectLayer(next: ParentSectionLayerItem): Promise<void> {
   3
     ? 'min-h-0 flex-1 overflow-y-auto p-4 sm:p-8'
     : 'shrink-0'}"
-  aria-label={m.setup_accessible_label()}
+  aria-label={mapOnly ? m.setup_map_question() : m.setup_accessible_label()}
 >
   <div
     use:resizeCard={step < 3}
@@ -366,64 +377,67 @@ async function selectLayer(next: ParentSectionLayerItem): Promise<void> {
     data-setup-content
   >
     <div class="w-full min-w-0">
-      <ol
-        class="grid w-full grid-cols-4 gap-1 border-b border-border p-2 sm:p-3 {step < 3
-          ? 'bg-base-200/40 text-base-content'
-          : 'bg-slate-900 text-white'}"
-        aria-label={m.setup_progress()}
-      >
-        {#each labels as label, index}
-          <li class="flex min-w-0 items-stretch">
-            <button
-              type="button"
-              disabled={(index === 1 && !layerAnswered) ||
-                (index === 2 && !typeAnswered) ||
-                (index === 3 && !contextAnswered)}
-              aria-label={label}
-              aria-current={step === index ? 'step' : undefined}
-              class="focus-visible:outline-primary flex h-full w-full min-w-0 flex-col items-center gap-2 rounded-lg px-1 py-2 text-center transition-colors sm:flex-row sm:px-3 sm:text-left disabled:opacity-50 {step ===
-                index && step < 3
-                ? 'bg-primary/10'
-                : ''}"
-              onclick={() => navigateToStep(index)}
-            >
-              <span
-                class="border-primary flex size-6 shrink-0 items-center justify-center rounded-full border text-xs"
-                class:bg-primary={step === index}
-                class:text-white={step === index}
+      {#if !mapOnly}
+        <ol
+          class="grid w-full grid-cols-4 gap-1 border-b border-border p-2 sm:p-3 {step <
+          3
+            ? 'bg-base-200/40 text-base-content'
+            : 'bg-slate-900 text-white'}"
+          aria-label={m.setup_progress()}
+        >
+          {#each labels as label, index}
+            <li class="flex min-w-0 items-stretch">
+              <button
+                type="button"
+                disabled={(index === 1 && !layerAnswered) ||
+                  (index === 2 && !typeAnswered) ||
+                  (index === 3 && !contextAnswered)}
+                aria-label={label}
+                aria-current={step === index ? 'step' : undefined}
+                class="focus-visible:outline-primary flex h-full w-full min-w-0 flex-col items-center gap-2 rounded-lg px-1 py-2 text-center transition-colors sm:flex-row sm:px-3 sm:text-left disabled:opacity-50 {step ===
+                  index && step < 3
+                  ? 'bg-primary/10'
+                  : ''}"
+                onclick={() => navigateToStep(index)}
               >
-                {#if index < step}
-                  <CheckIcon class="size-3" />
-                {:else}
-                  {index + 1}
-                {/if}
-              </span>
-              <span class="grid min-w-0 gap-0.5">
-                {#if step >= 3 && index < 3}
-                  <span class="text-xs text-slate-300"
-                    >{[
-                      m.setup_layer(),
-                      m.setup_feature_kind(),
-                      m.setup_location_kind(),
-                    ][index]}</span
-                  >
-                {/if}
                 <span
-                  class="text-xs font-medium break-words whitespace-normal sm:text-sm"
-                  >{step < 3
-                    ? [
+                  class="border-primary flex size-6 shrink-0 items-center justify-center rounded-full border text-xs"
+                  class:bg-primary={step === index}
+                  class:text-white={step === index}
+                >
+                  {#if index < step}
+                    <CheckIcon class="size-3" />
+                  {:else}
+                    {index + 1}
+                  {/if}
+                </span>
+                <span class="grid min-w-0 gap-0.5">
+                  {#if step >= 3 && index < 3}
+                    <span class="text-xs text-slate-300"
+                      >{[
                         m.setup_layer(),
                         m.setup_feature_kind(),
                         m.setup_location_kind(),
-                        m.setup_find_location(),
-                      ][index]
-                    : label}</span
-                >
-              </span>
-            </button>
-          </li>
-        {/each}
-      </ol>
+                      ][index]}</span
+                    >
+                  {/if}
+                  <span
+                    class="text-xs font-medium break-words whitespace-normal sm:text-sm"
+                    >{step < 3
+                      ? [
+                          m.setup_layer(),
+                          m.setup_feature_kind(),
+                          m.setup_location_kind(),
+                          m.setup_find_location(),
+                        ][index]
+                      : label}</span
+                  >
+                </span>
+              </button>
+            </li>
+          {/each}
+        </ol>
+      {/if}
       <div
         hidden={step !== 0}
         class="bg-panel text-base-content mx-auto w-full p-5 sm:p-8"

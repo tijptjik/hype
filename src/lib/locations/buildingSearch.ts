@@ -76,6 +76,15 @@ export async function searchBuildingNames(
   }
   // Search the complete pinned address inventory before paging, so unnamed buildings remain discoverable by street.
   const addressMatches = new Set<string>()
+  const numberedMatches = new Set<string>()
+  const numbered = needles.filter(needle => /^\d+[a-z]?\s/.test(needle))
+  // Rank the complete street number before pagination. Preserve substring alternatives as fallbacks.
+  const exactNumber = (label: string): boolean => {
+    const normalized = normalizeNameSearch(label)
+    return numbered.some(
+      needle => normalized.startsWith(needle) || normalized.includes(' ' + needle),
+    )
+  }
   if (options?.includeAddresses) {
     const addresses = await loadBuildingAddresses(bundle.release)
     if (!isCurrent()) return []
@@ -84,8 +93,16 @@ export async function searchBuildingNames(
         row.addresses.some(candidate =>
           Object.values(candidate.display).some(label => matchesText(label)),
         )
-      )
+      ) {
         addressMatches.add(row.id)
+        if (
+          numbered.length &&
+          row.addresses.some(candidate =>
+            Object.values(candidate.display).some(exactNumber),
+          )
+        )
+          numberedMatches.add(row.id)
+      }
     }
   }
   const nameMatches = new Set(
@@ -110,16 +127,17 @@ export async function searchBuildingNames(
     })
   named.sort(
     (a, b) =>
+      Number(numberedMatches.has(b.id)) - Number(numberedMatches.has(a.id)) ||
       Number(
         [b.name, ...Object.values(b.names)].some(
           name => name && matchesText(name, true),
         ),
       ) -
-      Number(
-        [a.name, ...Object.values(a.names)].some(
-          name => name && matchesText(name, true),
+        Number(
+          [a.name, ...Object.values(a.names)].some(
+            name => name && matchesText(name, true),
+          ),
         ),
-      ),
   )
   const limit = options?.candidateLimit ?? (options?.coordinates ? named.length : 10)
   const offset = options?.offset ?? 0
@@ -149,7 +167,14 @@ export async function searchBuildingNames(
             : details.addresses.filter(candidate =>
                 Object.values(candidate.display).some(label => matchesText(label)),
               )
-          return candidates.map(candidate => {
+          const ordered = numbered.length
+            ? candidates.toSorted(
+                (a, b) =>
+                  Number(Boolean(b && Object.values(b.display).some(exactNumber))) -
+                  Number(Boolean(a && Object.values(a.display).some(exactNumber))),
+              )
+            : candidates
+          return ordered.map(candidate => {
             const projected = fillBuildingDetails(
               emptyFeatureAddress(),
               building,

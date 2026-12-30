@@ -4,6 +4,7 @@ import {
   ADDRESS_LOCALES,
   emptyFeatureAddress,
   getAddressLocale,
+  getAddressPresentationLocale,
   setAddressOverride,
 } from './featureAddress'
 import { createPlaceAddressMatcher } from '@saanseoi/address'
@@ -16,6 +17,26 @@ import type {
   BuildingAddressCandidate,
 } from '#lib/sources/saanseoi.js'
 import type { LocaleKey } from '#lib/types.js'
+
+/** Keep a building name subordinate to the establishment it describes.
+ * @param address Current draft before selecting the building name.
+ * @param kind Pending or accepted Location kind.
+ * @returns Whether to edit the name alone, fill missing address parts or review a building link.
+ */
+export function buildingSelectionMode(
+  address: FeatureAddress,
+  kind?: string,
+): 'name' | 'address' | 'association' {
+  if ((kind ?? address.association?.kind) !== 'establishment') return 'association'
+  // An existing street and number need no footprint choice, even for a multi-door building.
+  const complete = (Object.keys(ADDRESS_LOCALES) as LocaleKey[]).some(locale => {
+    const row = getAddressPresentationLocale(address, locale)
+    return Boolean(
+      row.streetName && (row.buildingNumberExpression || row.buildingNumberFrom),
+    )
+  })
+  return complete ? 'name' : 'address'
+}
 
 /** Fill only empty editable fields from a selected building and an explicit address candidate.
  * @param address Latest draft, including edits made while the projection loaded.

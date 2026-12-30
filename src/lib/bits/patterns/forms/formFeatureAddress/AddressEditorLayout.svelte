@@ -211,6 +211,7 @@ function togglePanel(panel: 'parts' | 'divisions'): void {
         aria-hidden={!panelOpen}
       >
         <AddressDivisions
+          standalone={Boolean(details.recordPanel)}
           sidebar={isEditing && showAddressDetails}
           compact={editorLayoutWidth < 1100}
           stacked={true}

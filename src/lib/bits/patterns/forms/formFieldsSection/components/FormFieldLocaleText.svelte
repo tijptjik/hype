@@ -29,6 +29,7 @@ let {
   isEditing,
   onValue,
   onGen,
+  copied = false,
   proposal,
   onProposal,
   onAccept,
@@ -37,6 +38,7 @@ let {
   hubReview?: boolean
   acceptedTranslation?: unknown
   missing?: boolean
+  copied?: boolean
   proposal?: string
   onProposal?: (value: string) => void
   onAccept?: (edited?: boolean) => void
@@ -72,6 +74,7 @@ function input(event: Event): void {
 <div class="min-w-0" data-missing-translation={missing || undefined}>
   {#if hubReview && proposal !== undefined}
     <TranslationSuggestion
+      {copied}
       value={proposal}
       {label}
       {prefix}

@@ -40,19 +40,35 @@ export function getCachedFeatureRowModel(
     isSuperAdmin,
     userPreferences,
   } = params
+  const address = getI18n(
+    feature as never,
+    'displayAddress',
+    userPreferences,
+    '',
+    true,
+  )?.trim()
+  const venue =
+    feature.locationKind === 'establishment'
+      ? getI18n(
+          {
+            i18n: Object.fromEntries(
+              Object.entries(feature.locationNames ?? {}).map(([locale, name]) => [
+                locale,
+                { name },
+              ]),
+            ),
+          },
+          'name',
+          userPreferences,
+          '',
+        ).trim()
+      : ''
   const model: FeatureRowModel = {
     id: feature.id,
     title:
       getI18n(feature as never, 'title', userPreferences, feature.id)?.trim() ||
       feature.id,
-    description:
-      getI18n(
-        feature as never,
-        'displayAddress',
-        userPreferences,
-        'No address',
-        true,
-      )?.trim() || 'No address',
+    description: [venue, address].filter(Boolean).join(' · ') || 'No address',
     imageAlt:
       (feature.image as { altText?: string } | null)?.altText ?? 'Feature image',
     isPublished: feature.isPublished,
@@ -67,8 +83,8 @@ export function getCachedFeatureRowModel(
         isSuperAdmin,
       ),
       image: calculateImageStatuses(appCtx, feature),
-      category: calculateCategoricalStatuses(feature, appCtx, localeKey),
-      freeform: calculateFreeformStatuses(feature, appCtx, localeKey),
+      category: calculateCategoricalStatuses(feature, appCtx, localeKey, true),
+      freeform: calculateFreeformStatuses(feature, appCtx, localeKey, true),
     },
   }
 

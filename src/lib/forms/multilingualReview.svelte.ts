@@ -23,6 +23,7 @@ export interface MultilingualReviewCell {
   proposed?(automatic: AutomaticTranslation): void
 }
 type Proposal = {
+  copied?: boolean
   value: string
   source: string
   sourceText: string
@@ -83,6 +84,20 @@ export class MultilingualReview {
       cell =>
         !cell.value.trim() &&
         cells.some(source => source.field === cell.field && source.value.trim()),
+    )
+  }
+  /** Only offer copying to unfilled targets with a source in the same field. */
+  get canCopyEnglish(): boolean {
+    return this.missing.some(
+      cell =>
+        !this.current(cell.key) &&
+        translationSource(
+          cell.locale,
+          this.cells()
+            .filter(item => item.field === cell.field && item.value.trim())
+            .map(item => item.locale),
+          'copy-english',
+        ),
     )
   }
   /** Determine whether a current proposal still matches its source and empty target.
@@ -153,6 +168,16 @@ export class MultilingualReview {
         this.fallback ||=
           mode === 'english' && !source.locale.toLowerCase().startsWith('en')
         const text = source.value
+        if (mode === 'copy-english') {
+          this.proposals[cell.key] = {
+            copied: true,
+            value: text,
+            source: source.locale,
+            sourceText: text,
+          }
+          this.completed += 1
+          continue
+        }
         const result = await translateContentField({
           source: source.locale,
           target: cell.locale,

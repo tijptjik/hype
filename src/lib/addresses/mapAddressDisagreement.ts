@@ -6,12 +6,37 @@ import {
 } from './featureAddress'
 import { normalizeNameSearch } from './nameSearch'
 import { addressComparisonName, applyAddressAbbreviations } from './formatting'
-import { formatStreetNumber } from './streetNumber.js'
+import {
+  compareStreetNumbers,
+  formatStreetNumber,
+  parseStreetNumber,
+} from './streetNumber.js'
 
 export type MapAddressDisagreement = {
   field: 'building' | 'block' | 'number' | 'street'
   selected: string
   mapped: string
+}
+
+/** Check a single civic number against an inclusive footprint range with optional suffixes.
+ * @param selected Specific number already on the Feature. @param mapped Containing footprint number.
+ * @returns Whether the footprint includes the number without inferring suffixes or expanding pairs.
+ */
+function containsHouseNumber(selected: string, mapped: string): boolean {
+  const current = parseStreetNumber(selected)
+  const range = parseStreetNumber(mapped.replace(/[‐‑‒]/g, '-'))
+  if (
+    !current.valid ||
+    !range.valid ||
+    current.number.connector ||
+    range.number.connector !== '-'
+  )
+    return false
+  const value = current.number.from,
+    { from, to } = range.number
+  if (!value || !from || !to) return false
+  // Compare single endpoints in civic order (74 < 74A < 74B < 75), never as pairs.
+  return compareStreetNumbers(from, value) <= 0 && compareStreetNumbers(value, to) <= 0
 }
 
 /** Compare explicit containing-building evidence with the selected address.
@@ -99,6 +124,19 @@ export function mapAddressDisagreements(
       }
       return
     }
+    // Only an unambiguous street match can make a broader footprint compatible.
+    const sameStreet = Object.keys(ADDRESS_LOCALES).some(tag => {
+      const locale = tag as keyof typeof ADDRESS_LOCALES
+      const street = getAddressLocale(address, locale).streetName
+      if (typeof street !== 'string' || !street) return false
+      const names = strings(
+        streets.map(name => normalize(addressComparisonName(name, locale))),
+      )
+      return (
+        names.length === 1 &&
+        names[0] === normalize(addressComparisonName(street, locale))
+      )
+    })
     // Number punctuation distinguishes a range from a pair; name matching cannot erase it.
     const key = (value: string): string =>
       formatStreetNumber(value).toLowerCase().replace(/\s+/g, '')
@@ -106,7 +144,8 @@ export function mapAddressDisagreements(
     if (
       selected.length &&
       unique.length === 1 &&
-      !selected.some(value => key(value) === key(unique[0]))
+      !selected.some(value => key(value) === key(unique[0])) &&
+      !(sameStreet && selected.every(value => containsHouseNumber(value, unique[0])))
     )
       result.push({ field, selected: selected[0], mapped: unique[0] })
   }

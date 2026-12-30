@@ -33,7 +33,10 @@ try {
     await page.setViewportSize({ width, height: 1000 })
     for (const editing of [false, true]) {
       if (editing) await page.getByRole('button', { name: 'Edit', exact: true }).click()
-      const trigger = page.getByRole('button', { name: 'Sync policy', exact: true })
+      const trigger = page.getByRole('button', {
+        name: 'Future update policy',
+        exact: true,
+      })
       try {
         await trigger.waitFor({ timeout: 60000 })
       } catch (error) {
@@ -42,20 +45,25 @@ try {
         throw error
       }
       await trigger.click()
-      const tooltip = page.getByRole('tooltip', { name: 'Sync policy', exact: true })
+      const tooltip = page.getByRole('dialog', {
+        name: 'Future update policy',
+        exact: true,
+      })
       await tooltip.locator('[data-sync-policy-source]').waitFor({ timeout: 30000 })
-      assert.equal(await tooltip.locator('[data-sync-policy-choice] svg').count(), 7)
+      assert.equal(await tooltip.locator('[data-sync-policy-choice] svg').count(), 10)
       assert.deepEqual(
-        await tooltip.locator('[data-sync-policy-group=sections] dt').allTextContents(),
-        ['Name & brand', 'Address', 'Map location', 'Channels'],
+        await tooltip.locator('[data-policy-label=sections]').allTextContents(),
+        [
+          'Name & brand',
+          'Street address',
+          'Floor & unit',
+          'Map location',
+          'Communications',
+        ],
       )
       assert.deepEqual(
-        await tooltip.locator('[data-sync-policy-group=special] dt').allTextContents(),
-        [
-          'Fill empty sections automatically',
-          'Business or venue moves',
-          'Accept a newly matched address',
-        ],
+        await tooltip.locator('[data-policy-label=special]').allTextContents(),
+        [],
       )
       assert.equal(
         await tooltip.locator('[data-sync-policy-layer-definition]').count(),
@@ -63,24 +71,21 @@ try {
       )
       assert.deepEqual(
         await tooltip
-          .locator('h3')
+          .locator('[data-policy-columns] [role=button]')
           .allTextContents()
           .then(items => items.map(item => item.trim())),
         ['SaanSeoi', 'Community'],
       )
       assert.equal(
-        await tooltip
-          .getByText('Fill empty sections automatically', { exact: true })
-          .count(),
-        1,
+        await tooltip.getByText('Fill empty sections', { exact: true }).count(),
+        0,
       )
       assert.equal(
         await tooltip
           .getByText('Accept a newly matched address', { exact: true })
           .count(),
-        1,
+        0,
       )
-      assert.equal(await tooltip.getByText(/Map movement rules still apply/).count(), 1)
       assert.equal(
         await page.locator('.bits-dialog__overlay, .bits-dialog__content').count(),
         0,
@@ -116,16 +121,13 @@ try {
       const anchor = await trigger.boundingBox()
       const panel = await tooltip.boundingBox()
       assert(anchor && panel)
-      assert(
-        panel.x + panel.width <= anchor.x,
-        'Policy opens to the left of its button',
-      )
+      assert(panel.y >= anchor.y + anchor.height - 1, 'Policy opens below its button')
       const content = tooltip.locator('[data-sync-policy-content]')
       assert(
-        await content.evaluate(node => node.scrollHeight <= node.clientHeight + 1),
-        'Full policy is visible at desktop height',
+        await content.evaluate(node => node.scrollTop === 0),
+        'The policy starts at the top',
       )
-      await tooltip.getByText('SaanSeoi', { exact: true }).waitFor()
+      await tooltip.locator('h3').first().waitFor()
       await page.screenshot({
         path: `${output}/sync-policy-${width}-${editing ? 'edit' : 'view'}.png`,
       })
@@ -151,27 +153,13 @@ try {
       )
     }
   }
-  await page.getByRole('button', { name: 'Sync policy', exact: true }).click()
+  await page.getByRole('button', { name: 'Future update policy', exact: true }).click()
   await page.locator('[data-sync-policy-source]').waitFor()
-  const layerLink = page.locator('[data-sync-policy-layer-definition]')
-  if (await layerLink.count()) {
-    assert((await layerLink.textContent())?.trim())
-    assert.match(
-      (await layerLink.getAttribute('href')) ?? '',
-      /^\/admin\/layers\/[^/]+#advanced$/,
-    )
-    await layerLink.click()
-    await page
-      .getByRole('heading', { name: 'Business or venue moves', exact: true })
-      .waitFor({ timeout: 60000 })
-    assert.equal(new URL(page.url()).hash, '#advanced')
-    console.log('Layer definition link opens its relocation settings')
-  }
   // Admin deliberately blocks phone viewports; verify the same component in isolation.
   await page.route('**/src/lib/api/location.remote.ts*', route =>
     route.fulfill({
       contentType: 'text/javascript',
-      body: `export async function getFeatureLocationSyncPolicy(){return {source:'organisation',definition:{kind:'organisation',id:'o',i18n:{en:{name:'Cultural Foundation',nameGen:false,isAutomaticOnly:false}}},layerRelocation:null,policy:{version:1,coordinates:{mode:'withinDistance',maxMetres:25},address:'review',unit:'review',establishment:'review',relocation:'fixed',communications:'follow',sameSources:false,community:{acceptMissing:false,acceptUnresolved:false,coordinates:{mode:'withinDistance',maxMetres:25},address:'review',unit:'review',establishment:'review',relocation:'fixed',communications:'review'}}}}`,
+      body: `export async function setFeatureLocationSyncPolicy(){throw Error("Read-only fixture")} export async function getFeatureLocationSyncPolicy(){return {source:'organisation',definition:{kind:'organisation',id:'o',i18n:{en:{name:'Cultural Foundation',nameGen:false,isAutomaticOnly:false}}},layerRelocation:null,policy:{version:1,coordinates:{mode:'withinDistance',maxMetres:25},address:'review',unit:'review',establishment:'review',relocation:'fixed',communications:'follow',sameSources:false,community:{coordinates:{mode:'withinDistance',maxMetres:25},address:'review',unit:'review',establishment:'review',relocation:'fixed',communications:'review'}}}}`,
     }),
   )
   await page.route('**/__feature-sync-policy.html', route =>
@@ -189,8 +177,11 @@ try {
       form.dataset.submissions = String(Number(form.dataset.submissions) + 1)
     })
   })
-  await page.getByRole('button', { name: 'Sync policy', exact: true }).click()
-  const narrow = page.getByRole('tooltip', { name: 'Sync policy', exact: true })
+  await page.getByRole('button', { name: 'Future update policy', exact: true }).click()
+  const narrow = page.getByRole('dialog', {
+    name: 'Future update policy',
+    exact: true,
+  })
   await narrow.locator('[data-sync-policy-source]').waitFor()
   assert.equal(
     await narrow.locator('[data-sync-policy-definition]').textContent(),
@@ -200,16 +191,17 @@ try {
     await narrow.locator('[data-sync-policy-definition]').getAttribute('href'),
     '/admin/organisations/o#advanced',
   )
-  assert.equal(await narrow.locator('[data-sync-policy-choice] svg').count(), 8)
+  assert.equal(await narrow.locator('[data-sync-policy-choice] svg').count(), 10)
   assert.equal(await narrow.locator('[data-sync-policy-shared=false]').count(), 1)
   assert.equal(await narrow.locator('[data-sync-policy-shared=true]').count(), 6)
-  assert.equal(await narrow.getByText('Keep placement', { exact: true }).count(), 1)
   assert.equal(
     await narrow
-      .getByText('Accept moves up to 25 m; review larger moves', { exact: true })
+      .locator('[data-sync-policy-choice]')
+      .getByText('Ignore', { exact: true })
       .count(),
-    1,
+    2,
   )
+  assert.equal(await narrow.getByText('Update ≤ 25 m', { exact: true }).count(), 2)
   await page.waitForTimeout(400)
   const box = await narrow.boundingBox()
   assert(box && box.x >= 0 && box.x + box.width <= 391)
@@ -220,7 +212,7 @@ try {
   await narrow.locator('[data-sync-policy-content]').evaluate(node => {
     node.scrollTop = node.scrollHeight
   })
-  await narrow.getByText('SaanSeoi', { exact: true }).waitFor()
+  await narrow.locator('h3').first().waitFor()
   await page.screenshot({ path: `${output}/sync-policy-390.png` })
   await page.keyboard.press('Escape')
   await narrow.waitFor({ state: 'hidden' })

@@ -6,7 +6,15 @@ export type RecorderField = {
   key: string
   type: string
   component: string
-  dataType: 'text' | 'number' | 'date' | 'boolean' | 'link' | 'dateRange' | 'timeRange'
+  dataType:
+    | 'text'
+    | 'list'
+    | 'number'
+    | 'date'
+    | 'boolean'
+    | 'link'
+    | 'dateRange'
+    | 'timeRange'
   cardinality: 'one' | 'many'
   dateResolution: 'decade' | 'year' | 'month' | 'day'
   timeMaxHour: 24 | 36

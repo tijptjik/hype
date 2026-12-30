@@ -1037,8 +1037,25 @@ onDestroy(() => {
                       >
                         <dl class="grid gap-3 text-sm [&_dd]:[overflow-wrap:anywhere]">
                           <div>
+                            <dt class="text-muted-foreground">Emails</dt>
+                            <dd>
+                              {#each facts.emails ?? [] as email}
+                                <a
+                                  class="block break-all underline"
+                                  href={`mailto:${email.address}`}
+                                  >{email.label
+                                    ? email.label + ' · '
+                                    : ''}{email.address}</a
+                                >
+                              {:else}
+                                Not provided
+                              {/each}
+                            </dd>
+                          </div>
+                          <div>
                             <dt class="text-muted-foreground">Websites</dt>
                             <dd class="break-words">
+                              {facts.emails?.join(' · ') || 'Not provided'}
                               {facts.websites?.join(' · ') || 'Not provided'}
                             </dd>
                           </div>

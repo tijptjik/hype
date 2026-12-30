@@ -1,7 +1,7 @@
 // @vitest-environment node
 // TESTS
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
-import { getPlatformProxy, type PlatformProxy } from 'wrangler'
+import { openLocal, type LocalPlatform } from '../../scripts/cloud/local'
 import type { R2Bucket } from '@cloudflare/workers-types'
 import { lifecycleFixture } from './fixtures/featureLifecycle'
 import { PUT } from '../routes/api/recorder/records/[id]/photos/[photo]/+server'
@@ -13,7 +13,7 @@ vi.mock('#lib/db/services/property.js', () => ({
 }))
 
 const store = lifecycleFixture()
-let worker: PlatformProxy<{ ASSET_RAW_DEV: R2Bucket }>
+let worker: LocalPlatform<{ ASSET_RAW_DEV: R2Bucket }>
 let bucket: R2Bucket
 const actor = {
   db: store.db,
@@ -29,11 +29,8 @@ const png = Uint8Array.from(
 )
 
 beforeAll(async () => {
-  worker = await getPlatformProxy({
-    configPath: 'wrangler.local.toml',
-    persist: false,
-    remoteBindings: false,
-    envFiles: [],
+  worker = await openLocal({
+    state: false,
   })
   bucket = worker.env.ASSET_RAW_DEV
   store.sqlite.exec(`CREATE TABLE fieldResearchSession(id TEXT,projectId TEXT,organisationId TEXT,configuration TEXT,code TEXT,status TEXT,isArchived INTEGER,revision INTEGER);

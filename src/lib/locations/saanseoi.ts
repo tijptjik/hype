@@ -24,6 +24,26 @@ function projectSocialUrls(urls: string[]): Record<string, string> {
   return contacts
 }
 
+// Both the discovery detail and the pinned collection publish arrays of public contacts.
+export const placeContactFields = {
+  emails: z
+    .array(z.string())
+    .nullish()
+    .transform(values => values?.map(address => ({ address })))
+    .pipe(LocationFactsSchema.shape.emails)
+    .catch(undefined),
+  websites: LocationFactsSchema.shape.websites
+    .nullable()
+    .transform(value => value ?? undefined),
+  socials: z
+    .union([
+      LocationFactsSchema.shape.socials,
+      LocationFactsSchema.shape.websites.unwrap().transform(projectSocialUrls),
+    ])
+    .nullable()
+    .transform(value => value ?? undefined),
+}
+
 const recordSchema = z.object({
   type: z.literal('places'),
   id: identifier,
@@ -36,16 +56,7 @@ const recordSchema = z.object({
     address3dId: optionalId,
     address3dUnitId: optionalId,
     phones: z.array(z.string()).nullable(),
-    websites: LocationFactsSchema.shape.websites
-      .nullable()
-      .transform(value => value ?? undefined),
-    socials: z
-      .union([
-        LocationFactsSchema.shape.socials,
-        LocationFactsSchema.shape.websites.unwrap().transform(projectSocialUrls),
-      ])
-      .nullable()
-      .transform(value => value ?? undefined),
+    ...placeContactFields,
     accessibility: LocationFactsSchema.shape.accessibility,
     operatingStatus: z.string().nullable().optional(),
     identifiers: z.object({ wikidata: z.object({ brandId: identifier }) }).nullable(),
@@ -134,6 +145,7 @@ export function projectSaanSeoiPlace(
     facts: LocationFactsSchema.parse({
       names,
       phoneNumber,
+      ...(source.emails !== undefined ? { emails: source.emails } : {}),
       ...(source.websites !== undefined ? { websites: source.websites } : {}),
       ...(source.socials !== undefined ? { socials: source.socials } : {}),
       ...(source.accessibility !== undefined

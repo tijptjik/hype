@@ -21,6 +21,8 @@ import { contentMapToStorage, canonicalContentTag } from '#lib/i18n/contentRecor
 import { validateFeatureTranslationResult } from '#lib/revisions/featureTranslationReview.js'
 // SERVICES
 import { prepareFeatureLocationTransfer } from './featureLocationTransfer'
+import { preparePortraits } from './appearancePortrait'
+import { prepareFeaturePeople } from './featurePeople'
 import { hasFeatureLifecycleStorage } from './featureLifecycle'
 import { readFeatureRevisionSource } from './featureRevisionSource'
 import {
@@ -333,6 +335,7 @@ export async function saveFeatureFormRevision(
   db: Database,
   input: RevisionCommand & {
     featureId: string
+    portraitPlatform?: App.Platform
     expectedScope: Omit<FeatureCommandProbe, 'id'>
     updatedAt: string
     data: FeatureFormPatch
@@ -347,7 +350,9 @@ export async function saveFeatureFormRevision(
     allowDescriptions: boolean
     allowedInternalIds: ReadonlySet<string>
   },
-): Promise<{ status: 'legacy' } | { status: 'applied'; revisionId: string }> {
+): Promise<
+  { status: 'legacy' } | { status: 'applied'; revisionId: string; modifiedAt: string }
+> {
   const workspace = await readFeatureRevisionWorkspace(db, input)
   if (workspace.enabled && workspace.state !== 'active')
     throw new Error('Retired Feature history is read-only')
@@ -362,6 +367,8 @@ export async function saveFeatureFormRevision(
       ))
     )
       throw new Error('Feature identity is retired or its revision requires migration')
+    if (input.data.peopleDraft)
+      throw new Error('People edits require active feature revisions')
     return { status: 'legacy' }
   }
   const row = await db.get<{ content: string }>(
@@ -369,6 +376,14 @@ export async function saveFeatureFormRevision(
   )
   if (!row) throw new Error('Feature revision changed; refresh the editor')
   const previous = FeatureRevisionContentSchema.parse(JSON.parse(row.content))
+  // A staged policy belongs only to the inspected, retained link.
+  if (
+    (input.data.venueAreaEdit ||
+      input.data.operatingPeriodEdit ||
+      input.data.locationPolicyEdit) &&
+    (input.destinationScope || !previous.placement.location)
+  )
+    throw new Error('LOCATION_CHANGED')
   const destination = input.destinationScope
   const transfer = destination
     ? await reconcileFeatureTransferProperties(
@@ -399,8 +414,8 @@ export async function saveFeatureFormRevision(
   // Organisation overrides and name inheritance are authorized and routed by the staff save adapter.
   const locationState =
     !transfer && previous.placement.location
-      ? await db.get<{ state: string }>(
-          sql`SELECT state FROM location WHERE id=${previous.placement.location.locationId}`,
+      ? await db.get<{ state: string; destination: string | null }>(
+          sql`SELECT l.state,json_extract(p.locationPolicy,'$.defaultSaveDestination') destination FROM location l JOIN project p ON p.id=${input.expectedScope.projectId} WHERE l.id=${previous.placement.location.locationId}`,
         )
       : undefined
   const corrections =
@@ -412,13 +427,20 @@ export async function saveFeatureFormRevision(
           guard: input.guard,
           previous,
           content,
+          policyEdit: data.locationPolicyEdit,
+          areaEdit: data.venueAreaEdit,
+          periodEdit: data.operatingPeriodEdit,
           reset: data.locationReset,
           fieldModes: data.locationFieldModes,
           defaultFieldMode:
-            locationState?.state === 'manual' ? 'internal' : 'community',
+            locationState?.state === 'manual' ||
+            locationState?.destination === 'internal'
+              ? 'internal'
+              : 'community',
           names: data.locationNames,
           authorizeCommunity: input.authorizeCommunityCorrection,
           nameMode: data.locationNameMode,
+          nameOverrides: data.nameOverrides,
           brandEdit: data.locationBrandEdit,
           profileEdit: data.locationProfileEdit,
           authorizeOrganisation: input.authorizeLocationCorrection,
@@ -579,7 +601,25 @@ export async function saveFeatureFormRevision(
     ...layerWrites,
     ...(locationTransfer?.afterMove ?? []),
     ...capture.after,
+    ...(await preparePortraits(
+      db,
+      input.portraitPlatform,
+      input.data.peopleDraft ?? [],
+      input.expectedScope.projectId,
+      input.actorId,
+    )),
+    ...prepareFeaturePeople(
+      db,
+      input.featureId,
+      input.expectedScope.projectId,
+      input.actorId,
+      input.data.peopleDraft,
+    ),
   ])
   if (!applied) throw new Error('Feature changed; refresh the editor')
-  return { status: 'applied', revisionId: capture.revisionId }
+  return {
+    status: 'applied',
+    revisionId: capture.revisionId,
+    modifiedAt: projection.modifiedAt,
+  }
 }

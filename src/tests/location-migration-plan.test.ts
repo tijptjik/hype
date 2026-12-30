@@ -12,7 +12,7 @@ function baseline(): PersistedLocationBaseline {
     legacyPropertyIds: ['brand-property', 'phone-property'],
     address: emptyFeatureAddress({ en: 'Old address' }),
     effective: {
-      names: { en: 'Shop', 'zh-hant': '店舖' },
+      names: { en: 'Shop', 'zh-Hant': '店舖' },
       phoneNumber: ['2345 6789'],
       brands: [
         {
@@ -48,6 +48,7 @@ describe('unresolved Feature split planning', () => {
     expect(result.plan.facts.location.address.rawSource).toEqual({})
     expect(result.plan.overrides.location).toEqual({
       mode: 'override',
+      scope: 'address',
       value: original.effective.location,
     })
     expect(
@@ -65,7 +66,7 @@ describe('unresolved Feature split planning', () => {
     const original = baseline()
     original.effective.phoneNumber = null
     original.effective.brands = null
-    original.effective.names['zh-hant'] = null
+    original.effective.names['zh-Hant'] = null
     const result = planUnresolvedFeatureSplit(original)
     if (result.status !== 'planned') throw new Error(result.reason)
     expect(

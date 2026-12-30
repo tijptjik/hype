@@ -517,7 +517,7 @@ async function publishAssembly(
   const write = current
     ? ctx.db.update(locationExteriorModel).set(value).where(currentAssociation(current))
     : ctx.db.insert(locationExteriorModel).values(value).onConflictDoNothing()
-  const saved = await write.returning({ assetId: locationExteriorModel.assetId })
+  const saved = await write.returning()
   if (!saved.length) error(409, 'Exterior changed. Reload before editing.')
   return value
 }

@@ -4,6 +4,7 @@ import type { LocationFacts } from './model'
 
 /** Standalone Location projection; source payloads and Feature associations stay private. */
 export type LocationResource = {
+  placeCategory?: string | null
   buildingConstituents?: import('./physicalBuilding').PhysicalBuildingMember[]
   buildingRoles?: { physical: boolean; constituent: boolean }
   canEditBuildingStreets?: boolean
@@ -49,6 +50,21 @@ export type LocationResource = {
   canManageCommunityLocks?: boolean
   communityLocks?: import('./curationLocks').CurationLocks
   canEditShared?: boolean
+  providerOriginals?: ReturnType<typeof import('./sharedCorrection').providerOriginals>
+  providerBaseline?: Pick<
+    LocationFacts,
+    | 'names'
+    | 'branch'
+    | 'phoneNumber'
+    | 'emails'
+    | 'websites'
+    | 'socials'
+    | 'operatingStatus'
+    | 'buildingStatus'
+    | 'accessibility'
+    | 'location'
+    | 'confirmedUnnamed'
+  >
   sharedFacts?: LocationFacts
   sharedRevision?: string | null
   /** Permission to delete this local identity, subject to a fresh dependency check. */

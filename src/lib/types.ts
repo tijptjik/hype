@@ -124,11 +124,7 @@ export type ResourceType =
 export type FalsableResourceType = ResourceType | false
 
 export type HierarchicalResourceType =
-  | 'organisation'
-  | 'project'
-  | 'layer'
-  | 'feature'
-  | 'task'
+  'organisation' | 'project' | 'layer' | 'feature' | 'task'
 
 export type ResourceTypeWithParent = Exclude<HierarchicalResourceType, 'organisation'>
 
@@ -201,13 +197,7 @@ export type TranslatedValue = {
 /* -------- */
 
 export type InputType =
-  | 'text'
-  | 'number'
-  | 'email'
-  | 'password'
-  | 'tel'
-  | 'date'
-  | 'month'
+  'text' | 'number' | 'email' | 'password' | 'tel' | 'date' | 'month'
 
 /* ----------------- */
 // SESSION
@@ -251,11 +241,7 @@ export type FeatureField = keyof Feature | keyof FeatureI18nDB
 export type HubField = keyof Hub
 
 export type Field =
-  | OrganisationField
-  | ProjectField
-  | LayerField
-  | FeatureField
-  | HubField
+  OrganisationField | ProjectField | LayerField | FeatureField | HubField
 
 export type Resource =
   | LocationResource
@@ -269,12 +255,7 @@ export type Resource =
   | Property
 
 export type ResourceNew =
-  | OrganisationNew
-  | ProjectNew
-  | LayerNew
-  | FeatureNew
-  | TaskNew
-  | HubNew
+  OrganisationNew | ProjectNew | LayerNew | FeatureNew | TaskNew | HubNew
 
 // RELATED TYPES
 export type FormI18n<T> = Record<Locale, T>

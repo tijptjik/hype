@@ -1,6 +1,9 @@
 // NODE
-import { chmodSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
+// CLOUDFLARE
+import { d1Target } from '../../cloud/d1'
+import { exportDatabase, importDatabase } from '../../cloud/d1-files'
 // BUN
 import { Database } from 'bun:sqlite'
 
@@ -15,22 +18,13 @@ export interface ConversionStage {
 }
 
 /**
- * Resolve explicit Wrangler routing for one Hype target.
+ * Resolve explicit CF routing for one Hype target.
  * @param target Destination selected by the operator.
- * @returns CLI arguments which never infer a remote target from environment values.
+ * @returns Validated database and CLI arguments which never infer a remote target from environment values.
  */
-export function targetArguments(target: ImportTarget): string[] {
-  if (target === 'local')
-    return ['hype-db-local', '--local', '--config', 'wrangler.local.toml']
-  if (target === 'production')
-    return [
-      'hype-db-prod',
-      '--remote',
-      '--env',
-      'production',
-      '--config',
-      'wrangler.toml',
-    ]
+export function importTarget(target: ImportTarget): ReturnType<typeof d1Target> {
+  if (target === 'local' || target === 'production')
+    return d1Target(target === 'production' ? 'prod' : 'local')
   throw new Error('Target must be local or production')
 }
 
@@ -86,28 +80,7 @@ export async function applyImport(
   backupPath: string,
 ): Promise<void> {
   mkdirSync(dirname(backupPath), { recursive: true, mode: 0o700 })
-  for (const args of [
-    [
-      'export',
-      ...targetArguments(target),
-      '--output',
-      backupPath,
-      '--skip-confirmation',
-    ],
-    ['execute', ...targetArguments(target), '--file', sqlPath, '--yes'],
-  ]) {
-    const child = Bun.spawn(['bun', 'run', 'wrangler', 'd1', ...args], {
-      stdout: 'ignore',
-      stderr: 'ignore',
-    })
-    if ((await child.exited) !== 0)
-      throw new Error(
-        `D1 ${args[0]} failed; private output suppressed. Check target access and schema before retrying.`,
-      )
-    if (args[0] === 'export') {
-      chmodSync(backupPath, 0o600)
-      if (statSync(backupPath).size === 0)
-        throw new Error('Target backup is empty; import aborted.')
-    }
-  }
+  const database = importTarget(target)
+  await exportDatabase(database, backupPath)
+  await importDatabase(database, sqlPath)
 }

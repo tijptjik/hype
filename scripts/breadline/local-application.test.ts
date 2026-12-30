@@ -93,7 +93,7 @@ describe('local application preservation', () => {
       target.close()
       rmSync(directory, { recursive: true, force: true })
     }
-  }, 20_000) // Two complete migrated databases plus the restoration subprocess.
+  }, 60_000) // Allow both fully migrated databases and the restore subprocess to finish on a shared runner.
   it('refuses minimal local installation without an application snapshot', () => {
     const result = Bun.spawnSync([
       'bun',

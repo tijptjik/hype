@@ -39,6 +39,7 @@ const PANEL_TRANSITION_SETTLE_MS = 300
 
 let {
   resource,
+  layout,
   entities,
   card,
   row,
@@ -63,7 +64,7 @@ let lastKnownPanelOpenState = $state(
 )
 
 const layoutMode = $derived(
-  resource ? adminCtx.listUi.state.layoutMode[resource] : 'table',
+  layout ?? (resource ? adminCtx.listUi.state.layoutMode[resource] : 'table'),
 )
 const isRowLayout = $derived(layoutMode === 'table' || layoutMode === 'list')
 const itemHeight = $derived(
@@ -271,8 +272,8 @@ $effect(() => {
           placeholder={scrollPlaceholder}
           getKey={item => item.id}
           height="100%"
-          canResize={!resource}
-          itemHeight={resource ? itemHeight : undefined}
+          canResize={!resource && layoutMode !== 'card'}
+          itemHeight={resource || layoutMode === 'card' ? itemHeight : undefined}
           rowGap={isRowLayout ? TABLE_ROW_GAP_PX : GRID_ROW_GAP_PX}
           bufferBefore={8}
           bufferAfter={10}

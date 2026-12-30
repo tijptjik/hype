@@ -33,8 +33,9 @@ export const connectionHint =
  * @returns Nothing. Other local assets keep their original fetch implementation.
  */
 export function installRemoteTransport(): void {
-  const fetchAsset = window.fetch.bind(window)
-  window.fetch = async (input, init) => {
+  const browser: Window = window
+  const fetchAsset = browser.fetch.bind(browser)
+  browser.fetch = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : input, location.href)
     const modelFile =
       /^\/api\/location-exterior\/[^/]+\/[a-f0-9-]{36}\/(?:placement\.json|comparison-[0-9a-f]{64}\.glb|[a-zA-Z0-9_.-]+\.(?:gltf|bin|jpe?g|png))$/i.test(

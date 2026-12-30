@@ -1,38 +1,32 @@
 #!/bin/bash
 
 # Smart backup and restore using schema information for column mapping
-# Usage: ./smart_backup_restore.sh [local|preview|prod]
+# Usage: ./schema_aware_migration.sh [local|preview]
+# Production has no reset command. Use db:migration:run:cf:prod for checked forward migrations.
 
 set -e
+command -v jq >/dev/null
 
 # Parse command line arguments
 MODE="${1:-local}"
 
-if [[ ! "$MODE" =~ ^(local|preview|prod)$ ]]; then
+if [[ ! "$MODE" =~ ^(local|preview)$ ]]; then
     echo "❌ Invalid mode: $MODE"
-    echo "Usage: $0 [local|preview|prod]"
+    echo "Usage: $0 [local|preview]"
     echo "  local   - Apply migration to local database (default)"
     echo "  preview - Apply migration to preview database"
-    echo "  prod    - Apply migration to production database"
     exit 1
 fi
 
-# Set database and wrangler flags based on mode
+# Set database and reset command based on mode
 case "$MODE" in
     "local")
         DB_NAME="hype-db-local"
-        WRANGLER_FLAGS="--local"
         DB_RESET_CMD="db:reset:local"
         ;;
     "preview")
         DB_NAME="hype-db-preview"
-        WRANGLER_FLAGS="--env preview --remote"
         DB_RESET_CMD="db:reset:preview"
-        ;;
-    "prod")
-        DB_NAME="hype-db-prod"
-        WRANGLER_FLAGS="--env production --remote"
-        DB_RESET_CMD="db:reset:prod"
         ;;
 esac
 
@@ -46,18 +40,18 @@ echo "🔄 Preparation: Reset $MODE database to latest prod state..."
 echo "================================================================"
 echo
 
-echo "🗑️ Resetting $MODE database..."
-bun run $DB_RESET_CMD
-
-echo "📥 Restoring latest prod data to $MODE..."
 LATEST_FILE=$(ls -t sql/backup/hype-db-prod-*-ordered.sql 2>/dev/null | head -1)
-if [ -n "$LATEST_FILE" ]; then
-    bunx wrangler@3.103.2 d1 execute $DB_NAME $WRANGLER_FLAGS --file="$LATEST_FILE"
-    echo "✅ Restored from $LATEST_FILE"
-else
-    echo "❌ No ordered prod backup files found"
+if [[ -z "$LATEST_FILE" || ! -s "$LATEST_FILE" ]]; then
+    echo "❌ No nonempty ordered prod backup found"
     exit 1
 fi
+
+echo "🗑️ Resetting $MODE database..."
+bun run "$DB_RESET_CMD"
+
+echo "📥 Restoring latest prod data to $MODE..."
+bun scripts/cloud/d1-files.ts import "$MODE" "$LATEST_FILE"
+echo "✅ Restored from $LATEST_FILE"
 
 echo "✅ $MODE database reset to latest prod state"
 echo
@@ -79,12 +73,8 @@ else
     echo "# Cached table counts" > "$COUNTS_CACHE_FILE"
     
     for table in $BUSINESS_TABLES; do
-        output=$(bunx wrangler@3.103.2 d1 execute $DB_NAME $WRANGLER_FLAGS --command="SELECT COUNT(*) FROM $table;" 2>&1)
-        # Extract count from JSON format: "COUNT(*)": 295
-        count=$(echo "$output" | grep -oE '"COUNT\(\*\)":\s*[0-9]+' | grep -oE '[0-9]+' | head -1)
-        if [[ -z "$count" ]]; then
-            count="0"
-        fi
+        output=$(bun scripts/cloud/d1.ts inspect "$MODE" "SELECT COUNT(*) AS total FROM $table;")
+        count=$(jq -er '.[0].total' <<< "$output")
         echo "$table: $count" >> "$COUNTS_CACHE_FILE"
         echo "$table: $count"
     done
@@ -99,7 +89,7 @@ echo "1️⃣ Step 1: Export database WITH schema for column order reference..."
 TIMESTAMP=$(date -u +"%Y-%m-%dT%H:%M:%S")
 SCHEMA_EXPORT_FILE="sql/backup/schema-export-${MODE}-${TIMESTAMP}.sql"
 
-bunx wrangler@3.103.2 d1 export $DB_NAME $WRANGLER_FLAGS --output="$SCHEMA_EXPORT_FILE"
+bun scripts/cloud/d1-files.ts export "$MODE" "$SCHEMA_EXPORT_FILE"
 echo "✅ Schema export created: $SCHEMA_EXPORT_FILE"
 echo
 
@@ -222,7 +212,7 @@ DELETE FROM property;
 DELETE FROM propertyI18n;
 EOF
 
-bunx wrangler@3.103.2 d1 execute $DB_NAME $WRANGLER_FLAGS --file="$TEMP_TRUNCATE_FILE"
+bun scripts/cloud/d1-files.ts import "$MODE" "$TEMP_TRUNCATE_FILE"
 rm -f "$TEMP_TRUNCATE_FILE"
 
 echo "✅ Business data truncated"
@@ -230,7 +220,7 @@ echo
 
 # Step 4: Apply FK migration
 echo "4️⃣ Step 4: Apply FK migration..."
-echo "y" | bunx wrangler@3.103.2 d1 migrations apply $DB_NAME $WRANGLER_FLAGS
+bun scripts/dev/check-migration-cascades.ts "$MODE"
 
 if [ $? -eq 0 ]; then
     echo "✅ FK migration applied successfully"
@@ -505,7 +495,7 @@ echo
 
 # Step 6: Restore data using schema-aware mapping
 echo "6️⃣ Step 6: Restore data using schema-aware column mapping..."
-bunx wrangler@3.103.2 d1 execute $DB_NAME $WRANGLER_FLAGS --file="$RESTORE_FILE"
+bun scripts/cloud/d1-files.ts import "$MODE" "$RESTORE_FILE"
 
 if [ $? -eq 0 ]; then
     echo "✅ Data restored successfully with proper column mapping!"
@@ -523,12 +513,8 @@ echo "7️⃣ Step 7: Verify migration success with record count comparison..."
 echo "Verifying table counts after migration..." 
 echo "# Table counts AFTER migration" > "sql/cache/counts-after-migration-${MODE}.txt"
 for table in $BUSINESS_TABLES; do
-            output=$(bunx wrangler@3.103.2 d1 execute $DB_NAME $WRANGLER_FLAGS --command="SELECT COUNT(*) FROM $table;" 2>&1)
-    # Extract count from JSON format: "COUNT(*)": 295
-    count=$(echo "$output" | grep -oE '"COUNT\(\*\)":\s*[0-9]+' | grep -oE '[0-9]+' | head -1)
-    if [[ -z "$count" ]]; then
-        count="0"
-    fi
+    output=$(bun scripts/cloud/d1.ts inspect "$MODE" "SELECT COUNT(*) AS total FROM $table;")
+    count=$(jq -er '.[0].total' <<< "$output")
     echo "$table: $count" >> "sql/cache/counts-after-migration-${MODE}.txt"
     echo "$table: $count"
 done

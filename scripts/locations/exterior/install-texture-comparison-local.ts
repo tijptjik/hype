@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 // CLOUDFLARE
-import { getPlatformProxy } from 'wrangler'
+import { openLocal } from '../../cloud/local'
 // TYPES
 import type { D1Database, R2Bucket } from '@cloudflare/workers-types'
 
@@ -30,12 +30,8 @@ const provenance = JSON.parse(await readFile(provenancePath, 'utf8'))
 const revision = createHash('sha256').update(model).digest('hex')
 const file = 'comparison-' + revision + '.glb'
 const prefix = `location-exteriors/${assetId}/`
-const proxy = await getPlatformProxy<{ DB: D1Database; ASSET_RAW_DEV: R2Bucket }>({
-  configPath: 'wrangler.local.toml',
-  remoteBindings: false,
-  ...(process.env.HYPE_DEV_STATE
-    ? { persist: { path: process.env.HYPE_DEV_STATE } }
-    : {}),
+const proxy = await openLocal<{ DB: D1Database; ASSET_RAW_DEV: R2Bucket }>({
+  state: process.env.HYPE_DEV_STATE,
 })
 try {
   const db = proxy.env.DB

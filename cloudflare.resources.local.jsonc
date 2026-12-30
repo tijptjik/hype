@@ -1,0 +1,143 @@
+{
+  // $schema: node_modules/wrangler/config-schema.json
+  "name": "hype",
+  "send_metrics": false,
+  "account_id": "a6eeace4b6d9f8e07ab307964e74d801",
+  "compatibility_date": "2025-04-02",
+  "compatibility_flags": ["nodejs_compat_v2"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "keep_vars": false,
+  "placement": {
+    "mode": "smart"
+  },
+  "observability": {
+    "enabled": true
+  },
+  "assets": {
+    "directory": ".svelte-kit/cloudflare",
+    "binding": "ASSETS"
+  },
+  "services": [
+    // Private revision transformation uses our asset Worker and its WASM codecs.
+    {
+      "binding": "ASSET_TRANSFORMER",
+      "service": "hype-asset-service",
+      "entrypoint": "ImageRevisionTransformer"
+    },
+    // Local development uses the shared preview router with a server-only ROUTING_TOKEN.
+    {
+      "binding": "ROUTING_SERVICE",
+      "service": "ss-routing-preview",
+      "remote": true
+    },
+    // Private WhatsApp service; no credentials are exposed to the browser.
+    {
+      "binding": "WHATSOVER",
+      "service": "hype-whatsover-local",
+      "remote": false
+    },
+    {
+      "binding": "TELEGRAM",
+      "service": "hype-telegram-local",
+      "remote": false
+    },
+    {
+      "binding": "MESSAGING_NOTIFICATIONS",
+      "service": "hype-messaging-notifications-local"
+    }
+  ],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "hype-db-local",
+      "database_id": "6757bbf2-ac2c-4323-b73a-0a48f0c41d62",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "send_email": [
+    // Miniflare captures local messages and returns the mail transport acknowledgement.
+    {
+      "name": "EMAIL",
+      "remote": false
+    }
+  ],
+  "queues": {
+    "producers": [
+      {
+        "binding": "MAP_RENDER_QUEUE",
+        "queue": "hype-map-render-jobs-local"
+      },
+      {
+        "binding": "ASSET_RENDER_QUEUE",
+        "queue": "hype-asset-render-jobs-local"
+      }
+    ]
+  },
+  "r2_buckets": [
+    {
+      "binding": "ASSET_RAW_DEV",
+      "bucket_name": "hype-assets-raw-dev"
+    },
+    {
+      "binding": "ASSET_RAW_PREVIEW",
+      "bucket_name": "hype-assets-raw-preview"
+    },
+    {
+      "binding": "ASSET_RAW_PRODUCTION",
+      "bucket_name": "hype-assets-raw-prod"
+    },
+    // Local catalogue research shares the importer persistence without changing published assets.
+    {
+      "binding": "CATALOGUE_LOCAL_ASSETS",
+      "bucket_name": "hype-assets-dev",
+      "remote": false
+    },
+    {
+      "binding": "ASSET_PUBLIC_DEV",
+      "bucket_name": "hype-assets-dev"
+    },
+    {
+      "binding": "ASSET_PUBLIC_PREVIEW",
+      "bucket_name": "hype-assets-preview"
+    },
+    {
+      "binding": "ASSET_PUBLIC_PRODUCTION",
+      "bucket_name": "hype-assets-prod"
+    }
+  ],
+  "ratelimits": [
+    {
+      "name": "ROUTING_LIMITER",
+      "namespace_id": "21301",
+      "simple": {
+        "limit": 30,
+        "period": 60
+      }
+    }
+  ],
+  "vars": {
+    "CLOUDFLARE_ACCOUNT_ID": "a6eeace4b6d9f8e07ab307964e74d801",
+    "ENVIRONMENT": "local",
+    "AUTH_EMAIL_FROM": "accounts@hype.hk",
+    "PRODUCT_USAGE_DATASET": "hype_product_usage_production",
+    "WHATSOVER_VOICE_URL": "ws://127.0.0.1:8793/voice",
+    "TELEGRAM_CALLS_URL": "ws://127.0.0.1:8795/calls",
+    // Admin operational analytics monitors the same production resources as other modes.
+    "ANALYTICS_DATABASE_ID": "7786af0e-3782-47f8-b70d-de645ba836ad",
+    "ANALYTICS_QUEUE_IDS": "e4fe727b98e84d44a37fa9d0f4a86005,a8e1bc6c68be4f5fa5fa12113fb58583",
+    "PUBLIC_DRIZZLE_LOGGER": false,
+    "PUBLIC_HUB_CODE": "core",
+    "PUBLIC_AZURE_TRANSLATION_REGION": "eastasia",
+    "PUBLIC_GIPHY_KEY": "tM0RJBEwovwI9i6NZMbyLxqVVnAPdcVz",
+    "PUBLIC_ORIGIN": "http://hype.localhost",
+    "PUBLIC_ASSET_BASE_URL": "http://assets.hype.localhost",
+    "PUBLIC_PREVIEW_ASSET_BASE_URL": "http://hype.localhost"
+  },
+  "dev": {
+    "ip": "localhost",
+    "port": 5175,
+    "local_protocol": "http"
+  }
+}
+// Only production collects events; all dashboards read the production dataset.

@@ -9,6 +9,7 @@ import { DestructiveDialog } from '#lib/bits/core/dialog/index.js'
 import Tabs from '#lib/bits/core/tabs/Tabs.svelte'
 import * as Main from '#lib/bits/custom/main/index.js'
 import FormSurface from '#lib/bits/patterns/forms/formSurface/FormSurface.svelte'
+import VenueAreas from '#lib/bits/patterns/forms/localLocationAddress/VenueAreas.svelte'
 import LocalLocationAddressEditor from '#lib/bits/patterns/forms/localLocationAddress/LocalLocationAddressEditor.svelte'
 import LocationInteriorEditor from '#lib/bits/patterns/forms/localLocationAddress/LocationInteriorEditor.svelte'
 import LocationRelationships from '#lib/bits/patterns/forms/locationRelationships/LocationRelationships.svelte'
@@ -20,7 +21,13 @@ import { getAdminFacetTabsForResource } from '#lib/navigation/index.js'
 import { FirstClassResource } from '#lib/enums.js'
 import ScopedFeatureIndex from '#lib/bits/patterns/resource/adminFeatureIndex/ScopedFeatureIndex.svelte'
 // API
-import { deleteLocation, getLocation } from '#lib/api/locationDirectory.remote.js'
+import ResourceHistory from '#lib/bits/patterns/revisionHistory/ResourceHistory.svelte'
+import { refreshRemoteQuery } from '#lib/remote/index.js'
+import {
+  deleteLocation,
+  getLocation,
+  getLocationHistory,
+} from '#lib/api/locationDirectory.remote.js'
 // CONTEXT
 import { getHeaderCtrl } from '#lib/context/header.svelte.js'
 import { getAdminCtx } from '#lib/context/admin.svelte.js'
@@ -48,8 +55,8 @@ const activeFacet = $derived(admin.activeFacet || 'core')
 bindAdminFacetHistorySync({
   getFacetOrder: () =>
     request.current?.kind === 'building'
-      ? ['core', 'relationships', 'interior', 'exterior', 'features']
-      : ['core', 'relationships', 'features'],
+      ? ['core', 'relationships', 'interior', 'exterior', 'features', 'updates']
+      : ['core', 'relationships', 'features', 'updates'],
   getActiveFacet: () => admin.activeFacet,
   adminCtx: admin,
   resourceType: FirstClassResource.location,
@@ -57,6 +64,7 @@ bindAdminFacetHistorySync({
 })
 const facetTabs = $derived.by(() => {
   const tabs = getAdminFacetTabsForResource(FirstClassResource.location)
+  if (!request.current?.canEditAddress) tabs.delete('updates')
   if (request.current?.kind !== 'building') {
     tabs.delete('interior')
     tabs.delete('exterior')
@@ -72,6 +80,40 @@ const request = $derived(
   }),
 ) // BITS COMPONENTS
 import AddressEditorSkeleton from '#lib/bits/patterns/forms/localLocationAddress/AddressEditorSkeleton.svelte'
+
+/** Invalidate retained lists and notify other open editors after a committed Location change.
+ * @returns Completion of this record's authoritative reread.
+ * @remarks Only the identity crosses tabs. Each consumer reads its own authorized, policy-pinned projection.
+ */
+async function refreshLocationConsumers(): Promise<void> {
+  const current = request
+  const id = current.current?.id
+  if (id && typeof BroadcastChannel !== 'undefined') {
+    const channel = new BroadcastChannel('hype:location-saved')
+    channel.postMessage(id)
+    channel.close()
+  }
+  void admin.view.cacheCtx.reconcile('feature').catch(() => undefined)
+  await current.refresh()
+}
+// A retained detail from a previous visit may have changed while this tab was elsewhere.
+$effect(() => {
+  const current = request
+  const channel =
+    typeof BroadcastChannel !== 'undefined'
+      ? new BroadcastChannel('hype:location-saved')
+      : undefined
+  const refresh = () => {
+    if (!header.state.isEditing && current.ready)
+      void current.refresh().catch(() => undefined)
+  }
+  untrack(refresh)
+  if (channel)
+    channel.onmessage = event => {
+      if (event.data === current.current?.id) refresh()
+    }
+  return () => channel?.close()
+})
 
 let editorContent = $state<Snippet | null>(null)
 const requestedConstituent = $derived(page.url.searchParams.get('constituent') ?? '')
@@ -257,92 +299,125 @@ $effect(() => {
                 queryScope={scope}
                 canEdit={Boolean(place.canEditAddress)}
                 onCompositionSaved={async () => {
-                  await request.refresh()
+                  await refreshLocationConsumers()
                 }}
                 onAddressChanged={async () => {
-                  await request.refresh()
+                  await refreshLocationConsumers()
                 }}
               />
             {/snippet}
-            <Tabs
-              value={activeFacet === 'features' ||
-              (place.kind === 'building' &&
-                (activeFacet === 'interior' || activeFacet === 'exterior'))
-                ? activeFacet
-                : 'record'}
-              showList={false}
-              label={m.location_record_views()}
-              items={[
-                { value: 'record', label: m.location_record_views() },
-                { value: 'features', label: m.location_features_associated() },
-                ...(place.kind === 'building'
-                  ? [
-                      { value: 'interior', label: 'Interior' },
-                      { value: 'exterior', label: 'Exterior' },
-                    ]
-                  : []),
-              ]}
-              class="h-full min-h-0"
-              contentClass="h-full"
-              panelClass="flex h-full min-h-0 flex-col"
-            >
-              {#snippet children(view)}
-                {#if view === 'features'}
-                  <ScopedFeatureIndex
-                    resourceType="location"
-                    active={activeFacet === 'features'}
+            {#if activeFacet === 'updates' && place.canEditAddress}
+              <div class="min-h-0 flex-1 overflow-y-auto">
+                {#key scope}
+                  <ResourceHistory
                     resourceId={place.id}
-                    embedded
+                    resourceLabel="Location"
+                    loadPage={before =>
+                      refreshRemoteQuery(
+                        getLocationHistory({
+                          id: place.id,
+                          organisationId: place.editingOrganisationId ?? undefined,
+                          scope,
+                          before,
+                        }),
+                      )}
                   />
-                {:else if view === 'interior'}
-                  <LocationInteriorEditor
-                    {membershipEditor}
-                    members={place.buildingConstituents ?? []}
-                    organisationId={place.editingOrganisationId ?? null}
-                    bind:selectedConstituent
-                    locationId={place.id}
-                    isEditing={header.state.isEditing}
-                  />
-                {:else if view === 'exterior'}
-                  <LocationExteriorMap
-                    {membershipEditor}
-                    members={place.buildingConstituents ?? []}
-                    organisationId={place.editingOrganisationId ?? null}
-                    bind:selectedConstituent
-                    locationId={place.id}
-                    coordinates={place.facts?.location.geometry.coordinates ??
-                      undefined}
-                    facts={place.state === 'manual'
-                      ? place.facts
-                      : (place.sharedFacts ?? place.facts)}
-                  />
-                {:else}
-                  <LocalLocationAddressEditor
-                    recordView={activeFacet === 'relationships'
-                      ? 'relationships'
-                      : 'core'}
-                    {place}
-                    queryScope={scope}
-                    isEditing={header.state.isEditing}
-                    onEditingChange={value => header.setEditing(value)}
-                    onControlsChange={controls => {
-                      editorContent = controls.content ?? null
-                      header.setFormActions({
-                        ...controls,
-                        showDeleteAction: Boolean(
-                          place.canDelete && !controls.isSubmitting,
-                        ),
-                        toggleDelete: confirmDeletion,
-                        content: locationEditorActions,
-                      })
-                    }}
-                    onSaved={async () => {
-                      await request.refresh()
-                    }}
-                  />
-                {/if}
-              {/snippet}
-            </Tabs>
+                {/key}
+              </div>
+            {:else}
+              <Tabs
+                value={activeFacet === 'features' ||
+                (place.kind === 'building' &&
+                  (activeFacet === 'interior' || activeFacet === 'exterior'))
+                  ? activeFacet
+                  : 'record'}
+                showList={false}
+                label={m.location_record_views()}
+                items={[
+                  { value: 'record', label: m.location_record_views() },
+                  { value: 'features', label: m.location_features_associated() },
+                  ...(place.kind === 'building'
+                    ? [
+                        { value: 'interior', label: 'Interior' },
+                        { value: 'exterior', label: 'Exterior' },
+                      ]
+                    : []),
+                ]}
+                class="h-full min-h-0"
+                contentClass="h-full"
+                panelClass="flex h-full min-h-0 flex-col"
+              >
+                {#snippet children(view)}
+                  {#if view === 'features'}
+                    <ScopedFeatureIndex
+                      resourceType="location"
+                      active={activeFacet === 'features'}
+                      resourceId={place.id}
+                      embedded
+                    />
+                  {:else if view === 'interior'}
+                    <LocationInteriorEditor
+                      {membershipEditor}
+                      members={place.buildingConstituents ?? []}
+                      organisationId={place.editingOrganisationId ?? null}
+                      bind:selectedConstituent
+                      locationId={place.id}
+                      isEditing={header.state.isEditing}
+                    />
+                  {:else if view === 'exterior'}
+                    <LocationExteriorMap
+                      {membershipEditor}
+                      members={place.buildingConstituents ?? []}
+                      organisationId={place.editingOrganisationId ?? null}
+                      bind:selectedConstituent
+                      locationId={place.id}
+                      coordinates={place.facts?.location.geometry.coordinates ??
+                        undefined}
+                      facts={place.state === 'manual'
+                        ? place.facts
+                        : (place.sharedFacts ?? place.facts)}
+                    />
+                  {:else if place.areaVenueId}
+                    <div class="space-y-4 overflow-y-auto p-6">
+                      <a
+                        class="text-primary text-sm"
+                        href={`/admin/locations/${place.areaVenueId}`}
+                        >View establishment</a
+                      >
+                      <VenueAreas
+                        venueId={place.areaVenueId}
+                        organisationId={place.editingOrganisationId ?? null}
+                        areaId={place.id}
+                      />
+                    </div>
+                  {:else}
+                    <LocalLocationAddressEditor
+                      recordView={activeFacet === 'relationships'
+                        ? 'relationships'
+                        : 'core'}
+                      {place}
+                      queryScope={scope}
+                      isEditing={header.state.isEditing}
+                      onEditingChange={value => header.setEditing(value)}
+                      onControlsChange={controls => {
+                        editorContent = controls.content ?? null
+                        header.setFormActions({
+                          ...controls,
+                          showDeleteAction: Boolean(
+                            place.canDelete && !controls.isSubmitting,
+                          ),
+                          toggleDelete: confirmDeletion,
+                          content: locationEditorActions,
+                        })
+                      }}
+                      onSaved={async () => {
+                        await refreshLocationConsumers()
+                      }}
+                    />
+                  {/if}
+                {/snippet}
+              </Tabs>
+            {/if}
           {/key}
         {:else}
           <p class="px-6 py-6">{m.location_directory_empty()}</p>

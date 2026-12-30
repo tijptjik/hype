@@ -203,8 +203,8 @@ async function toggleVisited(): Promise<void> {
       return
     const settled = (response?.data as UserFeature | null) ?? null
     appCtx.account.collections.applyList(featureId, 'visited', settled)
-    // Successful list edits revalidate active query pages and their authoritative totals.
-    void appCtx.cacheCtx.reconcile('feature')
+    // Successful list edits revalidate affected list pages and their authoritative totals.
+    void appCtx.cacheCtx.reconcileMembership(featureId, 'visited')
     if (!('id' in feature) || feature.id !== featureId) return
     settledVisitState = {
       isVisited: Boolean(settled?.isVisited),

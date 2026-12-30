@@ -1,7 +1,7 @@
 // NODE
 import { readFileSync } from 'node:fs'
 // TOOLING
-import ts from 'typescript'
+import ts from 'typescript-legacy'
 import { chromium, firefox } from 'playwright'
 
 // Exercise production tab/history handlers against native browser history without admin credentials.

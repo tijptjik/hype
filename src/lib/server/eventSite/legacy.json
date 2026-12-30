@@ -1,0 +1,53 @@
+[
+  {
+    "project": "vGBvWfSZNELM",
+    "layer": "lvWu_dCwiVZt",
+    "date": "2024-11-16",
+    "times": [
+      "18:00",
+      "18:30",
+      "19:00",
+      "19:30",
+      "20:00",
+      "20:30",
+      "21:00",
+      "21:30",
+      "22:00"
+    ],
+    "micrositeTemplate": "books"
+  },
+  {
+    "project": "vGBvWfSZNELM",
+    "layer": "0bf1RYWdpaAt",
+    "date": "2025-09-17",
+    "times": [
+      "18:00",
+      "18:30",
+      "19:00",
+      "19:30",
+      "20:00",
+      "20:30",
+      "21:00",
+      "21:30",
+      "22:00"
+    ],
+    "micrositeTemplate": "books"
+  },
+  {
+    "project": "vGBvWfSZNELM",
+    "layer": "vli8hfmD-XEZ",
+    "date": "2026-02-27",
+    "times": [
+      "18:00",
+      "18:30",
+      "19:00",
+      "19:30",
+      "20:00",
+      "20:30",
+      "21:00",
+      "21:30",
+      "22:00"
+    ],
+    "micrositeTemplate": "books"
+  }
+]

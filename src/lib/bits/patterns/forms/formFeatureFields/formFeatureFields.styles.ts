@@ -19,7 +19,7 @@ export const FORM_FEATURE_FIELDS_SECTION_CLASS = 'pb-12'
 
 export const FORM_FEATURE_FIELDS_TRANSLATABLE_SECTION_CLASS = cx(
   'bits-form__i18n-section',
-  'pb-6',
+  'pb-6 [&_[data-locale-toolbar]]:mx-6 [&_[data-locale-toolbar]]:my-3 [&>small]:mx-6 [&>small]:mb-2 [&>small]:text-muted-foreground',
   'block w-full min-w-full self-stretch',
   '[&_.bits-form__i18n-section]:flex',
   '[&_.bits-form__i18n-section]:w-full',
@@ -29,15 +29,18 @@ export const FORM_FEATURE_FIELDS_TRANSLATABLE_SECTION_CLASS = cx(
 )
 
 export const FORM_FEATURE_FIELDS_TRANSLATABLE_GRID_CLASS = cx(
-  'grid w-full grid-cols-3 gap-0',
-  'max-[1200px]:grid-cols-2',
-  'max-[900px]:grid-cols-1',
-  // Locale cards keep separators when their grid wraps to two or one columns.
-  '[&>article]:border-0 [&>article]:border-border',
-  'min-[1200px]:[&>article:not(:nth-child(3n+1))]:border-l min-[1200px]:[&>article:nth-child(n+4)]:border-t',
-  'min-[900px]:max-[1200px]:[&>article:nth-child(even)]:border-l min-[900px]:max-[1200px]:[&>article:nth-child(n+3)]:border-t',
-  'max-[900px]:[&>article+article]:border-t',
+  'grid w-full grid-cols-1 @min-[640px]:grid-cols-2 @min-[1050px]:grid-cols-3',
+  // Add eight pixels inside first-row cells without interrupting their borders.
+  '[&>article:first-child]:pt-[calc(1rem+8px)] @min-[640px]:[&>article:nth-child(2)]:pt-[calc(1rem+8px)] @min-[1050px]:[&>article:nth-child(3)]:pt-[calc(1rem+8px)]',
+  // Property cards keep separators when their grid wraps to two or one columns.
+  '[&>article]:border-0 [&>article]:border-b [&>article]:border-border/50',
+  '@min-[640px]:@max-[1050px]:[&>article:nth-child(odd)]:border-r @min-[1050px]:[&>article:not(:nth-child(3n))]:border-r',
 )
 
-export const FORM_FEATURE_FIELDS_TRANSLATABLE_CARD_CLASS =
-  'bits-form__i18n-card w-full min-w-0 max-w-none'
+// The same content box in both modes keeps translated values on their reading baselines.
+export const FORM_FEATURE_FIELDS_TRANSLATABLE_CARD_CLASS = cx(
+  'min-w-0 space-y-2 px-6 py-4',
+  String.raw`[&_.bits-form\_\_control-wrap]:bg-transparent! [&_.bits-form\_\_control-wrap]:border-border/30! [&_.bits-form\_\_control-wrap]:rounded-md! [&_.bits-form\_\_control-wrap]:shadow-none! [&_.bits-form\_\_control-wrap]:p-0! [&_.bits-form\_\_control-wrap:hover]:border-border/60! [&_.bits-form\_\_control-wrap:focus-within]:border-primary/70! [&_.bits-form\_\_control-wrap]:min-h-0!`,
+  String.raw`[&_.bits-form\_\_control]:bg-transparent! [&_.bits-form\_\_control]:px-2! [&_.bits-form\_\_control]:py-1! [&_.bits-form\_\_control]:text-sm! [&_.bits-form\_\_control]:leading-6! [&_.bits-form\_\_control]:min-h-0! [&_.bits-form\_\_control]:h-auto! [&_.bits-form\_\_gen-ai-wrap]:absolute! [&_.bits-form\_\_gen-ai-wrap]:right-0!`,
+  '[&_textarea]:max-h-none! [&_textarea]:field-sizing-content [&_textarea]:resize-none [&_textarea]:min-h-0! [&_textarea]:h-auto!',
+)

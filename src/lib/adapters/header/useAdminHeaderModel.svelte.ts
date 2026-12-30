@@ -397,7 +397,7 @@ export function useAdminHeaderModel(
   const isReadOnlyView = $derived(
     /^\/admin\/[^/]+\/[^/]+(?:\/changelog)?\/?$/.test(destinationUrl.pathname) &&
       (destinationUrl.pathname.replace(/\/$/, '').endsWith('/changelog') ||
-        ['features', 'users', 'updates'].includes(destinationFacet || '')),
+        ['features', 'users', 'updates', 'events'].includes(destinationFacet || '')),
   )
   // Mounted or outgoing directories may retain search state; the selected form wins.
   const isFormView = $derived(
@@ -451,7 +451,9 @@ export function useAdminHeaderModel(
   const presentationListUi = $derived(
     headerCtrl.state.search?.listUi ?? adminCtx.listUi,
   )
+  const standalone = $derived(headerCtrl.state.search?.indexControls)
   const layoutModes = $derived.by((): HeaderLayoutMode[] => {
+    if (standalone) return ['table', 'card']
     if (isEmbeddedIndex)
       return presentationResourceType === FirstClassResource.feature
         ? ['card', 'table']
@@ -484,14 +486,16 @@ export function useAdminHeaderModel(
       adminCtx.activeResourceType === FirstClassResource.task,
   )
   const layoutMode = $derived(
-    presentationResourceType
-      ? presentationListUi.state.layoutMode[presentationResourceType]
-      : 'card',
+    standalone?.layout ??
+      (presentationResourceType
+        ? presentationListUi.state.layoutMode[presentationResourceType]
+        : 'card'),
   )
   const isControlBarVisible = $derived(
-    presentationResourceType
-      ? presentationListUi.state.isControlBarVisible[presentationResourceType]
-      : false,
+    standalone?.visible ??
+      (presentationResourceType
+        ? presentationListUi.state.isControlBarVisible[presentationResourceType]
+        : false),
   )
   const showAvatar = $derived(!appCtx.panels.state.settings.isOpen)
   const currentUser = $derived(appCtx.user ?? null)
@@ -555,9 +559,58 @@ export function useAdminHeaderModel(
     previewAvailabilityKey !== null && cachedPreviewKey === previewAvailabilityKey,
   )
   const syncCrumbs = $derived.by(() => getCachedHeaderCrumbs())
+  // Stepping may clear the active reference before the new parent records arrive.
+  // Hold presentation only, scoped to the same signed-in view and saved feature route.
+  const featureDestination = $derived.by(() => {
+    const match = /^\/admin\/features\/([^/]+)\/?$/.exec(destinationUrl.pathname)
+    if (!match || match[1] === NEW_REF || !currentUser) return null
+    return {
+      ref: match[1],
+      scope: JSON.stringify([
+        appCtx.resources.scopeKey,
+        currentUser.id,
+        currentUser.roles,
+        currentUser.superAdmin,
+      ]),
+    }
+  })
+  let lastFeatureTrail = $state.raw<{ scope: string; crumbs: HeaderCrumb[] } | null>(
+    null,
+  )
+  const readyTrail = $derived.by(() => {
+    if (
+      !featureDestination ||
+      headerResourceType !== FirstClassResource.feature ||
+      adminCtx.activeResourceRef !== featureDestination.ref
+    )
+      return null
+    // A partial cache result must not displace the last complete hierarchy.
+    if (
+      !['organisations', 'projects', 'layers'].every(path =>
+        syncCrumbs.some(c => c.href?.startsWith('/admin/' + path + '/')),
+      )
+    )
+      return null
+    return syncCrumbs
+  })
+  $effect.pre(() => {
+    if (!featureDestination) lastFeatureTrail = null
+    else if (readyTrail)
+      lastFeatureTrail = { scope: featureDestination.scope, crumbs: readyTrail }
+  })
+  const stableCrumbs = $derived(
+    featureDestination
+      ? (readyTrail ??
+          (lastFeatureTrail?.scope === featureDestination.scope
+            ? lastFeatureTrail.crumbs
+            : syncCrumbs))
+      : syncCrumbs,
+  )
 
   // DERIVED :: NAVIGATION
   const headerHref = $derived.by(() => {
+    // People use a standalone management scope outside the resource enum.
+    if (page.url.pathname.startsWith('/admin/people/')) return '/admin/people'
     if (!headerResourceType) return undefined
     if (!(headerResourceType in ResourcePath)) return undefined
 
@@ -657,7 +710,9 @@ export function useAdminHeaderModel(
   // Focus the first visible resource row from the header search field.
   function handleAdvanceFromSearch(): void {
     const firstItem = document.querySelector(
-      '[data-entity-index="0"][tabindex], svelte-virtual-list-row [tabindex="0"], svelte-virtual-list-row [tabindex]',
+      standalone
+        ? '[data-index-action]'
+        : '[data-entity-index="0"][tabindex], svelte-virtual-list-row [tabindex="0"], svelte-virtual-list-row [tabindex]',
     ) as HTMLElement | null
 
     firstItem?.focus()
@@ -886,7 +941,8 @@ export function useAdminHeaderModel(
       alwaysHideLabel: true,
       hideLabelInstantly: true,
       disabled: !indexControlsReady,
-      onClick: handleControlsToggle,
+      onClick: standalone?.toggleFilters ?? handleControlsToggle,
+      attrs: standalone ? { 'aria-pressed': standalone.visible } : undefined,
     }
   })
   const layoutAction = $derived.by((): HeaderButtonActionConfig | undefined => {
@@ -903,7 +959,7 @@ export function useAdminHeaderModel(
       alwaysHideLabel: true,
       hideLabelInstantly: true,
       disabled: !indexControlsReady,
-      onClick: handleAdvanceLayout,
+      onClick: standalone?.toggleLayout ?? handleAdvanceLayout,
     }
   })
   const featuresAction = $derived.by((): HeaderButtonActionConfig | null => {
@@ -1129,7 +1185,7 @@ export function useAdminHeaderModel(
     iconHoverColor: headerIconHoverColor,
     href: headerHref,
     crumbs:
-      headerCtrl.draftCrumbs ?? (customCrumbs.length > 0 ? customCrumbs : syncCrumbs),
+      headerCtrl.draftCrumbs ?? (customCrumbs.length > 0 ? customCrumbs : stableCrumbs),
     menuAction: titleMenuAction,
   }))
 
@@ -1167,6 +1223,7 @@ export function useAdminHeaderModel(
         : (headerCtrl.state.search?.onFilter ?? handleFilterChange),
       onFocusChange: handleFilterFocusChange,
       onAdvanceFromSearch: handleAdvanceFromSearch,
+      leading: standalone ? inlineViewActionContent : null,
     },
     facets: {
       items: resolvedVisibility.showFacets ? facetItems : [],
@@ -1188,6 +1245,7 @@ export function useAdminHeaderModel(
             ? customViewActions
             : customViewActions.slice(1),
       content:
+        standalone ||
         isHistoryView ||
         (isIndexFacet && headerResourceType !== FirstClassResource.location)
           ? null

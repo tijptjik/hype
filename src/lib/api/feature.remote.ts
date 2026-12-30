@@ -1,3 +1,6 @@
+// PEOPLE
+import { reviewPeople } from './services/appearanceReview'
+import { access as peopleAccess, checkImages } from './services/peopleAccess'
 // BACKGROUND TRANSLATIONS
 import {
   scheduleAutomaticTranslations,
@@ -40,7 +43,7 @@ import { nanoid } from 'nanoid'
 import { updateFeatureRevisionState } from '#lib/db/services/featureStateRevision.js'
 // ADDRESS
 import { validateAddressDivisionOverrides } from '#lib/db/services/addressDivisions.js'
-import { projectFeatureAddress } from '#lib/addresses/featureAddress.js'
+import { projectAutomaticAddress } from '#lib/db/services/automaticAddress.js'
 // API
 import { publicationPreviewConditions } from './services/publicationPreview.js'
 import { scheduleFeatureMtr } from '#lib/api/services/feature-mtr.js'
@@ -594,8 +597,16 @@ export const featureForm = guardedForm('unchecked', async (input, ctx) => {
   let data: FeatureFormPatch = { ...params.data }
   if (params.meta?.mode === 'create' || data.geometry !== undefined)
     data.geometry = normalizeFeatureFormGeometry(data.geometry)
-  if (data.geometry !== undefined && data.i18n !== undefined)
-    data = projectFeatureAddress({ ...data, geometry: data.geometry, i18n: data.i18n })
+  if (
+    params.meta?.mode === 'create' &&
+    data.geometry !== undefined &&
+    data.i18n !== undefined
+  )
+    data = await projectAutomaticAddress(db, {
+      ...data,
+      geometry: data.geometry,
+      i18n: data.i18n,
+    })
   const hasSubmittedProperties = suppliedModelTab(params, 'fields', 'properties')
 
   if (
@@ -610,6 +621,8 @@ export const featureForm = guardedForm('unchecked', async (input, ctx) => {
 
   const featureId = meta?.id?.trim()
   const mode = meta?.mode
+  if (data.peopleDraft && mode !== 'update')
+    invalid(issue('People assignments require a saved feature'))
   const isSupportedMode = mode === 'create' || mode === 'update'
   if (!isSupportedMode) {
     invalid(issue(toIssueDetailMessage('INVALID_MODE')))
@@ -617,7 +630,10 @@ export const featureForm = guardedForm('unchecked', async (input, ctx) => {
 
   if (
     mode === 'create' &&
-    (data.locationProfileEdit ||
+    (data.venueAreaEdit ||
+      data.operatingPeriodEdit ||
+      data.locationPolicyEdit ||
+      data.locationProfileEdit ||
       data.locationBrandEdit ||
       data.locationReset ||
       data.locationFieldModes ||
@@ -709,7 +725,12 @@ export const featureForm = guardedForm('unchecked', async (input, ctx) => {
         createData.targetContext ?? (contexts.length === 1 ? contexts[0] : null)
       if (createData.targetContext && !contexts.includes(createData.targetContext))
         throw new Error('Choose a location context available for this layer.')
-      if (selected.nameRule || createData.associationRelation === 'represents') {
+      if (
+        selected.nameRule ||
+        createData.associationRelation === 'represents' ||
+        (createData.locationNameMode === 'inherit' &&
+          Object.keys(createData.nameOverrides ?? {}).length > 0)
+      ) {
         nameTemplate = {
           rule: selected.nameRule ?? { base: 'location', conditions: [] },
         }
@@ -797,6 +818,28 @@ export const featureForm = guardedForm('unchecked', async (input, ctx) => {
     data.projectId !== current.projectId ||
     data.organisationId !== current.organisationId
 
+  // Apply the directory's project and media checks before preparing any writes.
+  if (data.peopleDraft) {
+    if (parentsChanged)
+      invalid(issue('Save People changes separately from a layer transfer'))
+    const managed = await peopleAccess(ctx, current.projectId)
+    await reviewPeople(
+      managed.db,
+      current.projectId,
+      current.id,
+      data.peopleDraft,
+      user.id,
+      ctx.event.locals.platform?.env.AUTH_SECRET,
+    )
+    await checkImages(
+      managed.db,
+      current.projectId,
+      data.peopleDraft.flatMap(edit =>
+        edit.members.map(row => row.overrides.portrait ?? ''),
+      ),
+    )
+  }
+
   // Authorize scalar changes before loading the relation-heavy admin shape.
   const submittedDataBeforeHydration: Record<string, unknown> =
     data.i18n === undefined ? {} : { i18n: data.i18n }
@@ -838,17 +881,46 @@ export const featureForm = guardedForm('unchecked', async (input, ctx) => {
   }
 
   // Authorize reset and linked-name intent by their affected field groups before reading accepted source values.
-  if (data.locationNames) submittedDataBeforeHydration.i18n = data.i18n
+  if (
+    data.locationNames ||
+    data.locationReset?.propagate?.names.length ||
+    data.locationReset?.names.length
+  )
+    submittedDataBeforeHydration.i18n = data.i18n
   if (
     data.locationProfileEdit ||
     data.locationBrandEdit ||
+    data.locationReset?.brands ||
+    data.locationReset?.accessibility ||
+    data.locationReset?.propagate?.fields.some(
+      field => field !== 'address' && field !== 'geometry',
+    ) ||
+    data.locationReset?.emails ||
+    data.locationReset?.websites ||
+    data.locationReset?.socials ||
     data.locationReset?.phoneNumber
   )
     submittedDataBeforeHydration.properties = []
-  if (data.locationReset?.location) {
+  if (
+    data.locationReset?.propagate?.fields.includes('geometry') ||
+    data.locationReset?.location ||
+    data.locationReset?.geometry
+  )
     submittedDataBeforeHydration.geometry = data.geometry
+  if (
+    data.locationReset?.propagate?.fields.includes('address') ||
+    data.locationReset?.location ||
+    data.locationReset?.address
+  )
     submittedDataBeforeHydration.addressMeta = data.addressMeta
-  }
+  // Match standalone policy permissions even when no other fields changed.
+  if (data.venueAreaEdit || data.operatingPeriodEdit || data.locationPolicyEdit)
+    Object.assign(submittedDataBeforeHydration, {
+      i18n: true,
+      properties: true,
+      geometry: true,
+      addressMeta: true,
+    })
   const preliminaryUpdateDecision = authorizeFeatureUpdateForSubmission({
     user,
     userRoles,
@@ -926,7 +998,7 @@ export const featureForm = guardedForm('unchecked', async (input, ctx) => {
     submittedProperties = (currentEntity.properties ?? []) as typeof submittedProperties
   // Project a submitted location against accepted translations without requiring Profile controls.
   if (data.geometry !== undefined || data.addressMeta !== undefined) {
-    const projected = projectFeatureAddress({
+    const projected = await projectAutomaticAddress(db, {
       ...data,
       geometry: data.geometry ?? current.geometry ?? {},
       addressMeta:
@@ -1009,16 +1081,39 @@ export const featureForm = guardedForm('unchecked', async (input, ctx) => {
 
   if (
     i18nChanged ||
+    data.locationReset?.propagate?.names.length ||
     data.locationReset?.names.length ||
     data.locationNameMode ||
     data.locationNames
   )
     submittedDataForUpdate.i18n = data.i18n
-  if (propertiesChanged || data.locationBrandEdit || data.locationReset?.phoneNumber)
+  if (
+    propertiesChanged ||
+    data.locationBrandEdit ||
+    data.locationReset?.brands ||
+    data.locationReset?.accessibility ||
+    data.locationReset?.propagate?.fields.some(
+      field => field !== 'address' && field !== 'geometry',
+    ) ||
+    data.locationReset?.emails ||
+    data.locationReset?.websites ||
+    data.locationReset?.socials ||
+    data.locationReset?.phoneNumber
+  )
     submittedDataForUpdate.properties = submittedProperties
-  if (geometryChanged || data.locationReset?.location)
+  if (
+    geometryChanged ||
+    data.locationReset?.propagate?.fields.includes('geometry') ||
+    data.locationReset?.location ||
+    data.locationReset?.geometry
+  )
     submittedDataForUpdate.geometry = data.geometry
-  if (addressChanged || data.locationReset?.location)
+  if (
+    addressChanged ||
+    data.locationReset?.propagate?.fields.includes('address') ||
+    data.locationReset?.location ||
+    data.locationReset?.address
+  )
     submittedDataForUpdate.addressMeta = data.addressMeta
   if (intangibleChanged) submittedDataForUpdate.isIntangible = data.isIntangible
   if (visitableChanged) submittedDataForUpdate.isVisitable = data.isVisitable
@@ -1027,6 +1122,15 @@ export const featureForm = guardedForm('unchecked', async (input, ctx) => {
     submittedDataForUpdate.isPendingReview = data.isPendingReview
   }
 
+  if (data.peopleDraft) submittedDataForUpdate.properties = submittedProperties
+  // Match standalone policy permissions even when no other fields changed.
+  if (data.venueAreaEdit || data.operatingPeriodEdit || data.locationPolicyEdit)
+    Object.assign(submittedDataForUpdate, {
+      i18n: true,
+      properties: true,
+      geometry: true,
+      addressMeta: true,
+    })
   const updateDecision = authorizeFeatureUpdateForSubmission({
     user,
     userRoles,
@@ -1088,6 +1192,11 @@ export const featureForm = guardedForm('unchecked', async (input, ctx) => {
   )
     invalid(issue('HISTORICAL_LAYER_MEMBERSHIP_AUTOMATIC'))
 
+  if (
+    (data.venueAreaEdit || data.operatingPeriodEdit || data.locationPolicyEdit) &&
+    (currentWithRelations.isDraft || destinationScope)
+  )
+    invalid(issue('LOCATION_LINK_CHANGED'))
   const saveInput = {
     featureId: current.id,
     projectId: current.projectId,
@@ -1126,6 +1235,7 @@ export const featureForm = guardedForm('unchecked', async (input, ctx) => {
   try {
     const revision = await saveFeatureFormRevision(db, {
       ...saveInput,
+      portraitPlatform: ctx.event.locals.platform,
       data: {
         ...data,
         properties:
@@ -1137,7 +1247,9 @@ export const featureForm = guardedForm('unchecked', async (input, ctx) => {
       expectedScope: current,
       guard: buildFeatureCommandScopeGuard(db, current.id, current),
       destinationScope,
-      revisionBoundary: Boolean(destinationScope),
+      revisionBoundary: Boolean(
+        destinationScope || data.venueAreaEdit || data.operatingPeriodEdit,
+      ),
       reason: destinationScope
         ? `Feature transferred from ${current.organisationId}/${current.projectId}/${current.layerId} to ${resolvedOrganisationId}/${resolvedProjectId}/${data.layerId}`
         : undefined,
@@ -1152,10 +1264,19 @@ export const featureForm = guardedForm('unchecked', async (input, ctx) => {
     if (revision.status === 'applied') {
       if (!currentWithRelations.isDraft)
         recordContribution(ctx.event.locals, 'contribution.edit', current.id)
-      if (geometryChanged) scheduleFeatureMtr(ctx.event.locals.platform, current.id)
+      if (
+        geometryChanged ||
+        data.operatingPeriodEdit ||
+        data.locationReset?.geometry ||
+        data.locationReset?.location
+      )
+        scheduleFeatureMtr(ctx.event.locals.platform, current.id)
       scheduleAutomaticTranslations(ctx, 'feature', current.id, params.data.i18n)
       scheduleFeaturePropertyTranslations(ctx, current.id, params.data.properties)
-      return { data: { id: current.id }, revisionApplied: revision.revisionId }
+      return {
+        data: { id: current.id, modifiedAt: revision.modifiedAt },
+        revisionApplied: revision.revisionId,
+      }
     }
   } catch (cause) {
     invalid(
@@ -1164,7 +1285,22 @@ export const featureForm = guardedForm('unchecked', async (input, ctx) => {
       ),
     )
   }
-  if (data.locationProfileEdit || data.locationFieldModes || data.locationNames)
+  if (
+    data.venueAreaEdit ||
+    data.operatingPeriodEdit ||
+    data.locationPolicyEdit ||
+    data.locationReset?.propagate ||
+    data.locationReset?.brands ||
+    data.locationReset?.accessibility ||
+    data.locationReset?.emails ||
+    data.locationReset?.websites ||
+    data.locationReset?.socials ||
+    data.locationReset?.address ||
+    data.locationReset?.geometry ||
+    data.locationProfileEdit ||
+    data.locationFieldModes ||
+    data.locationNames
+  )
     invalid(issue('Location field edits require the Feature revision migration'))
   const linkedSave = await saveLinkedFeatureForm(db, saveInput)
   if (linkedSave.status === 'conflict')
@@ -1191,7 +1327,8 @@ export const featureForm = guardedForm('unchecked', async (input, ctx) => {
 
   if (!persisted.isDraft)
     recordContribution(ctx.event.locals, 'contribution.edit', persisted.id)
-  if (geometryChanged) scheduleFeatureMtr(ctx.event.locals.platform, persisted.id)
+  if (geometryChanged || data.locationReset?.geometry || data.locationReset?.location)
+    scheduleFeatureMtr(ctx.event.locals.platform, persisted.id)
   scheduleAutomaticTranslations(ctx, 'feature', persisted.id, params.data.i18n)
   scheduleFeaturePropertyTranslations(ctx, persisted.id, params.data.properties)
   return toCreatedResponseShape(persisted)

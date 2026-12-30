@@ -432,3 +432,27 @@ it('expires name-only cursors whose offsets refer to a different result set', as
   ).rejects.toMatchObject({ status: 410 })
   expect(source.names).not.toHaveBeenCalled()
 })
+
+it('ranks 6 Tai Ping Shan St before substring matches even across pages', async () => {
+  const buildings = [16, 26, 36, 46, 56, 66, 76, 86, 96, 106, 6].map(n => ({
+    id: String(n),
+    addresses: [
+      {
+        id: 'a' + n,
+        snapshotId: 's',
+        match: 'point-in-footprint',
+        display: { en: n + ' Tai Ping Shan Street' },
+      },
+    ],
+  }))
+  source.names.mockResolvedValue({ release: 'r', records: [] })
+  source.addresses.mockResolvedValue(buildings)
+  source.details.mockImplementation(async id => ({
+    ...buildings.find(b => b.id === id),
+    coordinates: [114, 22],
+  }))
+  const page = await searchBuildingNamesPage('6 Tai Ping Shan St', 'en')
+  expect(page.rows[0].buildingSource.id).toBe('6')
+  expect(page.total).toBe(11)
+  expect(page.nextCursor).toBeTruthy()
+})

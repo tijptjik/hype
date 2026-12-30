@@ -14,6 +14,7 @@ it('places Location immediately after Profile in Feature navigation', () => {
     'location',
     'fields',
     'images',
+    'events',
     'updates',
   ])
 })

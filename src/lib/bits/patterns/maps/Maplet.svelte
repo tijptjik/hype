@@ -50,11 +50,13 @@ type MapProps = {
   coordinates: number[]
   /** Waits for the gallery to publish its decoded image before moving the pin and camera. */
   coordinateTransitionPending?: boolean
+  editorSize?: { width: number; height: number }
   premisesMapId?: string
   initialZoom?: number
   initialCenter?: [number, number] | null
   addressMeta: AddressMeta | null
   mapStyleCode?: string | null
+  markerClickTolerance?: number
   draggable?: boolean
   /** Prevents camera panning and marker dragging while pin notices need attention. */
   draggingLocked?: boolean
@@ -80,12 +82,20 @@ $effect(() => {
   }
   const position = (): void => {
     const point = map.project(coordinates)
-    pinControlPosition = { x: point.x, y: point.y + 34 }
+    const surface = map.getContainer().getBoundingClientRect()
+    const crop = resizeContainer?.getBoundingClientRect() ?? surface
+    pinControlPosition = {
+      x: point.x + surface.left - crop.left,
+      y: point.y + 34 + surface.top - crop.top,
+    }
   }
   position()
+  const observer = new ResizeObserver(position)
+  if (resizeContainer) observer.observe(resizeContainer)
   map.on('move', position)
   map.on('resize', position)
   return () => {
+    observer.disconnect()
     map.off('move', position)
     map.off('resize', position)
   }
@@ -125,6 +135,7 @@ $effect(() => {
 // STATE : MAP
 let feature = $state<Marker | null>(null)
 let featureMap: MaplibreMap | undefined
+let markerTolerance: number | undefined
 let isMapLoaded = $state(false)
 let hasSyncedViewport = $state(false)
 let lastCoordinateKey = $state('')
@@ -136,7 +147,7 @@ let resizeContainer = $state<HTMLDivElement>()
 let containerResizing = $state(false)
 let map = $derived(activeMapInstance)
 $effect(() => {
-  if (!resizeContainer || !activeMapInstance) return
+  if (!resizeContainer || !activeMapInstance || mapProps.editorSize) return
   let width = resizeContainer.clientWidth,
     height = resizeContainer.clientHeight
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -164,11 +175,13 @@ $effect(() => {
   observer.observe(resizeContainer)
   return () => {
     observer.disconnect()
+    containerResizing = false
     clearTimeout(timer)
   }
 })
 const shouldFreeze = $derived(
-  Boolean(mapProps.freezeForResize || (containerResizing && !pendingViewport)),
+  !mapProps.editorSize &&
+    Boolean(mapProps.freezeForResize || (containerResizing && !pendingViewport)),
 )
 
 let movementLine = $state<{ x1: number; y1: number; x2: number; y2: number } | null>(
@@ -429,18 +442,22 @@ $effect(() => {
    * @param animate Whether this is the initial comparison transition. @returns Nothing.
    */
   const fitComparisonBounds = (animate = false): void => {
-    const { clientWidth: width, clientHeight: height } = target.getContainer()
+    const surface = target.getContainer()
+    const crop = mapProps.editorSize && resizeContainer ? resizeContainer : surface
+    const { clientWidth: width, clientHeight: height } = crop
+    const dx = Math.max(0, (surface.clientWidth - width) / 2)
+    const dy = Math.max(0, (surface.clientHeight - height) / 2)
     if (!width || !height) return
     const radius = review ? 20 : 0
     target.fitBounds(bounds, {
       padding: isSubset
         ? {
-            top: height * 0.2 + radius,
-            bottom: height * 0.2 + radius,
-            left: width * 0.2 + radius,
-            right: width * 0.2 + radius,
+            top: dy + height * 0.2 + radius,
+            bottom: dy + height * 0.2 + radius,
+            left: dx + width * 0.2 + radius,
+            right: dx + width * 0.2 + radius,
           }
-        : 60,
+        : { left: dx + 60, right: dx + 60, top: dy + 60, bottom: dy + 60 },
       maxZoom: review ? 20 : 17,
       duration: animate && !prefersReducedMotion.current ? 350 : 0,
     })
@@ -534,15 +551,19 @@ $effect(() => {
     featureMap = undefined
     return
   }
-  if (feature && featureMap !== map) {
+  if (
+    feature &&
+    (featureMap !== map || markerTolerance !== mapProps.markerClickTolerance)
+  ) {
     feature.remove()
     feature = null
     featureMap = undefined
   }
   if (feature) return
+  markerTolerance = mapProps.markerClickTolerance
   feature = new maplibregl.Marker({
     color: '#F04D7F',
-    clickTolerance: 24,
+    clickTolerance: markerTolerance ?? 24,
     draggable: (mapProps.draggable ?? true) && !mapProps.draggingLocked,
   })
     .setLngLat(coordinateTuple)
@@ -623,7 +644,9 @@ $effect(() => {
   const duration = prefersReducedMotion.current ? 0 : VISUAL_TRANSITION_MS
   // Native camera events update Svelte bindings; they must not restart this flight effect.
   return untrack(() => {
-    const releaseSize = holdMapSizeDuringFlight(mapInstance)
+    const releaseSize = mapProps.editorSize
+      ? undefined
+      : holdMapSizeDuringFlight(mapInstance)
     const finish = (): void => {
       const center = mapInstance.getCenter()
       const arrived =
@@ -639,7 +662,7 @@ $effect(() => {
     if (!mapInstance.isMoving()) finish()
     return () => {
       mapInstance.off('moveend', finish)
-      releaseSize()
+      releaseSize?.()
     }
   })
 })
@@ -791,11 +814,17 @@ $effect(() => {
         ?.markerTheme ?? 'light'}
     />
   {/if}
-  <!-- Map Container -->
+  <!-- Map Container. The editor-sized canvas stays centred while only its clipping pane moves. -->
   <div
     class="map bg-base-300 h-full w-full grow"
     class:opacity-0={!isMapLoaded && !mapProps.comparison}
     class:opacity-100={isMapLoaded || Boolean(mapProps.comparison)}
+    style:position={mapProps.editorSize ? 'absolute' : undefined}
+    style:width={mapProps.editorSize ? `${mapProps.editorSize.width}px` : undefined}
+    style:height={mapProps.editorSize ? `${mapProps.editorSize.height}px` : undefined}
+    style:top={mapProps.editorSize ? '50%' : undefined}
+    style:left={mapProps.editorSize ? '50%' : undefined}
+    style:transform={mapProps.editorSize ? 'translate(-50%, -50%)' : undefined}
     data-testid="map"
   >
     <MapSurface

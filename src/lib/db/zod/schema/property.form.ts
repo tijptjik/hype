@@ -74,6 +74,7 @@ export const withPropertyFieldRequirements = <TSchema extends z.ZodTypeAny>(
       record.dataType &&
       record.dataType !== 'text' &&
       record.dataType !== 'link' &&
+      record.dataType !== 'list' &&
       !isRangeProperty(record) &&
       (record.isTranslatable !== false || record.type === 'classifier')
     ) {
@@ -146,7 +147,20 @@ export const withPropertyFieldRequirements = <TSchema extends z.ZodTypeAny>(
         message: 'Choose the matching range data type',
       })
     }
-    if (record.dataType === 'link') {
+    if (record.dataType === 'list' || record.component === 'ListField') {
+      if (
+        record.dataType !== 'list' ||
+        record.component !== 'ListField' ||
+        record.cardinality !== 'many' ||
+        record.type === 'classifier' ||
+        (record.presentation && record.presentation !== 'text')
+      )
+        ctx.addIssue({
+          code: 'custom',
+          path: ['dataType'],
+          message: 'Lists require a ListField specifier with many text entries',
+        })
+    } else if (record.dataType === 'link') {
       if (
         record.component !== 'LinkField' ||
         record.type === 'classifier' ||

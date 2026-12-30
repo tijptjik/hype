@@ -2,6 +2,7 @@
 // SVELTE
 import { tick, untrack, type Snippet } from 'svelte'
 // I18N
+import { shortLocaleLabel } from '#lib/bits/custom/localeControls/localeControls.js'
 import { m } from '#lib/i18n.js'
 // API
 import {
@@ -71,6 +72,7 @@ let name = $state('')
 let expressions = $state<Record<string, string>>({})
 let sharedExpression = $state('')
 let customLocales = $state<string[]>([])
+let examplesLoading = $state(false)
 const languageNames: Record<string, string> = {
   en: 'English',
   'zh-Hant': '繁體中文',
@@ -394,6 +396,7 @@ async function save(): Promise<void> {
       </div>
       {@render languageControls()}
       <DisplayTemplateEditor
+        bind:examplesLoading
         bind:askingLLM
         bind:textMode
         showLLMButton={false}
@@ -415,6 +418,7 @@ async function save(): Promise<void> {
       {@render languageControls()}
       {#if selected.locales[locale] !== undefined}
         <DisplayTemplateEditor
+          bind:examplesLoading
           exampleScope={{ type: scopeType, id: scopeId }}
           loadExamples={input =>
             getFeatureNamingExamples({
@@ -459,7 +463,7 @@ async function save(): Promise<void> {
         onclick={() => (expressions = { ...expressions, [locale]: expressions[tag] })}
         class="hover:bg-muted rounded px-2 py-1 text-xs underline"
       >
-        {languageNames[tag] ?? tag}
+        {shortLocaleLabel(tag)}
       </button>
     {/each}
   {:else}
@@ -498,13 +502,15 @@ async function save(): Promise<void> {
         type="button"
         role="tab"
         aria-selected={locale === tag}
+        aria-label={languageNames[tag] ?? tag}
+        aria-busy={locale === tag && examplesLoading}
         tabindex={locale === tag ? 0 : -1}
         disabled={busy}
         onclick={() => (locale = tag)}
         onkeydown={switchLanguage}
-        class="hover:bg-muted aria-selected:bg-muted aria-selected:text-foreground text-muted-foreground rounded-md px-3 py-2 text-sm focus-visible:outline-2"
+        class="hover:bg-muted aria-selected:bg-muted aria-selected:text-foreground text-muted-foreground rounded-md px-3 py-2 text-sm decoration-pink-500 decoration-2 underline-offset-4 focus-visible:outline-2 aria-selected:underline motion-safe:aria-busy:animate-pulse"
       >
-        {languageNames[tag] ?? tag}
+        {shortLocaleLabel(tag)}
       </button>
     {/each}
   </div>

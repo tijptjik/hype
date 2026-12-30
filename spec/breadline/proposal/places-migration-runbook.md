@@ -111,9 +111,9 @@ not automatically upgraded by this procedure.
 ## Guarded data-split executor
 
 `execute-feature-split.ts` supports an explicit local SQLite file or the `preview` /
-`production` D1 binding selected from checked-in `wrangler.toml`. It requires the exact
-manifest SHA-256 and an explicit receipt path. Description is the default and performs
-no connection, schema mutation or deployment:
+`production` D1 binding selected from checked-in `cloudflare.resources.jsonc`. It
+requires the exact manifest SHA-256 and an explicit receipt path. Description is the
+default and performs no connection, schema mutation or deployment:
 
 ```sh
 bun scripts/locations/execute-feature-split.ts \
@@ -295,8 +295,8 @@ bun scripts/locations/mirror-source.ts PUBLICATION.json APPLICATION_CHECKPOINT.j
 
 Both source flags are required together. Without them, the existing authenticated hosted
 source reader is used. The destination remains the default local HYPE binding from
-`wrangler.local.toml`, with remote bindings disabled. Source and Wrangler handles are
-closed on success or failure, including proxy initialization failure.
+`cloudflare.resources.local.jsonc`, with remote bindings disabled. Source and Miniflare
+handles are closed on success or failure, including proxy initialization failure.
 
 Primary-local application verified all 1,330 records, including 81 resolved Addresses
 and 1,249 without Address references. All 23 Feature-owned tables and all identity

@@ -3,7 +3,7 @@ import { error } from '@sveltejs/kit'
 // DRIZZLE
 import { sql } from 'drizzle-orm'
 // VALIDATION
-import { propertyValueRegistry } from '#lib/properties/value.js'
+import { normalizeDate, propertyValueRegistry } from '#lib/properties/value.js'
 import { readPhoneNumbers } from '#lib/utils/phone-property.js'
 import { prepareRevisionCheck } from './revisionBatch.js'
 // TYPES
@@ -43,6 +43,19 @@ export function isCompatiblePropertyTransition(
   rows: Array<[string, string | null, string | null, string | null, string[]]>,
 ): boolean {
   if (
+    after.component === 'ListField' &&
+    after.dataType === 'list' &&
+    after.cardinality === 'many' &&
+    before.dataType === 'text' &&
+    textEditors.has(before.component) &&
+    !before.isTranslatable &&
+    !after.isTranslatable
+  )
+    return rows.every(
+      ([, value, option, structured, translations]) =>
+        !option && !structured && !value?.includes('\0') && translations.every(t => !t),
+    )
+  if (
     before.component === 'SelectField' &&
     after.component === 'SelectField' &&
     before.dataType === 'text' &&
@@ -79,7 +92,8 @@ export function isCompatiblePropertyTransition(
         return false
       if (after.component === 'PhoneField') return readPhoneNumbers(value) !== null
       const type = after.dataType as 'text' | 'number' | 'date' | 'boolean'
-      propertyValueRegistry[type].normalize(value)
+      if (type === 'date') normalizeDate(value, after.dateResolution)
+      else propertyValueRegistry[type].normalize(value)
       return true
     })
   } catch {

@@ -15,6 +15,7 @@ import SimpleTooltip from '#lib/bits/core/tooltip/SimpleTooltip.svelte'
 import SearchIcon from 'virtual:icons/proicons/search'
 import ChevronDownIcon from 'virtual:icons/lucide/chevron-down'
 // COMPONENTS
+import { getOriginals } from '../localLocationAddress/originals.js'
 import AddressMap from './AddressMap.svelte'
 import AddressEditorLayout from './AddressEditorLayout.svelte'
 import AddressDisplayField from './AddressDisplayField.svelte'
@@ -31,6 +32,7 @@ import {
   getAddressUnits,
 } from '#lib/addresses/featureAddress.js'
 // TYPES
+import type { AddressOverrideFields } from '#lib/addresses/overviewOverrides.js'
 import type { ProfileLocaleState } from '../featureLocation/profileLocales.js'
 import type { AccessibilityDraft } from '#lib/locations/accessibility.js'
 import type { NearbyStreet } from '#lib/map/nearbyStreets.js'
@@ -52,12 +54,18 @@ let {
   onBuildingNameBlur,
   onSuggestStreetNumber,
   locationKind,
+  venueAreas,
   identityFields,
+  operatingPeriod,
+  afterAccessibility,
+  addressOverrideFields,
   identityControls,
   identityInfo,
   locationControl,
   centerLocationControl = false,
   coordinatesInLocationControl = false,
+  toolbarDivisions,
+  coordinateIndicator,
   displayAddressInToolbar = false,
   primaryDisplay,
   locationActions,
@@ -112,10 +120,16 @@ let {
   onBuildingNameBlur?: () => void
   onSuggestStreetNumber?: () => Promise<string | null>
   locationKind?: string
+  venueAreas?: import('#lib/locations/venueLevel.js').AreaTarget[]
   identityFields?: Snippet<[boolean]>
+  addressOverrideFields?: AddressOverrideFields
+  operatingPeriod?: Snippet
+  afterAccessibility?: Snippet<[boolean]>
   identityControls?: Snippet
   identityInfo?: Snippet
   coordinatesInLocationControl?: boolean
+  coordinateIndicator?: Snippet
+  toolbarDivisions?: AddressDivision[]
   displayAddressInToolbar?: boolean
   primaryDisplay?: (tag: string) => string
   locationControl?: Snippet<[Snippet?]>
@@ -240,7 +254,7 @@ let resolvedDivisions = $state<{
   divisions: AddressDivision[]
 } | null>(null)
 // Latch the last successful geography so pin movement cannot blank the display address.
-const divisions = $derived(resolvedDivisions?.divisions ?? [])
+const divisions = $derived(toolbarDivisions ?? resolvedDivisions?.divisions ?? [])
 const divisionsStale = $derived(
   resolvedDivisions !== null &&
     JSON.stringify(resolvedDivisions.coordinates.slice(0, 2)) !==
@@ -288,15 +302,6 @@ $effect(() => {
   coordinateError = ''
 })
 const units = $derived(getAddressUnits(divisionAddress, getLocaleKey()))
-const status = $derived(
-  address.matchStatus === 'stale'
-    ? m.feature_address_stale()
-    : address.matchStatus === 'ambiguous'
-      ? m.feature_address_ambiguous()
-      : address.source.status === 'resolved'
-        ? m.feature_address_resolved()
-        : m.feature_address_unresolved(),
-)
 
 /** Formats the idle field without rounding its editable or stored value.
  * @param value Full-precision coordinate text. @returns A compact coordinate label.
@@ -381,6 +386,15 @@ async function enterCoordinates(event: KeyboardEvent): Promise<void> {
 // A shared editor map owns the overlay while this form retains the search controls.
 $effect(() => {
   onMapControlsChange?.(locationMapControls)
+})
+const originalSource = getOriginals()
+// Compare the displayed pin, including unsaved moves and staged restores, with accepted evidence.
+const markerDiffers = $derived.by(() => {
+  const source = originalSource?.()
+  const pin = source?.position?.geometry.coordinates
+  return Boolean(
+    source?.shared && pin && pin.some((value, index) => value !== coordinates[index]),
+  )
 })
 </script>
 
@@ -485,7 +499,9 @@ $effect(() => {
         triggerClass="rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-primary"
         triggerProps={{
           role: 'button',
-          'aria-label': m.location_review_coordinates(),
+          'aria-label': markerDiffers
+            ? m.location_review_coordinates() + ' · ' + m.feature_address_overridden()
+            : m.location_review_coordinates(),
           onkeydown: enterCoordinates,
         }}
         contentProps={{
@@ -500,10 +516,18 @@ $effect(() => {
         {#snippet trigger()}
           <span
             bind:this={coordinatesTrigger}
-            class="text-muted-foreground hover:bg-primary/10 hover:text-primary flex size-10 items-center justify-center rounded-lg transition"
+            class="text-muted-foreground hover:bg-primary/10 hover:text-primary relative flex size-10 items-center justify-center rounded-lg transition"
             data-compact-coordinates
           >
             <SatelliteIcon class="size-5" aria-hidden="true" />
+            {#if markerDiffers}
+              <span
+                data-marker-dot
+                class="bg-primary absolute top-1.5 right-1.5 size-1.5 rounded-full"
+                role="img"
+                aria-label={m.feature_address_overridden()}
+              ></span>
+            {/if}
           </span>
         {/snippet}
         {@render expandedCoordinatesControl()}
@@ -511,6 +535,7 @@ $effect(() => {
     {:else}
       {@render expandedCoordinatesControl()}
     {/if}
+    {@render coordinateIndicator?.()}
   </div>
   <span class="sr-only" role="status"
     >{coordinateCopyFailed
@@ -580,7 +605,7 @@ $effect(() => {
         {address}
         locale={displayLocale}
         displayText={primaryDisplay?.(addressLocaleState.selectedLocales[0] ?? 'en')}
-        isEditing={isEditing && !primaryDisplay}
+        isEditing={false}
         alignEnd={false}
         scrollWhenConstrained={true}
         {onChange}
@@ -629,13 +654,16 @@ $effect(() => {
     {@render locationContent()}
   {/if}
   {#if !hideDetails}
-    {#if coordinateError || message || address.matchStatus === 'stale'}
+    <!-- Keep stale pin evidence for lookup and save. Only show active feedback here. -->
+    {#if coordinateError || message}
       <div class="px-6 py-3">
         {#if coordinateError}
           <p role="alert" class="text-error text-sm">{coordinateError}</p>
         {/if}
-        {#if message || address.matchStatus === 'stale'}
-          <p role="status" class="text-muted-foreground text-sm">{message || status}</p>
+        {#if message}
+          <p role="status" class="text-muted-foreground text-sm">
+            {message}
+          </p>
         {/if}
       </div>
     {/if}
@@ -788,6 +816,7 @@ $effect(() => {
       </div>
     {/if}
     <AddressEditorLayout
+      featureFloors={show3dAddressOptions}
       {coordinates}
       {showAddressDetails}
       {showDivisions}
@@ -813,7 +842,11 @@ $effect(() => {
       ])}
       {identityControls}
       {identityInfo}
+      {venueAreas}
       {identityFields}
+      {operatingPeriod}
+      {afterAccessibility}
+      {addressOverrideFields}
       {accessibilityDraft}
       {accessibilityDraftKey}
       {onAccessibilityDraftChange}
@@ -822,7 +855,7 @@ $effect(() => {
       {divisions}
       {address}
       {isEditing}
-      hideDisplayAddress={displayAddressInToolbar}
+      hideDisplayAddress={displayAddressInToolbar && !isEditing}
       bind:translations
       {show3dAddressOptions}
       {hasLocation}

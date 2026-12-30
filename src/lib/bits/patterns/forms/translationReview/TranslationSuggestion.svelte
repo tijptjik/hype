@@ -12,6 +12,7 @@ let {
   value,
   label,
   prefix = '',
+  copied = false,
   markdown = false,
   multiline = markdown,
   onChange,
@@ -22,6 +23,7 @@ let {
   label: string
   prefix?: string
   multiline?: boolean
+  copied?: boolean
   markdown?: boolean
   onChange: (value: string) => void
   onAccept: (edited?: boolean) => void
@@ -69,8 +71,8 @@ async function finish(event: FocusEvent): Promise<void> {
     {markdown}
     {multiline}
     editable
-    showVerification
-    isGenAI
+    showVerification={!copied}
+    isGenAI={!copied}
     required={false}
     issues={undefined}
     attrs={{

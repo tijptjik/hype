@@ -8,6 +8,7 @@ import {
 } from '@testing-library/svelte/pure'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import Fields from './fixtures/components/FeatureFieldReviewFixture.svelte'
+import LocationCopyFixture from './fixtures/components/LocationCopyFixture.svelte'
 
 // Browser checks cover animation; jsdom has no Web Animations API.
 vi.mock('svelte/transition', () => ({
@@ -35,11 +36,16 @@ const { translate } = vi.hoisted(() => ({
   })),
 }))
 vi.mock('#lib/api/translation.remote.js', () => ({ translateContentField: translate }))
+const originalAnimate = Element.prototype.animate
 beforeEach(() => {
   vi.useRealTimers()
+  Element.prototype.animate = () => ({ cancel() {} }) as Animation
   translate.mockClear()
 })
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  Element.prototype.animate = originalAnimate
+})
 
 it('keeps a fourth-language field suggestion unpublished until explicit acceptance', async () => {
   const onTranslation = vi.fn()
@@ -66,6 +72,8 @@ it('keeps a fourth-language field suggestion unpublished until explicit acceptan
   })
   const form = view.container.querySelector('form')
   if (!form) throw Error('Missing fixture form')
+  // Reveal the target locale before reviewing its individual suggestion.
+  await fireEvent.click(screen.getByRole('button', { name: 'Multilingual' }))
   await fireEvent.submit(form)
   await fireEvent.click(screen.getByRole('button', { name: 'Translate from English' }))
   await waitFor(() => expect(onTranslation).toHaveBeenCalledTimes(1))
@@ -85,4 +93,36 @@ it('keeps a fourth-language field suggestion unpublished until explicit acceptan
     '提案',
     false,
   ])
+})
+
+it('copies an English Location name to both missing Chinese locales only after review', async () => {
+  const en = 'La Galerie Paris 1839'
+  const initial = { en, fr: 'Galerie existante' }
+  const { container } = render(LocationCopyFixture, { initial })
+  await fireEvent.click(container.querySelector('[data-header-save]')!)
+  await fireEvent.click(screen.getByRole('button', { name: 'Copy from English' }))
+  const accept = await screen.findByRole('button', { name: /Accept all/i })
+  expect(container.querySelector('[data-saved]')?.textContent).toBe('')
+  // Let the form coordinator finish its final tick before the next user event.
+  await new Promise<void>(resolve => setTimeout(resolve, 0))
+  await fireEvent.click(accept)
+  await waitFor(() =>
+    expect(
+      JSON.parse(container.querySelector('[data-saved]')?.textContent || '{}'),
+    ).toEqual({
+      ...initial,
+      'zh-Hant': en,
+      'zh-Hans': en,
+    }),
+  )
+  expect(translate).not.toHaveBeenCalled()
+})
+
+it('does not offer English copying for a Chinese-only Location', async () => {
+  const { container } = render(LocationCopyFixture, { initial: { 'zh-Hant': '畫廊' } })
+  await fireEvent.click(container.querySelector('[data-header-save]')!)
+  expect(
+    screen.getByRole('button', { name: 'Translate from nearest language' }),
+  ).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Copy from English' })).toBeNull()
 })

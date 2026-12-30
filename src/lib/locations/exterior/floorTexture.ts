@@ -1,8 +1,6 @@
 // TOC: Image references | Piecewise vertical registration
 export type FloorImageReference =
-  | 'model'
-  | 'government-model'
-  | { blend: number; viewId: string }
+  'model' | 'government-model' | { blend: number; viewId: string }
 type Anchor = [number, number]
 const labels = ['Government', 'Revised', 'AI-generated']
 

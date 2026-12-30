@@ -357,3 +357,104 @@ it('prepares a template after a Location edit using the exact shared revision qu
     f.sqlite.prepare('SELECT count(*) AS n FROM locationSharedRevision').get()?.n,
   ).toBe(0)
 })
+
+it('previews accepted titles without writing, rejects stale review and regenerates atomically', async () => {
+  const { previewTemplateAdoption, publishReviewedTemplate } = await import(
+    '../lib/db/services/displayTemplateAdoption'
+  )
+  const f = await fixture()
+  await edit(f, content => {
+    content.profile.nameTemplate = {
+      rule: {
+        base: 'feature',
+        conditions: [],
+        registry: { id: 'central', version: 1 },
+      },
+    }
+    content.translations.en.title.value = 'Book'
+    return content
+  })
+  const input = {
+    id: 'central',
+    organisationId: 'org',
+    featureId: 'f',
+    expectedVersion: 1,
+    actorId: 'author',
+    guard: sql`1`,
+    definition: {
+      name: 'New',
+      code: 'test',
+      target: 'feature' as const,
+      locales: { en: '{{ optional(feature.name, "(", ")") }}' },
+    },
+  }
+  const title = () =>
+    f.sqlite
+      .prepare("SELECT title FROM featureI18n WHERE featureId='f' AND locale='en'")
+      .get()?.title
+  const review = await previewTemplateAdoption(f.db, input)
+  expect(review.count).toBe(1)
+  expect(review.examples[0]).toMatchObject({ before: '[Book]', after: '(Book)' })
+  expect(title()).toBe('[Book]')
+  expect(
+    (await previewTemplateAdoption(f.db, { ...input, projectId: 'wrong' })).count,
+  ).toBe(0)
+  expect(
+    (await previewTemplateAdoption(f.db, { ...input, organisationId: 'wrong' })).count,
+  ).toBe(0)
+  expect(
+    await publishReviewedTemplate(f.db, {
+      ...input,
+      token: review.token,
+      guard: sql`0`,
+    }),
+  ).toBeNull()
+  await edit(f, content => {
+    content.translations.en.title.value = 'Books'
+    return content
+  })
+  expect(
+    await publishReviewedTemplate(f.db, { ...input, token: review.token }),
+  ).toBeNull()
+  const updated = await previewTemplateAdoption(f.db, input)
+  // An output failure after inserting the template must roll the version back too.
+  f.sqlite.exec(`CREATE TRIGGER reject_regeneration BEFORE INSERT ON featureDisplayTemplateOutput
+    BEGIN SELECT RAISE(ABORT,'fixture rejection'); END`)
+  await expect(
+    publishReviewedTemplate(f.db, { ...input, token: updated.token }),
+  ).rejects.toThrow()
+  f.sqlite.exec('DROP TRIGGER reject_regeneration')
+  expect(title()).toBe('[Books]')
+  expect(
+    f.sqlite.prepare("SELECT version FROM displayTemplate WHERE id='central'").get()
+      ?.version,
+  ).toBe(1)
+  expect(
+    await publishReviewedTemplate(f.db, { ...input, token: updated.token }),
+  ).toMatchObject({ version: 2, count: 1 })
+  expect(title()).toBe('(Books)')
+  await edit(f, content => {
+    content.translations.en.nameOverride = 'Custom'
+    return content
+  })
+  expect(
+    (
+      await previewTemplateAdoption(f.db, {
+        ...input,
+        expectedVersion: 2,
+        definition: { ...input.definition, locales: { en: 'New' } },
+      })
+    ).count,
+  ).toBe(0)
+  expect(title()).toBe('Custom')
+  // Version-only publication must not advance an explicitly accepted version.
+  expect(
+    await saveDisplayTemplate(f.db, { ...input, expectedVersion: 2 }),
+  ).toMatchObject({ version: 3 })
+  expect(title()).toBe('Custom')
+  const unchanged = await readCurrentFeatureRevision(f.db, {
+    featureId: 'f',
+    guard: sql`1`,
+  })
+  expect(unchanged?.content.profile.nameTemplate?.rule.registry?.version).toBe(2)
+})

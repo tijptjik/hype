@@ -1,3 +1,4 @@
+import { canonicalLocationNames } from './canonicalNames'
 import { equalLocationValue } from './baseline'
 // TYPES
 import type {
@@ -29,6 +30,7 @@ export type EffectiveLocationFacts = {
   branchId?: string | null
   groupId?: string | null
   brandId?: string | null
+  emails?: LocationFacts['emails']
   websites?: LocationFacts['websites']
   socials?: LocationFacts['socials']
   accessibility?: LocationFacts['accessibility']
@@ -58,7 +60,11 @@ export function resolveFeatureLocation(
   overrides: FeatureLocationOverrides,
 ): EffectiveLocationFacts {
   // Organisation policy is explicit; absent policy preserves deliberate corrections.
-  overrides = { ...overrides }
+  facts = { ...facts, names: canonicalLocationNames(facts.names) }
+  overrides = {
+    ...overrides,
+    ...(overrides.names ? { names: canonicalLocationNames(overrides.names) } : {}),
+  }
   for (const [key, policy] of Object.entries(overrides.freshness ?? {})) {
     if (policy.mode !== 'follow' || !Object.hasOwn(facts, key)) continue
     if (!equalLocationValue(facts[key as keyof LocationFacts], policy.original))
@@ -127,6 +133,9 @@ export function resolveFeatureLocation(
       : facts.successorLocationId !== undefined
         ? { successorLocationId: facts.successorLocationId }
         : {}),
+    ...(facts.emails !== undefined || overrides.emails
+      ? { emails: resolveLocationField(facts.emails, overrides.emails) ?? [] }
+      : {}),
     ...(facts.websites !== undefined || overrides.websites
       ? { websites: resolveLocationField(facts.websites, overrides.websites) ?? [] }
       : {}),
@@ -144,6 +153,13 @@ export function resolveFeatureLocation(
     names,
     phoneNumber: resolveLocationField(facts.phoneNumber, overrides.phoneNumber),
     brands: resolveLocationField(facts.brands, overrides.brands),
-    location: resolveLocationField(location, overrides.location),
+    location:
+      overrides.location?.mode === 'override' && overrides.location.scope
+        ? {
+            ...location,
+            [overrides.location.scope]:
+              overrides.location.value[overrides.location.scope],
+          }
+        : resolveLocationField(location, overrides.location),
   }
 }

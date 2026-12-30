@@ -1,7 +1,7 @@
 <script lang="ts">
 import FormI18nSourceBar from '#lib/bits/patterns/forms/formI18nSection/components/FormI18nSourceBar.svelte'
 let chosen = $state('none')
-const sources = ['En', '繁中', '简中', '日', 'Pt-BR', 'Pt', 'Fr', 'De', 'Es'].map(
+const sources = ['EN', '繁中', '简中', '日', 'Pt-BR', 'Pt', 'Fr', 'De', 'Es'].map(
   locale => ({ locale, label: locale, accessibleLabel: `Translate from ${locale}` }),
 )
 </script>

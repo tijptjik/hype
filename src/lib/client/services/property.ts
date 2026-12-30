@@ -1148,16 +1148,19 @@ export function updateProjectPropertyBase(
     if (key === 'dataType' && value !== 'text') target.isTranslatable = false
     if (key === 'component') {
       target.dataType =
-        value === 'LinkField'
-          ? 'link'
-          : value === 'DateRangeField'
-            ? 'dateRange'
-            : value === 'TimeRangeField'
-              ? 'timeRange'
-              : 'text'
-      target.cardinality = 'one'
+        value === 'ListField'
+          ? 'list'
+          : value === 'LinkField'
+            ? 'link'
+            : value === 'DateRangeField'
+              ? 'dateRange'
+              : value === 'TimeRangeField'
+                ? 'timeRange'
+                : 'text'
+      target.cardinality = value === 'ListField' ? 'many' : 'one'
       target.presentation = value === 'LinkField' ? 'labelledLinks' : 'text'
       if (
+        value === 'ListField' ||
         value === 'LinkField' ||
         value === 'DateRangeField' ||
         value === 'TimeRangeField'

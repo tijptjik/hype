@@ -8,9 +8,16 @@ import {
 import type { FeatureAddress } from '#lib/addresses/featureAddress.js'
 import type { LocaleKey } from '#lib/types.js'
 
+export const LOCATION_MATCH_KINDS = [
+  'establishment',
+  'building',
+  'building_part',
+  'premises',
+  'address',
+] as const
 export type LocationMatchSeed = {
   query: string
-  kind: 'establishment' | 'building' | 'building_part' | 'premises' | 'address'
+  kind: (typeof LOCATION_MATCH_KINDS)[number]
 }
 
 /** Read retained legacy components without accepting them as canonical address facts.

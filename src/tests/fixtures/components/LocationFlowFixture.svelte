@@ -6,6 +6,7 @@ import DraftSearch from '#lib/bits/patterns/forms/featureLocation/DraftFeatureLo
 import Maplet from '#lib/bits/patterns/maps/Maplet.svelte'
 import MapAddressConflict from '#lib/bits/patterns/forms/formFeatureAddress/MapAddressConflict.svelte'
 // ADDRESS
+import { mapAddressDisagreements } from '#lib/addresses/mapAddressDisagreement.js'
 import { emptyFeatureAddress } from '#lib/addresses/featureAddress.js'
 import { localAddressDraft } from '#lib/addresses/locationDraft.js'
 import { createLocalLocationAddress } from '#lib/addresses/localLocationAddress.js'
@@ -18,7 +19,6 @@ import type { DraftLocationSearchResult } from '#lib/bits/patterns/forms/feature
 
 let search: DraftSearch
 let address = $state<FeatureAddress>(emptyFeatureAddress())
-let before: FeatureAddress | null = null
 let markers = $state<LocationSearchMarker[]>([])
 let accepted = $state(false),
   moving = $state(false)
@@ -72,22 +72,23 @@ onMount(() => {
 })
 
 /** Stage the same marker/address boundary used after a route-owned drag.
- * @returns Nothing; the fixture retains the pre-move value for cancellation.
+ * @returns Nothing; the draft retains the moved pin when the suggestion is ignored.
  */
 function move(): void {
-  before = structuredClone($state.snapshot(address))
   address = { ...address, coordinates: destination, matchStatus: 'stale' }
   search.syncSelectedAddress(address)
-  moving = true
+  // The 74 Hollywood Road fixture lands inside a broader footprint on the same street.
+  moving =
+    address.source.authored?.i18n.en?.buildingNumberExpression === '74'
+      ? Boolean(
+          mapAddressDisagreements(address, [], '74–74A', ['Hollywood Road']).length,
+        )
+      : true
 }
-/** Restore the numbered marker through the shared discovery synchronization API.
+/** Ignore the suggestion without changing the selected address or marker.
  * @returns Nothing; the source search rows remain unchanged.
  */
-function cancel(): void {
-  if (before) {
-    address = before
-    search.syncSelectedAddress(address)
-  }
+function ignore(): void {
   moving = false
 }
 /** Accept a corrected custom address even when optional providers are unavailable.
@@ -115,7 +116,7 @@ async function accept(): Promise<void> {
   <MapAddressConflict
     conflicts={[{ field: 'number', selected: '79', mapped: '77-81' }]}
     onAccept={() => void accept()}
-    onCancel={cancel}
+    onIgnore={ignore}
     onReview={() => {}}
   />
 {/snippet}

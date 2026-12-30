@@ -305,6 +305,7 @@ const ReadLocationBrands = z.preprocess(
 export const FeatureListRow = FeatureBase.extend({
   locationBrands: ReadLocationBrands,
   locationNames: ReadLocationNames,
+  locationKind: z.string().nullish(),
   authoring: ReadFeatureAuthoring,
   locationLifecycle: ReadLocationLifecycle,
   indoorUnitId: z.string().nullish(),
@@ -335,6 +336,7 @@ export const FeatureCardRow = FeatureListRow.extend({
 export const FeatureAdminRow = FeatureBase.extend({
   locationBrands: ReadLocationBrands,
   locationNames: ReadLocationNames,
+  locationKind: z.string().nullish(),
   authoring: ReadFeatureAuthoring,
   locationLifecycle: ReadLocationLifecycle,
   indoorUnitId: z.string().nullish(),
@@ -479,6 +481,7 @@ const FeatureListFields = FeatureBase.pick({
 export const FeatureListProfileAPI = FeatureListFields.extend({
   locationBrands: ReadLocationBrands,
   locationNames: ReadLocationNames,
+  locationKind: z.string().nullish(),
   authoring: ReadFeatureAuthoring,
   locationLifecycle: ReadLocationLifecycle,
   indoorUnitId: z.string().nullish(),
@@ -514,6 +517,7 @@ export const FeatureAdminProfileAPI = FeatureBase.extend({
   ),
   locationBrands: ReadLocationBrands,
   locationNames: ReadLocationNames,
+  locationKind: z.string().nullish(),
   authoring: ReadFeatureAuthoring,
   locationLifecycle: ReadLocationLifecycle,
   indoorUnitId: z.string().nullish(),

@@ -7,6 +7,7 @@ const labels: Record<string, readonly [string, string, string]> = {
   built: ['Built place', '建成場所', '建成场所'],
   geographic: ['Geographic feature', '地理地物', '地理地物'],
   operational: ['Operational', '營運場所', '运营场所'],
+  area: ['Area', '營運分區', '运营分区'],
   service_point: ['Service point', '服務點', '服务点'],
   establishment: ['Establishment', '商戶或場所', '商户或场所'],
   address: ['Address', '地址', '地址'],

@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite'
 // TESTS
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 // CLOUDFLARE
-import { unstable_readConfig } from 'wrangler'
+import { readResources } from '../../scripts/cloud/resources.ts'
 // DRIZZLE
 import { getTableConfig, SQLiteSyncDialect } from 'drizzle-orm/sqlite-core'
 import { SQL } from 'drizzle-orm'
@@ -22,14 +22,14 @@ import { projectRole } from '#lib/db/schema/project.js'
 // FIXTURES
 import { createAuthDatabase, createAuthHookTables } from './fixtures/authDatabase'
 
-vi.mock('wrangler', () => ({ unstable_readConfig: vi.fn() }))
+vi.mock('../../scripts/cloud/resources.ts', () => ({ readResources: vi.fn() }))
 
 let sqlite: DatabaseSync
 let serial = 4300
 let DB: ReturnType<typeof createAuthDatabase>
 
 beforeEach(() => {
-  vi.mocked(unstable_readConfig).mockReturnValue({
+  vi.mocked(readResources).mockReturnValue({
     d1_databases: [{ binding: 'DB', database_name: 'hype-db-local', remote: false }],
     vars: { ENVIRONMENT: 'local' },
   } as never)
@@ -187,7 +187,7 @@ describe('local development personas', () => {
       { binding: 'DB', database_name: 'hype-db-local', remote: true },
       { binding: 'DB', database_name: 'hype-db-prod', remote: false },
     ]) {
-      vi.mocked(unstable_readConfig).mockReturnValue({
+      vi.mocked(readResources).mockReturnValue({
         d1_databases: [binding],
         vars: { ENVIRONMENT: 'local' },
       } as never)

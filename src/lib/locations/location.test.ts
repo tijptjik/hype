@@ -30,6 +30,21 @@ const facts: LocationFacts = {
   brands: [{ identifiers: { wikidata: 'Q123' }, names: { en: 'Brand' } }],
   location: moved,
 }
+test('only the inherited half follows a new shared position after reload', () => {
+  const privateValue = {
+    ...location,
+    address: { ...location.address, fallbackDisplay: { en: 'Private' } },
+  }
+  for (const scope of ['address', 'geometry', undefined]) {
+    const overrides = JSON.parse(
+      JSON.stringify({ location: { mode: 'override', scope, value: privateValue } }),
+    )
+    expect(resolveFeatureLocation(facts, moved, overrides).location).toEqual({
+      geometry: scope === 'address' ? moved.geometry : privateValue.geometry,
+      address: scope === 'geometry' ? moved.address : privateValue.address,
+    })
+  }
+})
 const evidence = {
   before: location,
   after: moved,
@@ -61,6 +76,7 @@ describe('project-controlled Location adoption', () => {
         { ...evidence, unitChanged: true },
         {
           ...DEFAULT_PROJECT_LOCATION_POLICY,
+          unit: 'review',
           coordinates: { mode: 'follow' },
         },
       ),
@@ -68,7 +84,10 @@ describe('project-controlled Location adoption', () => {
   })
   test('identity review holds both facts and location', () => {
     expect(
-      evaluateLocationAdoption({ ...evidence, establishmentChanged: true }),
+      evaluateLocationAdoption(
+        { ...evidence, establishmentChanged: true },
+        { ...DEFAULT_PROJECT_LOCATION_POLICY, establishment: 'review' },
+      ),
     ).toMatchObject({
       location: 'review',
       facts: 'review',
@@ -182,7 +201,7 @@ describe('initial Feature–Location baseline preservation', () => {
     ).toEqual({ ...facts, names: { en: 'New name' }, location: moved })
   })
 
-  test('preserves differing translations, empty arrays, and the entire location', () => {
+  test('preserves differing translations, empty arrays, and just the changed marker', () => {
     const baseline = {
       names: { en: 'Collection counter', fr: 'Boulangerie' },
       phoneNumber: [],
@@ -192,7 +211,11 @@ describe('initial Feature–Location baseline preservation', () => {
     const overrides = preserveFeatureLocationBaseline(baseline, facts, moved)
     expect(overrides.names?.['zh-Hant']).toEqual({ mode: 'clear' })
     expect(overrides.phoneNumber).toEqual({ mode: 'override', value: [] })
-    expect(overrides.location).toEqual({ mode: 'override', value: location })
+    expect(overrides.location).toEqual({
+      mode: 'override',
+      scope: 'geometry',
+      value: location,
+    })
     expect(resolveFeatureLocation(facts, moved, overrides)).toEqual({
       ...baseline,
       names: { ...baseline.names, 'zh-Hant': null },
@@ -301,7 +324,7 @@ describe('normal Feature edits on inherited values', () => {
     )
     expect(applyFeatureLocationEdits({}, before, structuredClone(before))).toEqual({})
   })
-  test('only edited locales and arrays change, with atomic location replacement', () => {
+  test('only edited locales and arrays change, with independent marker replacement', () => {
     const before = { ...facts, location }
     const after = {
       ...before,
@@ -313,7 +336,7 @@ describe('normal Feature edits on inherited values', () => {
     expect(overrides).toEqual({
       names: { en: { mode: 'override', value: 'Local title' } },
       phoneNumber: { mode: 'override', value: [] },
-      location: { mode: 'override', value: moved },
+      location: { mode: 'override', scope: 'geometry', value: moved },
     })
     expect(resolveFeatureLocation(facts, location, overrides)).toEqual(after)
     after.location.geometry.coordinates[0] += 1

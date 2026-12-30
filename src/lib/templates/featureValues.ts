@@ -65,7 +65,12 @@ export function featureTemplateValues(
     const translated = Object.entries(property.translations).find(
       ([tag]) => canonicalContentTag(tag) === canonicalContentTag(locale),
     )?.[1]?.value
-    const raw = translated ?? property.selection.value
+    // Single-select values live on the captured option, never the mutable catalogue.
+    const option = field.selectedOption
+    const label = Object.entries(option?.translations ?? {}).find(
+      ([tag]) => canonicalContentTag(tag) === canonicalContentTag(locale),
+    )?.[1]?.value
+    const raw = translated ?? property.selection.value ?? label
     values[`properties.${id}`] =
       field.dataType === 'boolean' || field.component === 'ToggleField'
         ? nameBooleanValue(raw)

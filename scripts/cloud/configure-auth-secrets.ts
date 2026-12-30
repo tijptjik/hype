@@ -1,12 +1,13 @@
 import { randomBytes } from 'node:crypto'
 import { exit, stderr, stdin, stdout } from 'node:process'
 
+// CONFIGURATION
+import { hypeConfig } from './config'
+import { standaloneConfig } from './standalone'
+
 type DeploymentTarget = 'preview' | 'production'
 type AppSecretName =
-  | 'AUTH_SECRET'
-  | 'AUTH_GOOGLE_ID'
-  | 'AUTH_GOOGLE_SECRET'
-  | 'ANONYMOUS_CLEANUP_TOKEN'
+  'AUTH_SECRET' | 'AUTH_GOOGLE_ID' | 'AUTH_GOOGLE_SECRET' | 'ANONYMOUS_CLEANUP_TOKEN'
 type PromptedSecretName = Exclude<AppSecretName, 'ANONYMOUS_CLEANUP_TOKEN'>
 
 const APP_SECRET_NAMES = [
@@ -14,7 +15,6 @@ const APP_SECRET_NAMES = [
   'AUTH_GOOGLE_ID',
   'AUTH_GOOGLE_SECRET',
 ] as const
-const SCHEDULER_WRANGLER_CONFIG = 'workers/maintenance-scheduler/wrangler.toml'
 
 /**
  * Converts the optional command-line environment argument into deployment targets.
@@ -34,27 +34,24 @@ export const parseDeploymentTargets = (args: string[]): DeploymentTarget[] => {
 }
 
 /**
- * Builds the Wrangler command that sends one secret value over standard input.
- *
- * @param secretName Cloudflare Worker secret binding name.
+ * Pin CF to the same Worker and account as the release build.
+ * @param secretName Worker secret binding.
  * @param target Deployment environment.
- * @param configPath Optional non-root Wrangler configuration path.
- * @returns The command and arguments for Bun to execute.
+ * @param scheduler Select the maintenance scheduler for its shared credential.
+ * @returns The subprocess arguments without any secret values.
  */
 export const buildSecretPutCommand = (
-  secretName: AppSecretName,
+  secretName: AppSecretName | 'ROUTING_TOKEN',
   target: DeploymentTarget,
-  configPath?: string,
-): string[] => [
-  'bun',
-  'wrangler',
-  'secret',
-  'put',
-  secretName,
-  ...(configPath ? ['--config', configPath] : []),
-  '--env',
-  target,
-]
+  scheduler = false,
+): string[] => {
+  const { accountId, worker } = scheduler
+    ? standaloneConfig('maintenance-scheduler', target)
+    : hypeConfig(target, { CLOUDFLARE_ENV: target })
+  if (!worker.name || (scheduler && secretName !== 'ANONYMOUS_CLEANUP_TOKEN'))
+    throw new Error('Invalid Worker secret target')
+  return ['python3', 'scripts/cloud/put-secret.py', accountId, worker.name, secretName]
+}
 
 /**
  * Prompts for a secret without echoing the entered value in the terminal.
@@ -127,21 +124,21 @@ const promptForSecret = async (
  * Uploads a secret to one Worker without placing its value in command arguments.
  *
  * @param secretName Cloudflare Worker secret binding name.
- * @param value Secret value to write to Wrangler's standard input.
+ * @param value Secret value sent over standard input.
  * @param target Deployment environment.
- * @param configPath Optional non-root Wrangler configuration path.
+ * @param scheduler Select the maintenance scheduler.
  * @returns Resolves after Cloudflare accepts the secret.
  */
 const uploadSecret = async (
-  secretName: AppSecretName,
+  secretName: AppSecretName | 'ROUTING_TOKEN',
   value: string,
   target: DeploymentTarget,
-  configPath?: string,
+  scheduler = false,
 ): Promise<void> => {
   const processHandle = Bun.spawn(
-    buildSecretPutCommand(secretName, target, configPath),
+    buildSecretPutCommand(secretName, target, scheduler),
     {
-      stdin: new Blob([`${value}\n`]),
+      stdin: new Blob([value]),
       stdout: 'inherit',
       stderr: 'inherit',
     },
@@ -175,12 +172,7 @@ const configureTarget = async (target: DeploymentTarget): Promise<void> => {
   }
 
   // Send the generated token over stdin to both Workers without ever printing or storing it.
-  await uploadSecret(
-    'ANONYMOUS_CLEANUP_TOKEN',
-    cleanupToken,
-    target,
-    SCHEDULER_WRANGLER_CONFIG,
-  )
+  await uploadSecret('ANONYMOUS_CLEANUP_TOKEN', cleanupToken, target, true)
   await uploadSecret('ANONYMOUS_CLEANUP_TOKEN', cleanupToken, target)
 }
 
@@ -208,7 +200,10 @@ if (typeof Bun !== 'undefined' && import.meta.main) {
   }
 
   try {
-    await configureAuthSecrets(parseDeploymentTargets(args))
+    if (args[0] === '--routing' && args.length === 2) {
+      const [target] = parseDeploymentTargets(args.slice(1))
+      await uploadSecret('ROUTING_TOKEN', await Bun.stdin.text(), target)
+    } else await configureAuthSecrets(parseDeploymentTargets(args))
   } catch (error) {
     stderr.write(`${error instanceof Error ? error.message : String(error)}\n`)
     exit(1)

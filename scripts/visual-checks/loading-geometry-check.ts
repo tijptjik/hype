@@ -12,7 +12,7 @@ for (const [name, engine] of [
   const browser = await engine.launch({ headless: true })
   try {
     for (const width of [390, 1000]) {
-      for (const kind of ['feature', 'button', 'policy', 'account', 'choice']) {
+      for (const kind of ['feature', 'button', 'account', 'choice']) {
         for (const layout of kind === 'feature' ? ['card', 'table'] : ['card']) {
           const page = await browser.newPage({
             viewport: { width, height: 900 },

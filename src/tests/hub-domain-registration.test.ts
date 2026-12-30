@@ -17,7 +17,7 @@ describe('hub namespace protection', () => {
   it('reserves nested DNS namespaces case-insensitively without treating wildcard as a code', () => {
     expect(
       reservedHubNames(['TXT.API.HYPE.HK.', '*.hype.hk', 'outside.example', 'hype.hk']),
-    ).toEqual(['admin', 'api', 'core', 'mail', 'preview', 'www'])
+    ).toEqual(['admin', 'api', 'core', 'events', 'mail', 'preview', 'www'])
   })
   it('only accepts valid lowercase DNS labels', () => {
     for (const code of ['ab', 'my-hub', 'a1'])

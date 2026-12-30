@@ -111,6 +111,8 @@ declare global {
         PUBLIC_HUB_CODE: string
         PUBLIC_GIPHY_KEY: string
         PUBLIC_SAANSEOI_API_KEY?: string
+        LOGO_DEV_PUBLISHABLE_KEY?: string
+        LOGO_DEV_SECRET_KEY?: string
         SAANSEOI_API_KEY?: string
         VITE_SAANSEOI_API_KEY?: string
         PUBLIC_ORIGIN: string

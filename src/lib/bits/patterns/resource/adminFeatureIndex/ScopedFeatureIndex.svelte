@@ -20,6 +20,9 @@ import { m } from '#lib/i18n.js'
 import Header from '#lib/bits/patterns/layout/header/Header.svelte'
 import AdminFeatureIndex from './AdminFeatureIndex.svelte'
 import ScopedFeatureControls from './ScopedFeatureControls.svelte'
+import LinkedEvents from '#lib/bits/patterns/events/LinkedEvents.svelte'
+// API
+import { getEventIndexPage } from '#lib/api/eventIndex.remote.js'
 import LocationFeatureViewFilter from './LocationFeatureViewFilter.svelte'
 // TYPES
 import type { FeatureIndexQuery } from '#lib/features/indexQuery.js'
@@ -37,12 +40,37 @@ let {
   active?: boolean
 } = $props()
 
-let locationView = $state<'associated' | 'placed' | 'past'>('associated')
+let locationView = $state<'associated' | 'placed' | 'past' | 'events'>('associated')
 const locationScope = $derived<FeatureIndexQuery['location']>(
-  resourceType === 'location' ? { id: resourceId, view: locationView } : undefined,
+  resourceType === 'location' && locationView !== 'events'
+    ? { id: resourceId, view: locationView }
+    : undefined,
 )
 const parent = getAdminCtx()
 const parentHeader = getHeaderCtrl()
+let eventSearch = $state('')
+let eventPage = $state({ key: '', offset: 0 })
+const eventsActive = $derived(resourceType === 'location' && locationView === 'events')
+const eventKey = $derived(
+  JSON.stringify([
+    resourceId,
+    eventSearch,
+    parent.view.scope.prisms,
+    parent.view.resources.queryMeta,
+  ]),
+)
+const eventOffset = $derived(eventPage.key === eventKey ? eventPage.offset : 0)
+const events = $derived(
+  eventsActive && active
+    ? getEventIndexPage({
+        locationId: resourceId,
+        offset: eventOffset,
+        filters: { q: eventSearch },
+        prisms: parent.view.scope.prisms,
+        meta: { ...parent.view.resources.queryMeta },
+      })
+    : null,
+)
 // The owning route keys by entity ID; retained panels publish header controls only while active.
 const view = setSurfaceCtx(
   untrack(() => createScopedFeatureView(parent.view, resourceType, resourceId)),
@@ -118,22 +146,25 @@ $effect(() => {
     indexView: true,
     resourceType: FirstClassResource.feature,
     listUi: adminCtx.listUi,
-    query: view.filters.values.feature.text ?? '',
+    query: eventsActive ? eventSearch : (view.filters.values.feature.text ?? ''),
+    ...(eventsActive ? { placeholder: m.linked_events_search() } : {}),
     onFilter: value => {
-      view.filters.values.feature.text = value
+      if (eventsActive) eventSearch = value.slice(0, 240)
+      else view.filters.values.feature.text = value
     },
   })
   // Relationship selection belongs beside the header's filter toggle, independently of the filter bar.
-  if (locationScope) {
+  if (resourceType === 'location') {
     parentHeader.setViewActionContent(LocationFeatureViewFilter, {
-      value: locationScope.view,
-      onChange: (value: 'associated' | 'placed' | 'past') => {
+      value: locationView,
+      onChange: (value: 'associated' | 'placed' | 'past' | 'events') => {
         locationView = value
       },
     })
   }
   const region = headerCtrl.state.layout.controlBar
-  if (region?.component) {
+  if (eventsActive) parentHeader.clearControlBar()
+  else if (region?.component) {
     parentHeader.setControlBar(
       ScopedFeatureControls,
       { adminCtx, region },
@@ -187,14 +218,24 @@ onDestroy(() => {
     />
   {/if}
   <div class="relative flex min-h-0 flex-1 flex-col">
-    <AdminFeatureIndex
-      showTotalCount
-      {locationScope}
-      brandId={resourceType === 'brand' ? resourceId : undefined}
-      readOnly={resourceType === 'location' || resourceType === 'brand'}
-      onCreate={resourceType === 'location' || resourceType === 'brand'
-        ? undefined
-        : createFeature}
-    />
+    {#if eventsActive}
+      <div class="min-h-0 flex-1 overflow-y-auto">
+        <LinkedEvents
+          query={events}
+          offset={eventOffset}
+          onPage={offset => (eventPage = { key: eventKey, offset })}
+        />
+      </div>
+    {:else}
+      <AdminFeatureIndex
+        showTotalCount
+        {locationScope}
+        brandId={resourceType === 'brand' ? resourceId : undefined}
+        readOnly={resourceType === 'location' || resourceType === 'brand'}
+        onCreate={resourceType === 'location' || resourceType === 'brand'
+          ? undefined
+          : createFeature}
+      />
+    {/if}
   </div>
 </div>

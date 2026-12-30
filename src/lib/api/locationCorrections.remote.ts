@@ -127,6 +127,7 @@ export const getLocationCorrectionWorkspace = guardedQuery(
         names: result.names,
         phoneNumber: result.phoneNumber ?? [],
         brands: result.brands ?? [],
+        emails: result.emails,
         websites: result.websites,
         socials: result.socials,
         accessibility: result.accessibility,
@@ -134,6 +135,7 @@ export const getLocationCorrectionWorkspace = guardedQuery(
       }
     }
     const valuesSchema = z.object({
+      emails: LocationFactsSchema.shape.emails,
       websites: LocationFactsSchema.shape.websites,
       socials: LocationFactsSchema.shape.socials,
       accessibility: LocationFactsSchema.shape.accessibility,
@@ -237,13 +239,14 @@ export const reviewLocationCorrection = guardedCommand(
           'phoneNumber',
           'brands',
           'location',
+          'emails',
           'websites',
           'socials',
           'accessibility',
         ]),
       )
       .min(1)
-      .max(7)
+      .max(8)
       .optional(),
     reason: z.string().trim().min(1).max(2000),
   }),
@@ -332,6 +335,7 @@ export const setOrganisationLocationFollowPolicy = guardedCommand(
   identity.extend({
     field: z.enum([
       'phoneNumber',
+      'emails',
       'websites',
       'socials',
       'accessibility',

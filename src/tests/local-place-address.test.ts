@@ -136,7 +136,7 @@ describe('locally authored SaanSeoi address content', () => {
     expect(materialized.data.addressMeta?.address?.source.authored).toEqual(authored)
     expect(materialized.i18n.en.displayAddress).toBe(getAddressDisplay(address, 'en'))
   })
-  it('reviews local address and unit changes without requiring a fabricated publisher identity', () => {
+  it('follows local address and unit changes without requiring a fabricated publisher identity', () => {
     const old: AdoptionSourceRevision = {
       id: 'one',
       locationId: 'p',
@@ -164,7 +164,7 @@ describe('locally authored SaanSeoi address content', () => {
       unitChanged: true,
       establishmentChanged: false,
     })
-    expect(plan.decision.location).toBe('review')
+    expect(plan.decision.location).toBe('adopt')
     const inherited = planLocationAdoption({
       facts: old,
       location: old,
@@ -176,7 +176,10 @@ describe('locally authored SaanSeoi address content', () => {
         unit: 'follow',
       },
     })
-    expect(inherited.effective.location).toEqual(facts.location)
+    // A pinned address keeps its street while the independent unit follows the shared correction.
+    const expected = structuredClone(facts.location)
+    expected.address.authored!.unit!.unitRef = 'B'
+    expect(inherited.effective.location).toEqual(expected)
   })
 })
 

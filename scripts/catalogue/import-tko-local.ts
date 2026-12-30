@@ -1,7 +1,7 @@
 // NODE
 import { createHash } from 'node:crypto'
 // CLOUDFLARE
-import { getPlatformProxy } from 'wrangler'
+import { openLocal } from '../cloud/local'
 // DRIZZLE
 import { drizzle } from 'drizzle-orm/d1'
 import { sql } from 'drizzle-orm'
@@ -30,10 +30,7 @@ if (process.argv.slice(2).some(arg => arg !== '--apply'))
   throw new Error('Local-only importer: only --apply supported')
 const root = '.research/catalogue/tko'
 const assets = await Bun.file(`${root}/artwork.json`).json()
-const proxy = await getPlatformProxy<{ DB: D1Database; ASSET_PUBLIC_DEV: R2Bucket }>({
-  configPath: './wrangler.local.toml',
-  remoteBindings: false,
-})
+const proxy = await openLocal<{ DB: D1Database; ASSET_PUBLIC_DEV: R2Bucket }>()
 const receipts = []
 try {
   const db = drizzle(proxy.env.DB) as Database

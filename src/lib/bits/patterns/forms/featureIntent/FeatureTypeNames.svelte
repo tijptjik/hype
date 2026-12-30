@@ -108,7 +108,7 @@ async function translate(source: string): Promise<void> {
 
 let reviewing = $state(false)
 let proposals = $state<
-  Record<string, { text: string; source: string; sourceText: string }>
+  Record<string, { text: string; source: string; sourceText: string; copied?: boolean }>
 >({})
 const missing = $derived(
   disabled ||
@@ -162,6 +162,12 @@ async function generate(
       busy = source
       if (mode === 'english' && !source.startsWith('en')) progress?.(true)
       const text = value(source)
+      if (mode === 'copy-english') {
+        if (draft === type && !disabled && !value(target).trim())
+          proposals[target] = { text, source, sourceText: text, copied: true }
+        progress?.()
+        continue
+      }
       const result = await translateContentField({ source, target, text })
       if (
         draft === type &&
@@ -195,6 +201,8 @@ $effect(() => {
       open: () => {
         reviewing = true
       },
+      englishAvailable: () =>
+        Boolean(value('en').trim() && missing.some(locale => !current(locale))),
       remaining: () => missing.filter(locale => !current(locale)).length,
       generate,
       ready: () => missing.every(current),
@@ -236,6 +244,7 @@ $effect(() => {
         >
           {#if current(locale)}
             <TranslationSuggestion
+              copied={Boolean(proposals[locale]?.copied)}
               value={proposals[locale]?.text ?? ''}
               label={m.feature_model_localized_display_name({ locale })}
               prefix={multilingual ? shortLocaleLabel(locale) : ''}

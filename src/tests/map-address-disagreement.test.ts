@@ -107,3 +107,44 @@ it('deduplicates bilingual and English evidence without hiding different streets
     ),
   ).toEqual([])
 })
+
+it.each([
+  ['74', '74–74A'],
+  ['74A', '74–74A'],
+  ['74B', '74A–74C'],
+  ['9', '8–10A'],
+  ['8', '8–10'],
+  ['9', '8 - 10'],
+  ['10', '8‑10'],
+  ['10', '8—10'],
+  ['10', '8至10'],
+])('keeps %s Chancery Lane inside mapped %s', (value, range) => {
+  const address = selected()
+  address.overrides.en = { streetName: 'Chancery Lane', buildingNumberFrom: value }
+  const before = structuredClone(address)
+  expect(mapAddressDisagreements(address, [], range, ['Chancery Lane'])).toEqual([])
+  expect(address).toEqual(before)
+})
+it.each([
+  ['7', '8–10', 'Chancery Lane'],
+  ['11', '8-10', 'Chancery Lane'],
+  ['10A', '8-10', 'Chancery Lane'],
+  ['9', '8/10', 'Chancery Lane'],
+  ['73', '74–74A', 'Chancery Lane'],
+  ['74B', '74–74A', 'Chancery Lane'],
+  ['75', '74–74A', 'Chancery Lane'],
+  ['74', '74A–74C', 'Chancery Lane'],
+  ['74', '74–74A', 'Ladder Street'],
+  ['74', '74 & 74A', 'Chancery Lane'],
+  ['10', '8–10', 'Ladder Street'],
+  ['10', '8–10', ''],
+])('retains number disagreement for %s vs %s on %s', (value, range, street) => {
+  const address = selected()
+  address.overrides.en = {
+    streetName: 'Chancery Lane',
+    buildingNumberExpression: value,
+  }
+  expect(
+    mapAddressDisagreements(address, [], range, [street]).map(row => row.field),
+  ).toContain('number')
+})

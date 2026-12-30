@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs'
 // TESTS
 import { describe, expect, it, vi } from 'vitest'
-import ts from 'typescript'
+import ts from 'typescript-legacy'
 import { getEditorCtrl } from '#lib/client/services/form.js'
 import type { Component } from 'svelte'
 

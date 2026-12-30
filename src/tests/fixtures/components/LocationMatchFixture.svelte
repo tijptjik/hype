@@ -6,17 +6,23 @@ import Section from '#lib/bits/patterns/forms/featureLocation/FeatureLocationSec
 import FormFeatureAddress from '#lib/bits/patterns/forms/formFeatureAddress/FormFeatureAddress.svelte'
 // ADDRESS
 import { emptyFeatureAddress } from '#lib/addresses/featureAddress.js'
+import { structurePlaceAddress } from '#lib/addresses/nameCatalogue.js'
+// TYPES
+import type { DraftLocationSearchResult } from '#lib/bits/patterns/forms/featureLocation/draftLocationSearch.types.js'
 setResponsiveCtx().setWindowDimensions(window.innerWidth, window.innerHeight)
+let draft = $state.raw<DraftLocationSearchResult>()
 let isEditing = $state(true)
-const address = emptyFeatureAddress()
-address.source.fallbackDisplay = {
-  en: 'C12, 4/F, Por Mee Factory Building, 500 Castle Peak Rd, Cheung Sha Wan',
-}
+const address = structurePlaceAddress(
+  emptyFeatureAddress({ en: 'G/F, 29 Des Voeux Road Central' }),
+  [{ id: 'street', names: { en: 'Des Voeux Road Central' }, divisionCodes: ['CW'] }],
+)
 </script>
 <div class="bg-background text-foreground mx-auto max-w-4xl p-6">
   <Section
-    {address}
-    featureName="Clockwork Cat"
+    address={draft?.address ?? address}
+    pendingLocation={draft}
+    onAssociationSelected={result => (draft = result)}
+    featureName="Add Cyanide to Taste"
     featureId="5jvsbc3U9K5L"
     projectId="fixture"
     coordinates={[114.152, 22.34]}
@@ -27,6 +33,7 @@ address.source.fallbackDisplay = {
     isDirty={false}
     onMapCandidates={() => {}}
     onAddressSelected={() => {}}
+    onPolicyEdit={() => {}}
     onSourceUpdate={async () => {}}
   >
     {#snippet children(
@@ -43,9 +50,11 @@ address.source.fallbackDisplay = {
       _syncControl,
       onMatchLocation,
     )}
+      <button type="button" onclick={onMatchLocation}>Find fixture Location</button>
+      <output data-draft>{JSON.stringify(draft)}</output>
       <FormFeatureAddress
         {onMatchLocation}
-        {address}
+        address={draft?.address ?? address}
         coordinates={[114.152, 22.34]}
         {isEditing}
         isLoading={false}

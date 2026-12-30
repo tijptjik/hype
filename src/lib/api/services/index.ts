@@ -113,6 +113,7 @@ export const inferPropertyDiscriminatorFromComponent = (
     return 'classifier'
   }
   if (
+    component === 'ListField' ||
     component === 'LinkField' ||
     component === 'DateRangeField' ||
     component === 'TimeRangeField' ||

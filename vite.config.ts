@@ -14,6 +14,7 @@ import tailwindcss from '@tailwindcss/vite'
 // TRANSLATION
 import { paraglideVitePlugin } from '@inlang/paraglide-js'
 // LOCAL DEVELOPMENT
+import { localCloudflareResources } from './scripts/dev/cloudflare.ts'
 import { getDevPersona } from './scripts/dev/config.ts'
 import { getDevOutput, getParaglideOutput } from './scripts/dev/output.ts'
 import { manualBrowserUpdates } from './scripts/dev/manual-browser-updates.ts'
@@ -73,23 +74,19 @@ const selectAdapter = () => {
       assets: 'build-static',
     })
   } else {
+    // The adapter owns the dev binding proxy. The asset worker still uses Wrangler.
+    const state = getDevPersona(process.env) && process.env.HYPE_DEV_STATE
     return adapterCloudflare({
-      // Adapter 8 owns the dev binding proxy; the separate asset worker still runs
-      // through Wrangler. Preserve local R2 and named environment selection here.
-      config:
-        process.env.HYPE_LOCAL_R2 === '1' ? './wrangler.local.toml' : './wrangler.toml',
-      platformProxy: {
-        environment: process.env.CLOUDFLARE_ENV,
-        // Allow local development while Cloudflare preview sessions are unavailable.
-        ...(process.env.HYPE_LOCAL_R2 === '1' &&
-        process.env.HYPE_REMOTE_BINDINGS === '0'
-          ? { remoteBindings: false }
-          : {}),
-        ...(getDevPersona(process.env) && process.env.HYPE_DEV_STATE
-          ? { persist: { path: process.env.HYPE_DEV_STATE } }
-          : {}),
+      persistState: {
+        path: state
+          ? `${getDevOutput(process.argv, 'serve').outDir}/persona-state`
+          : '.wrangler/state',
       },
-      // The Workers adapter takes routing from the Wrangler configuration.
+      // Allow local development while Cloudflare preview sessions are unavailable.
+      ...(process.env.HYPE_LOCAL_R2 === '1' && process.env.HYPE_REMOTE_BINDINGS === '0'
+        ? { remoteBindings: false }
+        : {}),
+      // The Workers adapter takes routing from cloudflare.config.ts.
     })
   }
 }
@@ -105,6 +102,8 @@ export default defineConfig(async ({ command }) => ({
       command === 'serve' ? getDevPersona(process.env) : null,
     ),
   },
+  // Tailwind runs through its Vite plugin. Avoid loading it again through PostCSS.
+  css: { postcss: { plugins: [] } },
   envPrefix: ['VITE_', 'PUBLIC_'],
   resolve: {
     alias: {
@@ -117,6 +116,10 @@ export default defineConfig(async ({ command }) => ({
     hype_preview: {},
   },
   plugins: [
+    localCloudflareResources(
+      getDevOutput(process.argv, command).outDir,
+      getDevPersona(process.env) ? process.env.HYPE_DEV_STATE : undefined,
+    ),
     manualBrowserUpdates(),
     suppressOptimizedKyselyMigrationWarning(),
     paraglideVitePlugin({
@@ -200,10 +203,24 @@ export default defineConfig(async ({ command }) => ({
   // Enable build caching for CI environments
   cacheDir: `${getDevOutput(process.argv, command).outDir}/vite`,
   server: {
+    fs: {
+      deny: [
+        '.env',
+        '.env.*',
+        '*.{crt,pem,key,pfx,p12,p8,jks}',
+        '**/.git/**',
+        '**/.dev.vars*',
+        '**/.cloudflare/**',
+        '**/.wrangler/**',
+        '**/persona-state/**',
+      ],
+    },
     // Keep local binding storage and independent workspace apps out of web HMR and translation scans.
     watch: {
       ignored: [
         '**/.wrangler/**',
+        '**/.cloudflare/**',
+        '**/persona-state/**',
         '**/apps/recorder/**',
         // Database exports are not application sources and can change continuously.
         '**/sql/backup/**',

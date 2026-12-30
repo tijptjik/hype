@@ -21,6 +21,11 @@ jobs:
       - name: "GIT :: Checkout"
         uses: actions/checkout@v6
 
+      - name: "INSTALL :: Node for Cloudflare tooling"
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
       - name: "INSTALL :: Bun"
         uses: oven-sh/setup-bun@v2
         with:
@@ -46,10 +51,9 @@ jobs:
         with:
           path: |
             .svelte-kit
+            .cloudflare/output
             node_modules/.vite
-          key: ${{ runner.os }}-build-${{ hashFiles('src/**', 'package.json', 'bun.lock', 'patches/**', 'vite.config.ts') }}
-          restore-keys: |
-            ${{ runner.os }}-build-${{ hashFiles('src/**', 'package.json', 'bun.lock', 'patches/**', 'vite.config.ts') }}
+          key: ${{ runner.os }}-build-${{ inputs.environment }}-${{ github.sha }}
 
       - name: "BUILD :: Application"
         if: steps.cache-build.outputs.cache-hit != 'true'

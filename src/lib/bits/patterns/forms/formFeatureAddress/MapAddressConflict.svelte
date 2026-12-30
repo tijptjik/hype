@@ -3,7 +3,6 @@
 import { m } from '#lib/i18n.js'
 // ICONS
 import WarningIcon from 'virtual:icons/lucide/triangle-alert'
-import XIcon from 'virtual:icons/lucide/x'
 // BITS COMPONENTS
 import LoadingSkeleton from '#lib/bits/custom/skeleton/LoadingSkeleton.svelte'
 // TYPES
@@ -12,7 +11,7 @@ let {
   conflicts,
   onAccept,
   onReview,
-  onCancel,
+  onIgnore,
   busy = false,
   error = '',
   reviewRequired = false,
@@ -20,7 +19,7 @@ let {
   conflicts: MapAddressDisagreement[]
   onAccept?: () => void
   onReview: () => void
-  onCancel?: () => void
+  onIgnore?: () => void
   busy?: boolean
   error?: string
   reviewRequired?: boolean
@@ -54,16 +53,6 @@ let {
       <div class="flex shrink-0 items-center gap-2">
         {#if error}
           <WarningIcon class="text-warning size-5" aria-hidden="true" />
-        {/if}
-        {#if onCancel}
-          <button
-            type="button"
-            aria-label={m.address_map_cancel_move()}
-            class="text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-primary flex size-6 items-center justify-center rounded focus-visible:outline-2"
-            onclick={onCancel}
-          >
-            <XIcon class="size-4" aria-hidden="true" />
-          </button>
         {/if}
       </div>
     </div>
@@ -99,6 +88,15 @@ let {
       >
         {m.address_map_review_change()}
       </button>
+      {#if onIgnore}
+        <button
+          type="button"
+          class="hover:bg-muted focus-visible:outline-primary rounded-md px-3 py-2 text-xs font-medium focus-visible:outline-2"
+          onclick={onIgnore}
+        >
+          {m.address_map_ignore()}
+        </button>
+      {/if}
     </div>
   </div>
 </div>

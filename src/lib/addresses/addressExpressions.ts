@@ -14,6 +14,7 @@ import {
   getAddressUnits,
   setAddressOverride,
 } from './featureAddress'
+import { expandVenueLevels, type Level } from './levels.js'
 import { parseStreetNumber } from './streetNumber.js'
 // TYPES
 import type { AddressField, FeatureAddress } from './featureAddress'
@@ -68,6 +69,7 @@ export function clearAddressComponent(
       details.unitRef = null
       details.unitType = null
     } else {
+      delete details.levels
       details.floorRef = null
       details.floorType = null
     }
@@ -354,10 +356,11 @@ export function setStructuredAddressExpression(
   const details = { ...address.unitDetails }
   const keys =
     field === 'floorExpression'
-      ? (['floorRef', 'floorType'] as const)
+      ? (['floorRef', 'floorType', 'levels'] as const)
       : field === 'unitExpression'
         ? (['unitRef', 'unitType'] as const)
         : (['unitPortion'] as const)
+  if (field === 'floorExpression') delete details.levels
   if (value === undefined) {
     for (const key of keys) delete details[key]
   } else if (field === 'floorExpression')
@@ -481,10 +484,12 @@ export function setAddressFloorReference(
   ref: string,
   type: FloorType,
 ): FeatureAddress {
+  const unit = { ...address.unitDetails }
+  delete unit.levels
   let next = {
     ...address,
     unitDetails: {
-      ...address.unitDetails,
+      ...unit,
       floorType: type,
       floorRef: ref.trim() || (type === 'F' || type === 'X' ? null : ''),
     },
@@ -628,4 +633,58 @@ export function addressBlockTypeLabel(type: string, locale: LocaleKey): string {
     unit: ['Unit', '單位', '单位'],
   }
   return labels[type]?.[locale === 'en' ? 0 : locale === 'zhHant' ? 1 : 2] ?? type
+}
+
+/** Read a saved list or the legacy single floor without modifying inherited evidence.
+ * @param address Effective Feature draft.
+ * @returns Editable floor controls.
+ */
+export function featureLevels(address: FeatureAddress): Level[] {
+  if (address.unitDetails?.levels) return address.unitDetails.levels
+  const expression = String(getAddressLocale(address, 'en').floorExpression ?? '')
+  const floorRef = addressFloorReference(address, 'en')
+  if (!expression && !floorRef && !address.unitDetails?.floorType) return []
+  if (address.unitDetails?.floorRef === null && !expression) return []
+  const floorType = getStructuredAddressType(address, 'floorExpression') as FloorType
+  if (floorType === 'F' && expression && !floorRef) {
+    const parsed = parseFloor(expression)
+    if (parsed.floorType)
+      return [{ floorType: parsed.floorType, floorRef: parsed.floorRef ?? '' }]
+  }
+  return [{ floorType, floorRef }]
+}
+
+/** Preserve the legacy scalar for one floor and own multiple pairs as one override.
+ * @param address Current Feature draft.
+ * @param rows Ordered controls, possibly holding an unfinished reference.
+ * @returns Updated address with no stale scalar alongside the list.
+ */
+export function setFeatureLevels(
+  address: FeatureAddress,
+  rows: Level[],
+): FeatureAddress {
+  if (!rows.length) return clearAddressComponent(address, 'floorExpression')
+  const expanded = expandVenueLevels(rows)
+  if (
+    rows.length === 1 &&
+    expanded?.length === 1 &&
+    expanded[0].floorType === rows[0].floorType &&
+    expanded[0].floorRef === rows[0].floorRef
+  )
+    return setAddressFloorReference(address, rows[0].floorRef, rows[0].floorType)
+  const unitDetails = { ...address.unitDetails, levels: rows }
+  delete unitDetails.floorRef
+  delete unitDetails.floorType
+  let next: FeatureAddress = { ...address, unitDetails }
+  for (const locale of ['en', 'zhHant', 'zhHans'] as const)
+    next = setAddressOverride(
+      next,
+      locale,
+      'floorExpression',
+      (expanded ?? rows)
+        .map(row => formatFloor(row, locale))
+        .filter(Boolean)
+        .join(locale === 'en' ? ', ' : '、'),
+    )
+  return next
 }

@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import ts from 'typescript'
+import ts from 'typescript-legacy'
 import { describe, expect, it, vi } from 'vitest'
 
 // Exercise the route's real loader without mounting its map, header, and remote-form contexts.
@@ -40,7 +40,7 @@ function setup() {
     'syncSelectedProject',
     'syncSelectedLayer',
     `
-    let featureRef = 'next', featureFormSource = null, hasProgrammaticDirtyChanges = false;
+    let featureLoadGeneration = 0, locationStep, featureRef = 'next', featureFormSource = null, hasProgrammaticDirtyChanges = false;
     const NEW_REF = 'new';
     const toParentProjectItem = value => value, toParentLayerItem = value => value;
     const toFeatureFormInput = value => value;
@@ -147,7 +147,7 @@ describe('Feature profile navigation readiness', () => {
 
 it('does not dirty an already-inherited name when the separate Location query is absent', () => {
   const start = route.indexOf('function inheritLocationNames(')
-  const end = route.indexOf('/** Choose Location naming', start)
+  const end = route.indexOf('\n}', start) + 2
   const source = ts.transpileModule(route.slice(start, end), {
     compilerOptions: { target: ts.ScriptTarget.ES2022 },
   }).outputText

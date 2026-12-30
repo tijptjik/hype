@@ -4,7 +4,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { basename, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
 // DATABASE
-import { getPlatformProxy } from 'wrangler'
+import { openLocal } from '../cloud/local'
 import { drizzle } from 'drizzle-orm/d1'
 import { sql } from 'drizzle-orm'
 // DOMAIN
@@ -73,10 +73,8 @@ async function main(): Promise<void> {
     isolatedDatabase,
   ])
   ensure(copy.status === 0, `Isolated copy failed: ${copy.stderr}`)
-  const platform = await getPlatformProxy<{ DB: D1Database }>({
-    configPath: './wrangler.local.toml',
-    remoteBindings: false,
-    persist: { path: state },
+  const platform = await openLocal<{ DB: D1Database }>({
+    state,
   })
   const receipts: unknown[] = []
   try {

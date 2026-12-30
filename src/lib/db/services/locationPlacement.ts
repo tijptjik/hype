@@ -1,3 +1,6 @@
+import { automaticDivisions } from './automaticAddress'
+import { linkPolicy, adoptionPolicy } from '#lib/locations/linkPolicy.js'
+import { evaluateLocationAdoption } from '#lib/locations/policy.js'
 import { locationRulesForOrigin } from '#lib/locations/model.js'
 import { canonicalLocationSQL } from './locationRedirect'
 import { RelationshipEvidenceSchema } from '#lib/locations/relationships.js'
@@ -31,6 +34,8 @@ import {
 } from '#lib/locations/placement.js'
 import { createFeatureSpatialIndex } from '#lib/map/featureSpatial.js'
 // SERVICES
+import { operatingPeriods, selectedPeriod } from './operatingPeriods'
+import { prepareFeatureLocationAssociationCapture } from './featureLocationAssociationRevision'
 import { getProjectLocationSettings } from './location'
 import { getLayerRelocationSettings } from './layerLocationPolicy'
 import { relationshipScopeSql } from './locationRelationships'
@@ -143,6 +148,12 @@ export async function assessLocationPlacement(db: Database, input: Target) {
     .get()
   if (!row) return null
   const { parent, binding } = row
+  // Area placements belong to their operator's original tenancy. Never move them with the venue.
+  if (
+    Array.isArray(binding.acceptancePolicy?.areaIds) &&
+    binding.acceptancePolicy.areaIds.length
+  )
+    return null
   const owner = await db.get<{ organisationId: string }>(
     sql`SELECT organisationId FROM project WHERE id=${input.projectId}`,
   )
@@ -160,6 +171,14 @@ export async function assessLocationPlacement(db: Database, input: Target) {
     getLayerRelocationSettings(db, parent.layerId),
     readOrganisationLocation(db, scope, binding.locationId),
   ])
+  const custom = linkPolicy(binding.acceptancePolicy?.linkRules)
+  // Following community corrections by default is not consent to move an existing Feature.
+  const explicitMove = Boolean(
+    custom.community?.address ||
+      settings.policy.sameSources ||
+      settings.policy.community,
+  )
+  settings.policy = adoptionPolicy(settings.policy, custom)
   if (!layerSettings || layerSettings.projectId !== input.projectId) return null
   let occupancyEvidence: PlacementEvidence['occupancyEvidence'] = []
   let occupancyVerifiedAt: string | null = null
@@ -369,6 +388,61 @@ export async function assessLocationPlacement(db: Database, input: Target) {
   const snapshot = await db.get<{ signature: string }>(
     sql`SELECT ${relationshipSignature(locationIds, scope)} signature`,
   )
+  // Canonical updates may change the unit independently, and a move can exceed the link's distance limit.
+  const rules = locationRulesForOrigin(settings.policy, changeOrigin)
+  // Occupancy itself counts as an address change, even within the same building.
+  let placementRule =
+    kind === 'relocation' && !explicitMove ? ('fixed' as const) : rules.address
+  if ((placementRule === 'follow' || placementRule === 'replace') && content?.success) {
+    const previous = oldAddress.canonical?.content ?? oldAddress.source.authored
+    const unitChanged =
+      !equalLocationValue(previous?.unit ?? null, content.data.unit ?? null) ||
+      !equalLocationValue(previous?.unitI18n ?? {}, content.data.unitI18n ?? {})
+    if (unitChanged && rules.unit === 'fixed') placementRule = 'fixed'
+    else if (unitChanged && rules.unit === 'review') placementRule = 'review'
+    if (
+      placementRule !== 'fixed' &&
+      kind === 'address' &&
+      binding.overrides.location?.mode === 'override' &&
+      binding.overrides.location.scope !== 'geometry'
+    )
+      placementRule = 'review'
+    if (
+      kind === 'relocation' &&
+      geometry &&
+      parent.geometry?.type === 'Point' &&
+      placementRule !== 'fixed'
+    ) {
+      const before = {
+        geometry: {
+          type: 'Point' as const,
+          coordinates: parent.geometry.coordinates as [number, number],
+        },
+        address: oldAddress.source,
+      }
+      const after = {
+        ...before,
+        geometry: {
+          type: 'Point' as const,
+          coordinates: geometry.coordinates as [number, number],
+        },
+      }
+      const marker = evaluateLocationAdoption(
+        {
+          origin: changeOrigin,
+          before,
+          after,
+          addressChanged: false,
+          unitChanged: false,
+          establishmentChanged: false,
+        },
+        settings.policy,
+      )
+      if (marker.distanceMetres > 0 && rules.coordinates.mode === 'fixed')
+        placementRule = 'fixed'
+      else if (marker.location === 'review') placementRule = 'review'
+    }
+  }
   const placement: PlacementEvidence = {
     beforeAddressDisplay: getAddressDisplay(oldAddress, 'en'),
     occupancyEvidence,
@@ -383,10 +457,7 @@ export async function assessLocationPlacement(db: Database, input: Target) {
     beforeUnitDetails: oldAddress.unitDetails ?? null,
     organisationRevision: correction?.revision ?? null,
     geometry: geometry as PlacementEvidence['geometry'],
-    policy:
-      kind === 'relocation'
-        ? locationRulesForOrigin(settings.policy, changeOrigin).relocation
-        : locationRulesForOrigin(settings.policy, changeOrigin).address,
+    policy: placementRule,
     blockers,
     beforeAddressRevisionId: binding.addressRevisionId,
     beforeAccessHints,
@@ -417,11 +488,7 @@ export async function proposeLocationPlacement(db: Database, input: Target) {
   )
     return null
   const assessed = await assessLocationPlacement(db, input)
-  if (
-    !assessed ||
-    (assessed.placement.kind === 'relocation' && assessed.placement.policy === 'fixed')
-  )
-    return null
+  if (!assessed || assessed.placement.policy === 'fixed') return null
   const { parent, binding, placement, settings, layerSettings } = assessed
   const existing = await db
     .select()
@@ -441,7 +508,11 @@ export async function proposeLocationPlacement(db: Database, input: Target) {
     (existing?.associationRevision === binding.version &&
       existing.policyRevision === settings.revision &&
       existing.layerPolicyRevision === layerSettings.revision &&
-      equalLocationValue(existing.evidence.placement, placement))
+      // A new fallback alone must never promote an existing pending assessment.
+      equalLocationValue(existing.evidence.placement, {
+        ...placement,
+        policy: existing.evidence.placement?.policy,
+      }))
   )
     return existing
   // Placement uses retained accepted snapshots even when its publisher no longer lists the entity.
@@ -470,7 +541,7 @@ export async function proposeLocationPlacement(db: Database, input: Target) {
     }),
   }
   const requiresReview =
-    placement.policy !== 'follow' ||
+    (placement.policy !== 'follow' && placement.policy !== 'replace') ||
     placement.blockers.length > 0 ||
     Object.keys(
       reconcileAddressFields(
@@ -577,7 +648,7 @@ export async function decideLocationPlacement(
     proposal.layerId !== parent.layerId ||
     proposal.policyRevision !== settings.revision ||
     proposal.layerPolicyRevision !== layerSettings.revision ||
-    !equalLocationValue(retained, placement)
+    !equalLocationValue(retained, { ...placement, policy: retained.policy })
   )
     return { status: 'conflict' as const }
   if (decision.action === 'later') return { status: 'deferred' as const }
@@ -614,9 +685,10 @@ export async function decideLocationPlacement(
   )
   if (
     hard.length ||
-    (placement.kind === 'relocation' && placement.policy === 'fixed') ||
+    placement.policy === 'fixed' ||
     (input.automatic &&
-      (placement.policy !== 'follow' ||
+      (proposal.evidence.plan.decision.location !== 'adopt' ||
+        (placement.policy !== 'follow' && placement.policy !== 'replace') ||
         placement.blockers.length ||
         Object.keys(
           reconcileAddressFields(
@@ -768,6 +840,7 @@ export async function decideLocationPlacement(
       })
       .where(and(eq(feature.id, parent.id), applied)),
   ]
+  const divisions = await automaticDivisions(db, nextAddress, newGeometry)
   // Locale address projections are updated without changing titles, descriptions or other translations.
   for (const [locale] of Object.entries(ADDRESS_LOCALES))
     queries.push(
@@ -777,7 +850,7 @@ export async function decideLocationPlacement(
           displayAddress: getAddressDisplay(
             nextAddress,
             locale as keyof typeof ADDRESS_LOCALES,
-            [],
+            divisions,
             undefined,
             newGeometry.coordinates,
           ),
@@ -785,7 +858,13 @@ export async function decideLocationPlacement(
         .where(
           and(
             eq(featureI18n.featureId, parent.id),
-            eq(featureI18n.locale, locale as keyof typeof ADDRESS_LOCALES),
+            eq(
+              featureI18n.locale,
+              ADDRESS_LOCALES[
+                locale as keyof typeof ADDRESS_LOCALES
+              ] as typeof featureI18n.$inferSelect.locale,
+            ),
+            eq(featureI18n.displayAddressGen, true),
             applied,
           ),
         ),
@@ -841,11 +920,15 @@ export async function decideLocationPlacement(
       })
       accepted.memberships = await readFeatureLocationRevisionMemberships(db, accepted)
       for (const locale of Object.keys(ADDRESS_LOCALES)) {
-        if (content.translations[locale])
-          content.translations[locale].address.value = getAddressDisplay(
+        const row =
+          content.translations[
+            ADDRESS_LOCALES[locale as keyof typeof ADDRESS_LOCALES]
+          ] ?? content.translations[locale]
+        if (row?.address.generated)
+          row.address.value = getAddressDisplay(
             nextAddress,
             locale as keyof typeof ADDRESS_LOCALES,
-            [],
+            divisions,
             undefined,
             newGeometry.coordinates,
           )
@@ -881,6 +964,81 @@ export async function decideLocationPlacement(
     : { status: 'conflict' as const }
 }
 
+/**
+ * Pin a legacy link to the known former period before evaluating a new destination.
+ * @param db Request database. @param input Persisted Feature, subject and organisation.
+ * @returns Nothing. The guarded association capture changes no Feature address, marker or policies.
+ */
+async function retainFormerPeriod(
+  db: Database,
+  input: {
+    featureId: string
+    projectId: string
+    locationId: string
+    scope: string
+    actorId: string
+  },
+): Promise<void> {
+  const row = await db
+    .select({
+      binding: featureLocation,
+      geometry: feature.geometry,
+      modifiedAt: feature.modifiedAt,
+    })
+    .from(featureLocation)
+    .innerJoin(feature, eq(feature.id, featureLocation.featureId))
+    .where(
+      and(
+        eq(featureLocation.featureId, input.featureId),
+        eq(featureLocation.locationId, input.locationId),
+        sql`${featureLocation.occupancyRevisionId} IS NULL`,
+      ),
+    )
+    .get()
+  if (!row || row.geometry?.type !== 'Point') return
+  const { binding, geometry, modifiedAt } = row
+  if (
+    Array.isArray(binding.acceptancePolicy?.areaIds) &&
+    binding.acceptancePolicy.areaIds.length
+  )
+    return
+  const { choices, guard: periodsGuard } = await operatingPeriods(
+    db,
+    input.locationId,
+    input.scope,
+  )
+  const former = await selectedPeriod(db, choices, { ...binding, geometry })
+  if (former?.state !== 'former') return
+  // Changing any source or the owning organisation invalidates the entire write.
+  const guard = sql`(${periodsGuard}) AND EXISTS(SELECT 1 FROM feature f JOIN project p ON p.id=f.projectId
+    JOIN featureLocation b ON b.featureId=f.id WHERE f.id=${input.featureId} AND f.isDraft=0
+    AND f.projectId=${input.projectId} AND p.organisationId=${input.scope}
+    AND f.modifiedAt=${modifiedAt} AND b.version=${binding.version})`
+  const write = prepareFeatureLocationAssociationWrite(db, {
+    ...input,
+    expectedRevision: binding.version,
+    expectedFeatureModifiedAt: modifiedAt,
+    factsRevisionId: binding.factsRevisionId,
+    locationRevisionId: binding.locationRevisionId,
+    overrides: binding.overrides,
+    occupancyRevisionId: former.id,
+    addressRevisionId: former.canonical.revisionId,
+    acceptedGeometry: binding.acceptedGeometry ?? geometry,
+    acceptanceProposalId: binding.acceptanceProposalId ?? undefined,
+    additionalGuard: guard,
+  })
+  const capture = await prepareFeatureLocationAssociationCapture(db, {
+    association: write.input,
+    version: write.version,
+    guard,
+  })
+  await executeRevisionBatch(db, guard, [
+    ...capture.before,
+    write.query,
+    ...capture.after,
+  ])
+}
+
 /** Scan a bounded page of affected associations; retries reuse proposals and durable decisions.
  * @param db Request database. @param input Relationship subject or canonical address target and cursor.
  * @returns Continuation cursor and counts; caller resumes until nextCursor is null.
@@ -908,6 +1066,12 @@ export async function reconcileLocationPlacements(
         sql`SELECT organisationId FROM project WHERE id=${row.projectId}`,
       )
       if (!scope) continue
+      await retainFormerPeriod(db, {
+        ...row,
+        locationId: input.locationId,
+        scope: scope.organisationId,
+        actorId: input.actorId,
+      })
       const heads = await db.all<{ id: string }>(
         sql`SELECT r.id FROM locationOccupancyHead r WHERE ${canonicalLocationSQL(sql`r.establishmentLocationId`)}=${input.locationId} AND r.assertionState='asserted' AND r.occupancyState IN ('current','unconfirmed') AND ${relationshipScopeSql('locationOccupancy', scope.organisationId)} ORDER BY r.recordedAt DESC,r.id LIMIT 2`,
       )

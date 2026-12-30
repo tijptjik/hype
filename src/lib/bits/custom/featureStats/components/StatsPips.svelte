@@ -9,10 +9,19 @@ let {
   showTitle = true,
   tooltipMode = 'rich',
 }: FeatureStatPipsProps = $props()
+function stateLabel(label: string, status: boolean | null): string {
+  return `${label} · ${status === null ? 'Partial' : status ? 'Yes' : 'No'}`
+}
 </script>
 
-<div class="bits-theme bits-feature-stat">
-  <span class="text-base-content/60 text-xs leading-4">
+<div
+  class="bits-theme bits-feature-stat"
+  data-index-stats={tooltipMode === 'native' ? '' : undefined}
+>
+  <span
+    class="text-base-content/60 text-xs leading-4"
+    data-tooltip={tooltipMode === 'native' ? title : undefined}
+  >
     {#if showTitle}
       <span class="bits-feature-stat__title-text">{title}</span>
       {#if icon}
@@ -39,9 +48,9 @@ let {
       {#if tooltipMode === 'native'}
         <span
           class={pipClass}
-          data-tooltip={label}
+          data-tooltip={stateLabel(label, status)}
           role="img"
-          aria-label={label}
+          aria-label={stateLabel(label, status)}
         ></span>
       {:else}
         <SimpleTooltip>

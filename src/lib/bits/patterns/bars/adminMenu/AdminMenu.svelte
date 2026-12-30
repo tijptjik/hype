@@ -22,11 +22,13 @@ import { messagingNavigationEnabled } from '#lib/navigation/releases.js'
 // ENUMS
 import { FirstClassResource } from '#lib/enums.js'
 // ICONS
+import PeopleIcon from 'virtual:icons/lucide/contact-round'
 import UsersIcon from 'virtual:icons/proicons/person-multiple'
 import ChartColumnIncreasing from 'virtual:icons/proicons/bar-chart'
 import CloudArrowUp from 'virtual:icons/proicons/cloud-arrow-up'
 import BuildingLibrary from 'virtual:icons/proicons/bank'
 import InboxArrowDown from 'virtual:icons/proicons/mail-open'
+import CalendarIcon from 'virtual:icons/proicons/calendar'
 import MapPin from 'virtual:icons/proicons/location'
 import StoreIcon from '#lib/bits/custom/icon/StoreIcon.svelte'
 import ChatIcon from 'virtual:icons/proicons/chat'
@@ -106,21 +108,50 @@ const featureCount = $derived(
     ? adminCtx.featureIndexCount
     : featureCountQuery?.current?.totalCount) ?? null,
 )
+const canListEvents = $derived(
+  Boolean(
+    adminCtx.view.user &&
+      !adminCtx.view.user.isAnonymous &&
+      canAccessAdminPanel({
+        superAdmin: adminCtx.view.user.superAdmin,
+        userRoles: adminCtx.view.user.roles ?? [],
+      }),
+  ),
+)
+const onEventIndex = $derived(page.url.pathname.replace(/\/$/, '') === '/admin/events')
+const eventCountQuery = $derived(
+  canListEvents && !onEventIndex ? adminCtx.eventCountQuery : null,
+)
+const eventCount = $derived(
+  onEventIndex
+    ? adminCtx.eventIndexCount
+    : (eventCountQuery?.current?.totalCount ?? null),
+)
 const countOwner = $derived(
-  JSON.stringify([adminCtx.view.user?.id, adminCtx.view.hub?.id, canListTasks]),
+  JSON.stringify([
+    adminCtx.view.user?.id,
+    adminCtx.view.hub?.id,
+    canListTasks,
+    canListEvents,
+  ]),
 )
-let retainedCounts = $state<{ owner: string; task: number; feature: number } | null>(
-  null,
-)
+let retainedCounts = $state<{
+  owner: string
+  task: number
+  feature: number
+  event: number
+} | null>(null)
 // Keep settled totals latched across prism loads, but never across account/authority changes.
 $effect(() => {
   const owner = countOwner
   const task = taskCount
   const feature = featureCount
+  const event = eventCount
   untrack(() => {
     const previous = retainedCounts?.owner === owner ? retainedCounts : null
     retainedCounts = {
       owner,
+      event: event ?? previous?.event ?? 0,
       task: task ?? previous?.task ?? 0,
       feature: feature ?? previous?.feature ?? 0,
     }
@@ -200,12 +231,34 @@ const adminMenuItems = $derived.by((): AdminMenuItem[] => {
     notificationPending: featureCount === null || Boolean(featureCountQuery?.loading),
   })
 
+  if (canListEvents) {
+    items.push({
+      href: '/admin/events',
+      label: 'Events',
+      compactLabel: 'Event',
+      icon: CalendarIcon,
+      notificationCount: eventCount ?? previousCounts?.event ?? 0,
+      notificationPending: eventCount === null,
+    })
+  }
+
   if (directoryAllowed) {
     items.push({
       href: '/admin/users',
       label: 'Users',
       compactLabel: 'User',
       icon: UsersIcon,
+    })
+  }
+
+  if (
+    canAccessAdminPanel({ superAdmin: actor.superAdmin, userRoles: actor.roles ?? [] })
+  ) {
+    items.push({
+      href: '/admin/people',
+      label: 'People',
+      compactLabel: 'People',
+      icon: PeopleIcon,
     })
   }
 

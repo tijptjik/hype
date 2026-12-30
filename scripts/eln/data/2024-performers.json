@@ -1,0 +1,42 @@
+{
+  "source": "User-supplied 2024 European Literature Night performer list",
+  "credits": [
+    {
+      "featureId": "eln2024Spot001",
+      "title": "Kairos",
+      "author": "Jenny Erpenbeck",
+      "country": "Germany",
+      "personId": "eln-reader-eln2027BookDE",
+      "profileName": "Chung Yik Sau",
+      "name": "Yik-Sau Chung"
+    },
+    {
+      "featureId": "eln2024Spot002",
+      "title": "The Lake",
+      "author": "Bianca Bellová",
+      "country": "Czechia",
+      "personId": "eln-reader-eln2024Spot002",
+      "profileName": "Jason Eng Hun Lee",
+      "name": "Jason Lee"
+    },
+    {
+      "featureId": "eln2024Spot003",
+      "title": "My Stupid Intentions",
+      "author": "Bernardo Zannoni",
+      "country": "Italy",
+      "personId": "eln-reader-elnBook00001",
+      "profileName": "Rachel Smith",
+      "name": "Rachel Smith"
+    },
+    {
+      "featureId": "eln2024Spot004",
+      "title": "Dear Dickhead",
+      "author": "Virginie Despentes",
+      "country": "France",
+      "personId": "eln-reader-eln2027Slot02",
+      "profileName": "Angela Yu",
+      "name": "Angela Yu"
+    }
+  ],
+  "biographySource": "Inherit the shared Person profile. Keep only the supplied 2024 display names as overrides."
+}

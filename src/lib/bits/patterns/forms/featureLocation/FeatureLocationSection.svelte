@@ -1,24 +1,34 @@
 <script lang="ts">
 // COMPONENTS
+import LocationLifecycleBadge from '../localLocationAddress/LocationLifecycleBadge.svelte'
+import LocationContactPreview from './LocationContactPreview.svelte'
+// COMPONENTS
+import type { LinkPolicyEdit } from '#lib/locations/linkPolicy.js'
 import FeatureSyncPolicy from './FeatureSyncPolicy.svelte'
 // SVELTE
 import { onDestroy, untrack, tick, type Snippet } from 'svelte'
 import { flip } from 'svelte/animate'
+// BITS
+import { Popover } from 'bits-ui'
+import VenueTargets from './VenueTargets.svelte'
 // ICONS
 import ReplaceIcon from 'virtual:icons/lucide/replace'
 import BackIcon from 'virtual:icons/lucide/arrow-left'
-import PencilIcon from 'virtual:icons/lucide/pencil'
 import UnlinkIcon from 'virtual:icons/lucide/unlink'
 import SearchIcon from 'virtual:icons/proicons/search'
 // LOCATION
 import DraftFeatureLocationSearch from './DraftFeatureLocationSearch.svelte'
 import { hasStructuredAddressComponents } from '#lib/addresses/presentation.js'
+import { ASSOCIATION_KINDS, AssociationKindSchema } from '#lib/locations/association.js'
 import { locationMatchSeeds } from '#lib/locations/matchSeed.js'
 import SimpleTooltip from '#lib/bits/core/tooltip/SimpleTooltip.svelte'
 import { locationSyncMode } from '#lib/locations/associationSync.js'
 import LocationAssociationHeading from './LocationAssociationHeading.svelte'
 import LocationAssociationPicker from './LocationAssociationPicker.svelte'
-import { searchAssociationCandidates } from '#lib/locations/associationSearch.js'
+import {
+  previewContacts,
+  searchAssociationCandidates,
+} from '#lib/locations/associationSearch.js'
 import type { DraftLocationSearchResult } from './draftLocationSearch.types.js'
 import {
   locationDiscoveryTypes,
@@ -88,10 +98,15 @@ let {
   onMapCandidates,
   featureId,
   projectId,
-  organisationId,
   coordinates,
   modifiedAt,
   isEditing,
+  stagedAreaIds,
+  onChooseAreas,
+  pendingPeriodState,
+  policyRefreshing = false,
+  policyEdit,
+  onPolicyEdit,
   isDirty,
   onSourceUpdate,
   onStartEditing,
@@ -109,6 +124,9 @@ let {
   preferredKind,
 }: {
   address: FeatureAddress
+  stagedAreaIds?: string[]
+  onChooseAreas?: (ids: string[]) => void
+  pendingPeriodState?: 'former' | 'current'
   allowedLocationKinds?: readonly string[]
   preferredKind?: DraftLocationSearchResult['kind']
   pendingLocation?: { names: Record<string, string>; kind: LocationKind }
@@ -151,16 +169,19 @@ let {
   ) => void
   featureId: string
   projectId: string
-  organisationId?: string
   coordinates: number[]
   modifiedAt: string
   isEditing: boolean
+  policyRefreshing?: boolean
+  policyEdit?: LinkPolicyEdit
+  onPolicyEdit: (edit?: LinkPolicyEdit) => void
   isDirty: boolean
   onStartEditing?: () => void
   onCancelEditing?: () => void
   onSourceUpdate: () => Promise<void>
 } = $props()
 const accepted = $derived(getFeatureLocation({ featureId }))
+let areaPickerOpen = $state(false)
 let associationOrigin = $state<DraftLocationSearchResult | null>(null)
 $effect(() => {
   onAssociationPending?.(Boolean(associationOrigin))
@@ -200,7 +221,6 @@ let radiusEdited = $state(false)
 let limited = $state(false)
 let chosenAddress = $state<FeatureAddress | undefined>()
 let matchChecked = $state(false)
-let addressStaged = $state(false)
 const discoverySettings = $derived(
   isEditing ? getFeatureLocationDiscoverySettings({ featureId }) : null,
 )
@@ -351,6 +371,7 @@ function associateDiscovery(row: Result, manual = false): void {
     id: row.id,
     kind: row.kind as DraftLocationSearchResult['kind'],
     names: row.facts.names,
+    contacts: previewContacts(row.facts),
     address: row.address ?? {
       version: 1,
       source: row.facts.location.address,
@@ -392,7 +413,6 @@ function associateDiscovery(row: Result, manual = false): void {
     accepted.current?.locationId,
   )
   cancelDiscovery()
-  addressStaged = true
 }
 
 let results = $state<LocationSearchCandidate[] | null>(null)
@@ -849,7 +869,6 @@ async function link(): Promise<void> {
         },
       })
       chosenAddress = undefined
-      addressStaged = true
     }
     discoveryMode = 'idle'
     replacementRevision = null
@@ -866,6 +885,20 @@ async function link(): Promise<void> {
   }
 }
 </script>
+
+{#snippet readError()}
+  <span role="alert" class="text-error text-sm"
+    >{m.feature_location_read_failed()}</span
+  >
+  <button
+    type="button"
+    class="text-primary text-sm underline"
+    disabled={accepted.loading}
+    onclick={() => accepted.refresh().catch(() => undefined)}
+  >
+    {m.retry()}
+  </button>
+{/snippet}
 
 {#snippet locationWidget()}
   <div class="flex min-w-0 flex-1 items-center gap-2" data-location-widget>
@@ -891,7 +924,9 @@ async function link(): Promise<void> {
           Object.values(pendingLocation.names).find(Boolean)}</span
       >
     {:else}
-      {#await accepted}
+      {#if accepted.error}
+        {@render readError()}
+      {:else if !accepted.ready}
         <span
           aria-hidden="true"
           class="bg-foreground/10 size-6 shrink-0 rounded"
@@ -899,7 +934,8 @@ async function link(): Promise<void> {
           label={m.feature_location_loading()}
           class="min-w-0 flex-1 text-base font-medium"
         />
-      {:then association}
+      {:else}
+        {@const association = accepted.current}
         {#if creating}
           <LocationIcon class="text-primary size-6 shrink-0" aria-hidden="true" />
           <span class="text-sm font-semibold">{m.feature_location_create()}</span>
@@ -918,7 +954,7 @@ async function link(): Promise<void> {
             />
           {/if}
         {:else}
-          <span class="text-primary shrink-0" aria-hidden="true">
+          <span class="text-primary flex shrink-0 items-center" aria-hidden="true">
             {#if association}
               <SimpleTooltip>
                 {#snippet trigger()}
@@ -930,14 +966,28 @@ async function link(): Promise<void> {
               <LocationOffIcon class="size-6" />
             {/if}
           </span>
-          <div class="min-w-0 flex-1">
+          <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2">
             {#if association}
               <a
                 href={`/admin/locations/${encodeURIComponent(association.locationId)}`}
                 class="text-primary block min-w-0 text-base font-medium whitespace-nowrap"
-                >{association.effective.names[localeTag] ||
-                  Object.values(association.effective.names).find(Boolean)}</a
+                >{Object.entries(association.effective.names).find(
+                  ([tag, name]) => tag.toLowerCase() === localeTag && name?.trim(),
+                )?.[1] ||
+                  Object.values(association.effective.names).find(name =>
+                    name?.trim(),
+                  )}</a
               >
+              {#if association.kind === 'establishment'}
+                <LocationLifecycleBadge
+                  value={association.effective}
+                  former={pendingPeriodState
+                    ? pendingPeriodState === 'former'
+                    : Boolean(
+                        'formerPeriod' in association && association.formerPeriod,
+                      )}
+                />
+              {/if}
             {:else}
               <span class="text-sm font-medium"
                 >{m.feature_location_no_association()}</span
@@ -945,19 +995,44 @@ async function link(): Promise<void> {
             {/if}
           </div>
           {#if isEditing && association}
-            <a
-              href={`/admin/locations/${encodeURIComponent(association.locationId)}?edit=true${organisationId ? `&organisation=${encodeURIComponent(organisationId)}` : ''}`}
-              aria-label={m.forms__edit()}
-              data-tooltip={m.feature_address_corrections_help()}
-              class="text-muted-foreground hover:text-primary focus-visible:outline-primary inline-flex size-7 shrink-0 items-center justify-center rounded focus-visible:outline-2"
-              ><PencilIcon class="size-4" /></a
-            >
+            {#if onChooseAreas && association.areaOptions?.length}
+              <Popover.Root bind:open={areaPickerOpen}>
+                <Popover.Trigger
+                  type="button"
+                  aria-label={m.association_select_areas()}
+                  title={m.association_select_areas()}
+                  class="text-primary hover:bg-primary/10 focus-visible:outline-primary inline-flex size-8 shrink-0 items-center justify-center rounded focus-visible:outline-2 disabled:opacity-40 dark:text-white"
+                  disabled={busy}
+                >
+                  <LocationIcon kind="area" class="size-4" aria-hidden="true" />
+                </Popover.Trigger>
+                <Popover.Portal>
+                  <Popover.Content
+                    aria-label={m.association_select_areas()}
+                    align="end"
+                    sideOffset={6}
+                    collisionPadding={12}
+                    class="bg-panel text-foreground border-border z-50 max-h-[min(70vh,32rem)] w-80 overflow-y-auto rounded-xl border p-4 shadow-lg"
+                  >
+                    <VenueTargets
+                      standalone
+                      areas={association.areaOptions}
+                      initial={stagedAreaIds ?? association.areaIds ?? []}
+                      onChoose={ids => {
+                        areaPickerOpen = false
+                        onChooseAreas?.(ids)
+                      }}
+                    />
+                  </Popover.Content>
+                </Popover.Portal>
+              </Popover.Root>
+            {/if}
             <SimpleTooltip triggerProps={{ tabindex: -1 }}
               >{#snippet trigger()}
                 <button
                   type="button"
                   aria-label={m.association_change()}
-                  class="text-primary hover:bg-primary/10 focus-visible:outline-primary inline-flex size-8 shrink-0 items-center justify-center rounded focus-visible:outline-2 disabled:opacity-40"
+                  class="text-primary hover:bg-primary/10 focus-visible:outline-primary inline-flex size-8 shrink-0 items-center justify-center rounded focus-visible:outline-2 disabled:opacity-40 dark:text-white"
                   disabled={busy || isDirty}
                   onclick={() => {
                     const kind =
@@ -979,10 +1054,18 @@ async function link(): Promise<void> {
                             typeof entry[1] === 'string',
                         ),
                       ),
-                      address,
+                      // Saved structured addresses can omit the marker stored on the Feature.
+                      address: {
+                        ...address,
+                        coordinates:
+                          address.coordinates ??
+                          association.effective.location?.geometry.coordinates ??
+                          null,
+                      },
                       identity: {
                         locationId: association.locationId,
                         revisionId: association.factsRevisionId,
+                        areaIds: association.areaIds,
                       },
                     }
                   }}
@@ -997,7 +1080,7 @@ async function link(): Promise<void> {
               aria-label={m.feature_location_unlink()}
               title={m.feature_updates_unlink_help()}
               data-location-unlink
-              class="text-primary hover:bg-primary/10 focus-visible:outline-primary inline-flex size-8 shrink-0 items-center justify-center rounded focus-visible:outline-2 disabled:opacity-40"
+              class="text-primary hover:bg-primary/10 focus-visible:outline-primary inline-flex size-8 shrink-0 items-center justify-center rounded focus-visible:outline-2 disabled:opacity-40 dark:text-white"
               disabled={busy || isDirty}
               onclick={unlink}
             >
@@ -1005,11 +1088,7 @@ async function link(): Promise<void> {
             </button>
           {/if}
         {/if}
-      {:catch}
-        <span role="alert" class="text-error text-sm"
-          >{m.feature_location_failed()}</span
-        >
-      {/await}
+      {/if}
     {/if}
   </div>
 {/snippet}
@@ -1020,7 +1099,18 @@ async function link(): Promise<void> {
         (accepted.current.kind === 'address' ? 'manual' : undefined),
       { identity: { ssId: accepted.current.ssId ?? undefined } },
     )}
-    <FeatureSyncPolicy {featureId} manual={mode === 'manual'} />
+    {#key [featureId, accepted.current.version, isEditing].join(':')}
+      <FeatureSyncPolicy
+        {featureId}
+        {onSourceUpdate}
+        expectedVersion={accepted.current.version}
+        refreshing={policyRefreshing}
+        policyEdit={isEditing ? policyEdit : undefined}
+        onStage={isEditing ? onPolicyEdit : undefined}
+        disabled={busy || (isEditing && _disabled) || (!isEditing && isDirty)}
+        manual={mode === 'manual'}
+      />
+    {/key}
   {/if}
 {/snippet}
 {#snippet emptyMapControls()}
@@ -1113,7 +1203,6 @@ async function link(): Promise<void> {
           onAssociationSelected?.(result, accepted.current?.locationId)
           associationOrigin = null
           cancelDiscovery()
-          addressStaged = true
         }}
         onCancel={() => {
           associationOrigin = null
@@ -1130,34 +1219,37 @@ async function link(): Promise<void> {
       busy ||
       failed ||
       searchFailed ||
-      addressStaged ||
       replacementRevision)}
-    <section class="border-border/60 border-b" aria-label={m.feature_location_title()}>
-      <div class="space-y-4 px-6 py-5">
+    <section
+      class="border-border/60 border-b"
+      aria-label={m.feature_location_title()}
+      data-location-discovery
+    >
+      <div class={['space-y-4 px-6 pt-5', creating ? 'pb-24' : 'pb-5']}>
         {@render locationNotices()}
-        {#if addressStaged}
-          <p role="status" class="text-muted-foreground text-sm">
-            {m.feature_location_address_staged()}
-          </p>
-        {/if}
-        {#await accepted}
+        {#if accepted.error}
+          {@render readError()}
+        {:else if !accepted.ready}
           <ContentSkeleton label={m.feature_location_loading()}
             ><div class="max-w-72">
               <LocationKindField value={intendedKind} disabled onChange={() => {}} />
             </div></ContentSkeleton
           >
-        {:then association}
+        {:else}
+          {@const association = accepted.current}
           {#if isEditing && (!association || replacementRevision)}
-            <div class="max-w-72">
-              <LocationKindField
-                value={intendedKind}
-                disabled={busy}
-                onChange={kind => {
-                  cancelDiscovery()
-                  intendedKind = kind
-                }}
-              />
-            </div>
+            {#if !creating}
+              <div class="max-w-72">
+                <LocationKindField
+                  value={intendedKind}
+                  disabled={busy}
+                  onChange={kind => {
+                    cancelDiscovery()
+                    intendedKind = kind
+                  }}
+                />
+              </div>
+            {/if}
             {#if discoveryUnavailable.length}
               <p role="status" class="text-muted-foreground text-sm">
                 {m.location_search_incomplete()}:
@@ -1306,6 +1398,9 @@ async function link(): Promise<void> {
                             : addressDisplay(row.facts)) ||
                             m.feature_location_address_missing()}</span
                         >
+                        {#if selectedRow === row.id && row.source}
+                          <LocationContactPreview result contacts={row.facts} />
+                        {/if}
                         {#if row.evidence.addressAgreement >= 0.2}
                           <span class="text-primary mt-1 block text-xs"
                             >{m.feature_location_address_agrees()}</span
@@ -1373,6 +1468,7 @@ async function link(): Promise<void> {
                 <p class="font-medium">
                   {Object.values(selected.facts.names).join(' · ')}
                 </p>
+                <LocationContactPreview contacts={selected.facts} />
                 <p class="text-sm">
                   {addressDisplay(selected.facts)}
                 </p>
@@ -1412,6 +1508,7 @@ async function link(): Promise<void> {
                 initialName={intendedKind === 'address' && chosenAddress
                   ? getAddressDisplay(chosenAddress, getLocaleKey())
                   : featureName}
+                allowedKinds={ASSOCIATION_KINDS}
                 initialKind={intendedKind}
                 initialNames={intendedKind === 'building' && chosenAddress
                   ? addressBuildingNames(chosenAddress)
@@ -1422,21 +1519,43 @@ async function link(): Promise<void> {
                 {projectId}
                 {coordinates}
                 disabled={busy}
-                onCreated={value => {
-                  creating = false
-                  searchRows = []
-                  selected = { status: 'ready', ...value }
-                  results = null
+                onCreated={({ locationId, revisionId, kind, facts }) => {
+                  // Stage the exact created revision. Save owns the link and its retry.
+                  const localKind = AssociationKindSchema.parse(kind)
+                  const names = { ...facts.names }
+                  const id = `location:${locationId}`
+                  onAssociationSelected?.(
+                    {
+                      id,
+                      kind: localKind,
+                      localKind,
+                      names,
+                      identity: { locationId, revisionId },
+                      associationConfirmed: true,
+                      address: {
+                        ...resultAddress(facts),
+                        association: {
+                          originKind: localKind,
+                          kind: localKind,
+                          mode: 'linked',
+                          lookup: 'matched',
+                          targetId: id,
+                          names,
+                        },
+                      },
+                    },
+                    accepted.current?.locationId,
+                  )
+                  cancelDiscovery()
+                  replacementRevision = null
                   localResults = null
+                  onAssociationPending?.(false)
+                  onMapCandidates([], () => {})
                 }}
               />
             {/if}
           {/if}
-        {:catch}
-          <p role="alert" class="text-destructive text-sm">
-            {m.feature_location_failed()}
-          </p>
-        {/await}
+        {/if}
         {#if failed}
           <p role="alert" class="text-destructive text-sm">
             {m.feature_location_failed()}
@@ -1473,7 +1592,8 @@ async function link(): Promise<void> {
   focusRequest={0}
   {projectId}
   currentAddress={address}
-  locationName={featureName}
+  locationName={pendingLocation?.names[localeTag] ||
+    Object.values(pendingLocation?.names ?? {}).find(Boolean)}
   coordinates={[coordinates[0], coordinates[1]]}
   hasPin={true}
   onMapCandidates={(markers, select) => {
@@ -1486,6 +1606,7 @@ async function link(): Promise<void> {
   {onAssociationSpaceNeeded}
   {onSelectionStart}
   {onReturnToResults}
+  onUnlink={manual => onAssociationSelected?.(manual, accepted.current?.locationId)}
   onSelect={result => onAssociationSelected?.(result, accepted.current?.locationId)}
 >
   {#snippet children(searchControl, searchResults, mapControls, syncControl)}

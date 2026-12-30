@@ -5,7 +5,7 @@ import { onMount } from 'svelte'
 import { recorderDevReturnUrl, recorderReturnUrl } from '#lib/auth/recorder-pkce.js'
 // COMPONENTS
 import RecorderSignInFrame from '#lib/bits/patterns/recorder/RecorderSignInFrame.svelte'
-import { primaryAction } from '#lib/bits/patterns/recorder/RecorderSignInFrame.styles'
+import { primaryAction } from '#lib/bits/patterns/recorder/RecorderSignInFrame.styles.js'
 // TYPES
 import type { PageProps } from './$types'
 

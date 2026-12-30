@@ -17,6 +17,7 @@ import type {
 } from '#lib/db/zod/schema/feature.types.js'
 import type { Id, LocaleKey } from '#lib/types.js'
 // PROPERTY SELECTION
+import { displayLinkValue } from '#lib/properties/value.js'
 import { displayPropertyValueIds } from '#lib/properties/selection.js'
 
 type StatisticType = 'boolean' | 'count' | 'mean' | 'sum'
@@ -1127,7 +1128,23 @@ function getAvailableFeatureStatProperties(
   appCtx: ResourceViewCtx,
   layerId: Id,
   type: Property['type'],
+  indexRow?: Feature,
 ): Property[] {
+  // Admin index rows are normalized against visible layer bindings, including empty
+  // fields. Compact panel layers need not carry bindings or populate the property cache.
+  if (indexRow?.properties?.some(row => row.property)) {
+    return sortProperties(
+      indexRow.properties.flatMap(({ property }) =>
+        property &&
+        property.type === type &&
+        property.key !== 'grade' &&
+        property.audience !== 'internal'
+          ? [{ property }]
+          : [],
+      ),
+    ).map(row => row.property)
+  }
+
   if (!layerId) return []
 
   const layer = appCtx.cache.layer.get(layerId)
@@ -1159,12 +1176,14 @@ export function calculateCategoricalStatuses(
   feature: Feature,
   appCtx: ResourceViewCtx,
   localeKey: LocaleKey,
+  indexRow = false,
 ): Record<string, boolean> {
   const result: Record<string, boolean> = {}
   const classifierProperties = getAvailableFeatureStatProperties(
     appCtx,
     feature.layerId,
     'classifier',
+    indexRow ? feature : undefined,
   )
 
   classifierProperties.forEach(property => {
@@ -1204,12 +1223,14 @@ export function calculateFreeformStatuses(
   feature: Feature,
   appCtx: ResourceViewCtx,
   localeKey: LocaleKey,
+  indexRow = false,
 ): Record<string, boolean> {
   const result: Record<string, boolean> = {}
   const specifierProperties = getAvailableFeatureStatProperties(
     appCtx,
     feature.layerId,
     'specifier',
+    indexRow ? feature : undefined,
   )
 
   specifierProperties.forEach(property => {
@@ -1221,12 +1242,18 @@ export function calculateFreeformStatuses(
     let actualValue = ''
     let hasValue = false
 
-    if (featureProperty?.value && featureProperty.value.length > 0) {
+    if (property.dataType === 'link') {
+      const links = displayLinkValue(property, featureProperty?.valueJson, [localeKey])
+      if (links.kind === 'links' && links.links.length) {
+        actualValue = links.links.map(link => link.label).join(', ')
+        hasValue = true
+      }
+    } else if (featureProperty?.value?.trim()) {
       actualValue = featureProperty.value
       hasValue = true
     } else if (featureProperty?.i18n) {
       const localeValue = featureProperty.i18n[localeKey]?.value
-      if (localeValue && localeValue.length > 0) {
+      if (localeValue?.trim()) {
         actualValue = localeValue
         hasValue = true
       }
@@ -1246,6 +1273,13 @@ export function calculateSpecifierPresence(
 ): boolean {
   const featureProp = feature.properties?.find(fp => fp.propertyId === propertyId)
   if (!featureProp) return false
+
+  if (featureProp.valueJson) {
+    const links = displayLinkValue({ cardinality: 'many' }, featureProp.valueJson, [
+      'en',
+    ])
+    return links.kind === 'links' && links.links.length > 0
+  }
 
   // Get the property definition to check if it's translatable
   // For now, assume we need to check both translatable and non-translatable cases

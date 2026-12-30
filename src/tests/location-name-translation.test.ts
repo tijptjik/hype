@@ -226,7 +226,8 @@ it('keeps unnamed service-point locales empty until explicitly edited', async ()
     isEditing: true,
     onChange,
   })
-  expect(screen.getByRole('heading', { name: 'Service point' })).toBeTruthy()
+  expect(screen.getByRole('heading', { name: 'Name' })).toBeTruthy()
+  expect(screen.queryByRole('heading', { name: 'Service point' })).toBeNull()
   expect(screen.getByRole('button', { name: 'Sheung Wan' })).toBeTruthy()
   await fireEvent.click(screen.getByRole('button', { name: 'Name' }))
   expect(screen.getByRole('textbox', { name: 'Name · zh-Hant' })).toHaveValue('')

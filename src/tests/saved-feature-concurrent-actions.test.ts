@@ -59,7 +59,7 @@ it.each(
     mocks.app = {
       user: { id: 'user' },
       account: { revision: 1, collections },
-      cacheCtx: { reconcile: vi.fn().mockResolvedValue(undefined) },
+      cacheCtx: { reconcileMembership: vi.fn().mockResolvedValue(undefined) },
     }
     const pending = new Map<
       string,
@@ -130,7 +130,7 @@ it.each(
     mocks.app = {
       user: { id: 'user' },
       account: { revision: 1, collections: new UserFeatureCollections() },
-      cacheCtx: { reconcile: vi.fn().mockResolvedValue(undefined) },
+      cacheCtx: { reconcileMembership: vi.fn().mockResolvedValue(undefined) },
     }
     mocks.save.mockResolvedValue({ data: null })
     const feature = { id: 'feature' } as Feature
@@ -173,7 +173,7 @@ it.each(
     mocks.app = {
       user: { id: 'user' },
       account: { revision: 1, collections },
-      cacheCtx: { reconcile: vi.fn().mockResolvedValue(undefined) },
+      cacheCtx: { reconcileMembership: vi.fn().mockResolvedValue(undefined) },
     }
     let resolve!: (value: unknown) => void, reject!: (error: Error) => void
     mocks.save.mockImplementation(

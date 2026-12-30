@@ -1,3 +1,4 @@
+import { canonicalLocationNames } from './canonicalNames'
 // TYPES
 import type {
   FeatureLocationOverrides,
@@ -72,6 +73,8 @@ export function preserveFeatureLocationBaseline(
   location: LocationPosition,
 ): FeatureLocationOverrides {
   const overrides: FeatureLocationOverrides = {}
+  baseline = { ...baseline, names: canonicalLocationNames(baseline.names) }
+  facts = { ...facts, names: canonicalLocationNames(facts.names) }
   const names: NonNullable<FeatureLocationOverrides['names']> = {}
   // Compare the full locale union so linking cannot silently introduce translations.
   for (const locale of new Set([
@@ -100,7 +103,16 @@ export function preserveFeatureLocationBaseline(
   const correctedLocation = preserveField(baseline.location, location)
   if (phones) overrides.phoneNumber = phones
   if (brands) overrides.brands = brands
-  if (correctedLocation) overrides.location = correctedLocation
+  if (correctedLocation) {
+    overrides.location = correctedLocation
+    // A difference in only one component must not freeze future changes to the other.
+    if (correctedLocation.mode === 'override') {
+      if (equalLocationValue(correctedLocation.value.address, location.address))
+        overrides.location.scope = 'geometry'
+      else if (equalLocationValue(correctedLocation.value.geometry, location.geometry))
+        overrides.location.scope = 'address'
+    }
+  }
   if (
     baseline.operatingStatus !== undefined &&
     !equalLocationValue(baseline.operatingStatus, facts.operatingStatus)

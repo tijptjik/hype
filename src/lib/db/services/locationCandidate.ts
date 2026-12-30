@@ -5,6 +5,11 @@ import { and, desc, eq, or, sql } from 'drizzle-orm'
 // SCHEMA
 import { location as locationTable, locationRevision } from '../schema/location'
 import { persistSaanSeoiPlace } from './locationSource'
+// ADDRESS
+import {
+  loadAddressNames,
+  structurePlaceAddress,
+} from '#lib/addresses/nameCatalogue.js'
 // VALIDATION
 import { LocationFactsSchema } from '#lib/locations/validation.js'
 import { locationDistance } from '#lib/locations/searchPresentation.js'
@@ -283,6 +288,41 @@ export async function persistLocationCandidate(
   // Fence all source writes against private ownership, including concurrent scope changes.
   const guard = sql`NOT EXISTS (SELECT 1 FROM location WHERE ssId=${projection.ssId}
     AND ownerOrganisationId IS NOT NULL AND ownerOrganisationId IS NOT ${locationOwnerForProject(projectId)})`
+  // Derive shared components from pinned evidence only. Feature edits never enter this projection.
+  const { location } = projection.facts
+  const source = location.address
+  if (
+    !source.authored &&
+    !source.canonical &&
+    !source.address2dId &&
+    !source.address3dId &&
+    !source.address3dUnitId &&
+    Object.values(source.fallbackDisplay).some(value => value.trim())
+  ) {
+    const [streets, buildings] = await Promise.all([
+      loadAddressNames('streets').catch(() => []),
+      loadAddressNames('buildings').catch(() => []),
+    ])
+    const parsed = structurePlaceAddress(
+      {
+        version: 1,
+        source,
+        matchStatus: source.status,
+        coordinates: location.geometry.coordinates,
+        overrides: {},
+      },
+      streets,
+      buildings,
+    )
+    if (parsed.source.authored)
+      projection = {
+        ...projection,
+        facts: {
+          ...projection.facts,
+          location: { ...location, address: parsed.source },
+        },
+      }
+  }
   await persistSaanSeoiPlace(db, projection, guard)
   const candidate = await resolveLocationCandidate(db, {
     projectId,

@@ -50,9 +50,7 @@ it('allows custom text and cancellation before the API returns', async () => {
     name: 'Building name',
   }) as HTMLInputElement
   await fireEvent.input(input, { target: { value: 'My building' } })
-  expect(view.getByText('Searching building names…').getAttribute('role')).toBe(
-    'status',
-  )
+  expect(view.getByRole('status', { name: 'Searching building names…' })).toBeTruthy()
   await waitFor(() => expect(fetchNameSuggestions).toHaveBeenCalledTimes(1))
   await fireEvent.click(
     view.getByRole('button', { name: 'Use “My building” as a custom name' }),

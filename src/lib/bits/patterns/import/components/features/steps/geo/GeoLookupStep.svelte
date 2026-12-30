@@ -1142,9 +1142,10 @@ $effect(() => {
                       Address Meta
                     </div>
                     <div class="space-y-2 font-mono text-sm">
-                      {#each Object.entries(
-                        currentRowData.processed.addressMeta,
-                      ) as [key, value]}
+                      {#each Object.entries(currentRowData.processed.addressMeta) as [
+                        key,
+                        value,
+                      ]}
                         <div class="ml-2">
                           <div class="text-base-content/60 mb-1 text-xs">{key}:</div>
                           <div class="text-base-content/70 ml-2 break-words">

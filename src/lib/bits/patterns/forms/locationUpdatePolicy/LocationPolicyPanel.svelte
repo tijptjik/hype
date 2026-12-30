@@ -58,6 +58,7 @@ const settings = $derived(getLocationUpdatePolicy({ projectId }))
   </section>
 {:then initial}
   <LocationUpdatePolicyForm
+    projectDefaults
     {initial}
     {staged}
     {isEditing}

@@ -12,6 +12,7 @@ import {
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
+import { readResources } from '../cloud/resources.ts'
 // DATABASE
 import { drizzle } from 'drizzle-orm/d1'
 // DOMAIN
@@ -92,7 +93,7 @@ async function main(): Promise<void> {
     if (!existsSync(target.path)) throw new Error('SPLIT_LOCAL_DATABASE_MISSING')
   } else {
     target = selectSplitRemoteTarget(
-      Bun.TOML.parse(readFileSync('wrangler.toml', 'utf8')),
+      readResources('cloudflare.resources.jsonc'),
       values.remote!,
       values['database-id'] ?? '',
       values['account-id'] ?? '',
@@ -101,7 +102,7 @@ async function main(): Promise<void> {
   if (
     [
       manifestPath,
-      resolve('wrangler.toml'),
+      resolve('cloudflare.resources.jsonc'),
       ...(target.kind === 'sqlite' ? [target.path] : []),
     ].includes(receiptPath)
   )
@@ -161,12 +162,9 @@ async function main(): Promise<void> {
         mode: 0o600,
       })
       try {
-        const { getPlatformProxy } = await import('wrangler')
-        const platform = await getPlatformProxy<{ DB: D1Database }>({
+        const { openRemote } = await import('../cloud/remote.ts')
+        const platform = await openRemote<{ DB: D1Database }>({
           configPath,
-          envFiles: [],
-          persist: false,
-          remoteBindings: true,
         })
         try {
           db = drizzle(platform.env.DB.withSession('first-primary')) as Database
