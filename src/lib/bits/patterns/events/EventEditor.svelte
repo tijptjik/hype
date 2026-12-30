@@ -9,6 +9,8 @@ import {
   saveEvent,
 } from '#lib/api/event.remote.js'
 // BITS
+// PEOPLE
+import PeopleEditor from '#lib/bits/patterns/people/PeopleEditor.svelte'
 import EventArtwork from './EventArtwork.svelte'
 // DOMAIN
 import {
@@ -521,6 +523,9 @@ async function submit() {
         </button>
       </div>
     </details>
+  {/if}
+  {#if manager && revisionId && id}
+    <PeopleEditor {projectId} eventId={id} />
   {/if}
   <label>Reason for change<input required class={field} bind:value={reason}></label>
   {#if notice}

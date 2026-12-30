@@ -181,6 +181,10 @@ import { FeaturePreflightFormData } from '#lib/db/zod/schema/feature.form.js'
 import { configureForm } from '#lib/factories.svelte.js'
 // BITS
 import { cx } from '#lib/bits/utils.js'
+// PEOPLE
+import { peopleEditor } from '#lib/api/people.remote.js'
+import type { PeopleEdit } from '#lib/people/model.js'
+import PeopleEditor from '#lib/bits/patterns/people/PeopleEditor.svelte'
 import FormFeatureFields from '#lib/bits/patterns/forms/formFeatureFields/FormFeatureFields.svelte'
 import FormFeatureParentSection from '#lib/bits/patterns/forms/formFeatureParentSection/FormFeatureParentSection.svelte'
 import FormFeatureVisualSection from '#lib/bits/custom/form/src/formFeatureVisualSection/FormFeatureVisualSection.svelte'
@@ -1880,6 +1884,15 @@ const configuredFeatureForm = configureForm(() => ({
       ]
 
       if (!isNewFeatureRef) {
+        if (currentFeatureData.peopleDraft && feature?.data?.projectId)
+          updates.unshift(
+            peopleEditor({
+              projectId: feature.data.projectId,
+              featureId: featureRef,
+              eventId: '',
+              meta: { isAdminRequest: true },
+            }),
+          )
         updates.unshift(
           getFeatureDetachedBrands({ featureId: featureRef }),
           getFeature({
@@ -4189,9 +4202,30 @@ const editableFeatureProperties = $derived(
     : currentFeatureData.properties,
 )
 
+// Read the latest form for each change so adjacent role edits never replace one another.
+/** Stage only modified assignments. The standard form handles navigation, cancellation and retry.
+ * @param edit One role draft
+ * @param changed Whether it differs from the saved assignment
+ * @returns Nothing
+ */
+function stagePeople(edit: PeopleEdit, changed: boolean): void {
+  updateFeatureData(data => {
+    const edits: PeopleEdit[] = JSON.parse(data.peopleDraft ?? '[]')
+    const next = edits.filter(
+      row => row.edition !== edit.edition || row.role !== edit.role,
+    )
+    if (changed) next.push(edit)
+    if (next.length) data.peopleDraft = JSON.stringify(next)
+    else delete data.peopleDraft
+    return data
+  })
+}
+
 const nonTranslatableItems = $derived(
   getNonTranslatableFeatureFieldItems({
-    properties: editableFeatureProperties,
+    properties: editableFeatureProperties?.filter(
+      property => property.propertyId !== 'eln_translator',
+    ),
     localeKey,
     isEditing,
     onChange: updatePropertyValue,
@@ -5625,6 +5659,20 @@ async function refreshLocationSource(): Promise<void> {
       >
         {#if nonTranslatableItems.length === 0 &&
           translatableSpecifierItems.length === 0}
+          {#if isFieldsFacet &&
+            currentFeatureId &&
+            feature?.data?.projectId &&
+            !isNewFeatureRef}
+            <PeopleEditor
+              {isEditing}
+              locales={profileLocaleState.selectedLocales}
+              draft={currentFeatureData.peopleDraft}
+              stage={stagePeople}
+              {localeKey}
+              projectId={feature.data.projectId}
+              featureId={currentFeatureId}
+            />
+          {/if}
           <div
             class="flex h-full min-h-72 flex-col items-center justify-center gap-3 px-6 py-12 text-center"
           >
@@ -5663,6 +5711,17 @@ async function refreshLocationSource(): Promise<void> {
             <!-- Feature navigation retires field-local async work even when property IDs match. -->
             {#key currentFeatureId}
               <FormFeatureFields
+                people={isFieldsFacet &&
+                currentFeatureId &&
+                feature?.data?.projectId &&
+                !isNewFeatureRef
+                  ? {
+                      projectId: feature.data.projectId,
+                      featureId: currentFeatureId,
+                      draft: currentFeatureData.peopleDraft,
+                      stage: stagePeople,
+                    }
+                  : undefined}
                 {localeKey}
                 locales={profileLocaleState.selectedLocales}
                 onReveal={() => goToFacet('fields')}

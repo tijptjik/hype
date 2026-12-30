@@ -403,6 +403,7 @@ export function getProgrammaticFeatureInputEntries(
   if (featureData?.locationNames)
     appendEntry('data.locationNames', JSON.stringify(featureData.locationNames))
 
+  if (featureData?.peopleDraft) appendEntry('data.peopleDraft', featureData.peopleDraft)
   if (featureData?.locationPolicyEdit)
     appendEntry(
       'data.locationPolicyEdit',
