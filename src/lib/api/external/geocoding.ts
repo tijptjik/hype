@@ -2,6 +2,7 @@ import type { Polygon, MultiPolygon } from 'geojson'
 // THIRD PARTY
 import { z } from 'zod'
 // SERVICES
+import { containsBuildingPoint } from '#lib/map/buildingAddress.js'
 import { applyAddressAbbreviations } from '#lib/utils/geocoding.js'
 import { recoverAddressNumber } from '#lib/addresses/recoverAddressNumber.js'
 import { addressName } from '#lib/addresses/formatting.js'
@@ -24,6 +25,7 @@ import type { LocaleKey } from '#lib/types.js'
 // 3. SAANSEOI REQUESTS
 // - geocodeAddress
 // - geocodeAddressCandidates
+// - geocodeFootprintChoices
 // - geocodeAddressPage
 // - loadGeocodedAddressUnits
 // ---
@@ -283,11 +285,16 @@ export function parseGeocodeResult(
 async function requestGeocodeCandidates(
   input: GeocodeInput,
   options: GeocodeOptions & {
+    explicitFootprintSelection?: boolean
     paginate?: boolean
     cursor?: string
     releaseSet?: string
   } = {},
-): Promise<{ rows: ParsedReverseGeocodeResult[]; meta: Record<string, unknown> }> {
+): Promise<{
+  rows: ParsedReverseGeocodeResult[]
+  meta: Record<string, unknown>
+  needsSelection?: boolean
+}> {
   const validated = z
     .union([
       z
@@ -350,8 +357,46 @@ async function requestGeocodeCandidates(
   })
   if (!response.ok) throw new GeocodeRequestError(response.status)
   const body: unknown = await response.json()
+  const parsed = responseSchema.parse(body)
+  if (options.footprint && options.explicitFootprintSelection) {
+    const footprint = options.footprint
+    const choices = new Map<string, ParsedReverseGeocodeResult>()
+    // Validate each relationship separately. One incomplete row must not hide valid alternatives.
+    for (const candidate of parsed.data) {
+      if (
+        candidate.attributes.match?.type !== 'within_footprint' ||
+        !['resolved', 'ambiguous'].includes(candidate.attributes.status)
+      )
+        continue
+      for (const link of candidate.relationships.address?.data ?? []) {
+        if (choices.has(link.id)) continue
+        const resource = parsed.included.find(
+          row => row.type === link.type && row.id === link.id,
+        )
+        const address = addressSchema.safeParse(resource?.attributes)
+        if (!address.success) continue
+        const coordinates = address.data.geometry?.coordinates
+        if (coordinates && !containsBuildingPoint(coordinates, footprint)) continue
+        const result = parseGeocodeResult(
+          {
+            ...parsed,
+            data: [{ ...candidate, relationships: { address: { data: [link] } } }],
+          },
+          validated,
+        )
+        if (result) choices.set(link.id, result)
+      }
+    }
+    return {
+      rows: [...choices.values()],
+      meta: parsed.meta ?? {},
+      needsSelection:
+        parsed.data.length !== 1 ||
+        parsed.data[0]?.attributes.status !== 'resolved' ||
+        parsed.data[0]?.relationships.address?.data.length !== 1,
+    }
+  }
   if (options.footprint) {
-    const parsed = responseSchema.parse(body)
     if (
       parsed.data.some(
         candidate =>
@@ -361,7 +406,6 @@ async function requestGeocodeCandidates(
     )
       return { rows: [], meta: parsed.meta ?? {} }
   }
-  const parsed = responseSchema.parse(body)
   // Keep every linked candidate available for explicit selection in the editor.
   return {
     meta: parsed.meta ?? {},
@@ -379,6 +423,23 @@ async function requestGeocodeCandidates(
       }),
     ),
   }
+}
+
+/**
+ * Resolve a pin inside a known building, retaining ambiguous rows for user review.
+ * @param pin - Exact user-selected point.
+ * @param options - Containing footprint and request transport.
+ * @returns Valid in-footprint addresses and whether explicit selection is necessary.
+ */
+export async function geocodeFootprintChoices(
+  pin: { lng: number; lat: number },
+  options: GeocodeOptions & { footprint: Polygon | MultiPolygon },
+): Promise<{ rows: ParsedReverseGeocodeResult[]; needsSelection: boolean }> {
+  const page = await requestGeocodeCandidates(pin, {
+    ...options,
+    explicitFootprintSelection: true,
+  })
+  return { rows: page.rows, needsSelection: page.needsSelection ?? true }
 }
 
 export class GeocodeRequestError extends Error {

@@ -174,3 +174,33 @@ describe('building address selection', () => {
     })
   })
 })
+
+it('offers valid ambiguous footprint addresses separately from incomplete and adjacent rows', async () => {
+  const response = body('within_footprint', 'ambiguous')
+  for (const [id, status, type] of [
+    ['wrong', 'resolved', 'nearest'],
+    ['partial', 'incomplete', 'within_footprint'],
+    ['valid', 'resolved', 'within_footprint'],
+  ]) {
+    const other = body(type, status)
+    other.data[0].relationships.address.data[0].id = id
+    other.included[0].id = id
+    response.data.push(...other.data)
+    response.included.push(...other.included)
+  }
+  const fetcher = async () => Response.json(response)
+  const onChoices = vi.fn()
+  const selected = { ...building, properties: {} }
+  expect(await geocodeBuilding(pin, selected, { fetcher, onChoices })).toBeNull()
+  expect(onChoices.mock.calls[0][0]).toMatchObject(
+    ['als-22-24', 'valid'].map(saanseoiAddressId => ({
+      addressMeta: {
+        saanseoiAddressId,
+        buildingSourceId: 'osm:42',
+        longitude: pin.lng,
+        latitude: pin.lat,
+      },
+    })),
+  )
+  expect(await geocodeBuilding(pin, selected, { fetcher })).toBeNull()
+})

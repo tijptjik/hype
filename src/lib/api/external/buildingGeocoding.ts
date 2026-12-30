@@ -1,6 +1,10 @@
 import { emptyFeatureAddress } from '#lib/addresses/featureAddress.js'
 // SERVICES
-import { geocodeAddress, type GeocodeOptions } from './geocoding.js'
+import {
+  geocodeAddress,
+  geocodeFootprintChoices,
+  type GeocodeOptions,
+} from './geocoding.js'
 import {
   containsBuildingPoint,
   type SelectedBuilding,
@@ -22,7 +26,9 @@ function tag(building: SelectedBuilding, ...keys: string[]): string {
 export async function geocodeBuilding(
   pin: { lng: number; lat: number },
   building: SelectedBuilding | null,
-  options: GeocodeOptions = {},
+  options: GeocodeOptions & {
+    onChoices?: (rows: ParsedReverseGeocodeResult[]) => void
+  } = {},
 ): Promise<ParsedReverseGeocodeResult | null> {
   if (!building) return geocodeAddress(pin, options)
   if (!containsBuildingPoint([pin.lng, pin.lat], building.geometry))
@@ -68,6 +74,17 @@ export async function geocodeBuilding(
         addressMatch: 'building_address',
       },
     }
+  }
+  // Only the interactive pinpointer can resolve ambiguous footprint matches.
+  if (options.onChoices) {
+    const { rows, needsSelection } = await geocodeFootprintChoices(pin, {
+      ...options,
+      footprint: building.geometry,
+    })
+    for (const row of rows) row.addressMeta = { ...row.addressMeta, ...identity }
+    if (!needsSelection) return rows[0] ?? null
+    options.onChoices(rows)
+    return null
   }
   const result = await geocodeAddress(pin, { ...options, footprint: building.geometry })
   if (!result) return null

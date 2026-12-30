@@ -5,6 +5,7 @@ import GeoLocationModal from '#lib/bits/patterns/cards/featureCard/modals/GeoLoc
 
 const mocks = vi.hoisted(() => ({
   lookup: vi.fn(),
+  choices: vi.fn(),
   draft: {
     mode: 'location',
     current: { feature: { geometry: { type: 'Point', coordinates: [114.1, 22.3] } } },
@@ -14,7 +15,10 @@ const mocks = vi.hoisted(() => ({
   },
   cancel: vi.fn(),
 }))
-vi.mock('#lib/api/external/geocoding.js', () => ({ geocodeAddress: mocks.lookup }))
+vi.mock('#lib/api/external/geocoding.js', () => ({
+  geocodeAddress: mocks.lookup,
+  geocodeFootprintChoices: mocks.choices,
+}))
 vi.mock('#lib/context/resourceView.svelte.js', () => ({
   getSurfaceCtx: () => ({ draft: mocks.draft }),
 }))
@@ -63,7 +67,10 @@ it('uses the selected pin and accepts localized street labels without replacing 
   const view = render(GeoLocationModal, { getMapCenter: () => [114.16, 22.28] })
   await fireEvent.click(view.getByText('new_feature__select_location'))
   await waitFor(() => expect(view.getByDisplayValue('3 Kennedy Rd')).toBeTruthy())
-  expect(mocks.lookup).toHaveBeenCalledWith({ lng: 114.16, lat: 22.28 }, {})
+  expect(mocks.lookup).toHaveBeenCalledWith(
+    { lng: 114.16, lat: 22.28 },
+    { signal: expect.any(AbortSignal) },
+  )
   expect(mocks.draft.updateField).toHaveBeenCalledTimes(1)
   await fireEvent.click(view.getByText('close_shy_jurgen_cook'))
   expect(mocks.draft.updateI18n).toHaveBeenCalledWith(
@@ -156,7 +163,10 @@ it('reacquires instead of accepting when the map centre has moved to another bui
   centre = [114.17, 22.29]
   await fireEvent.click(view.getByText('close_shy_jurgen_cook'))
   await waitFor(() =>
-    expect(mocks.lookup).toHaveBeenLastCalledWith({ lng: 114.17, lat: 22.29 }, {}),
+    expect(mocks.lookup).toHaveBeenLastCalledWith(
+      { lng: 114.17, lat: 22.29 },
+      { signal: expect.any(AbortSignal) },
+    ),
   )
   expect(mocks.draft.setMode).not.toHaveBeenCalled()
 })
@@ -189,4 +199,105 @@ it('retains saved building evidence when reopening and accepting the same pin', 
     properties,
     'en',
   )
+})
+
+it('requires explicit choice for ambiguous footprint matches and keeps the pin', async () => {
+  mocks.choices.mockResolvedValue({
+    needsSelection: true,
+    rows: [structuredClone(result)],
+  })
+  const view = render(GeoLocationModal, {
+    getMapCenter: () => [114.16, 22.28],
+    getBuildingAt: async () => ({
+      id: 'building',
+      source: 'hongkong-latest',
+      properties: {},
+      geometry: {
+        type: 'Polygon',
+        coordinates: [
+          [
+            [114, 22],
+            [115, 22],
+            [115, 23],
+            [114, 23],
+            [114, 22],
+          ],
+        ],
+      },
+    }),
+  })
+  await fireEvent.click(view.getByText('new_feature__select_location'))
+  const choice = await view.findByText('3 Kennedy Rd')
+  expect(view.queryByText('new_feature__address_not_found')).toBeNull()
+  expect(view.getByRole('textbox').getAttribute('value') || '').toBe('')
+  await fireEvent.click(choice)
+  await fireEvent.click(view.getByText('close_shy_jurgen_cook'))
+  expect(mocks.draft.updateField).toHaveBeenCalledWith(
+    'addressMeta',
+    expect.objectContaining({ buildingSourceId: 'building' }),
+  )
+  expect(mocks.draft.current.feature.geometry.coordinates).toEqual([114.16, 22.28])
+})
+
+it('lets a retry supersede a stalled lookup without a late overwrite', async () => {
+  let finish!: (value: typeof result) => void
+  mocks.lookup
+    .mockReturnValueOnce(
+      new Promise(resolve => {
+        finish = resolve
+      }),
+    )
+    .mockResolvedValueOnce(result)
+  const view = render(GeoLocationModal, { getMapCenter: () => [114.16, 22.28] })
+  await fireEvent.click(view.getByText('new_feature__select_location'))
+  await fireEvent.click(view.getByText('new_feature__reacquire_location'))
+  expect(mocks.lookup.mock.calls[0][1].signal.aborted).toBe(true)
+  await view.findByDisplayValue('3 Kennedy Rd')
+  finish({
+    ...result,
+    i18n: { ...result.i18n, en: { ...result.i18n.en, displayAddress: 'Wrong' } },
+  })
+  await new Promise(resolve => setTimeout(resolve, 0))
+  expect(view.queryByDisplayValue('Wrong')).toBeNull()
+})
+
+it('does not reuse a previous pin when the camera is unavailable', async () => {
+  const view = render(GeoLocationModal, { getMapCenter: () => null })
+  await fireEvent.click(view.getByText('new_feature__select_location'))
+  expect(mocks.lookup).not.toHaveBeenCalled()
+  expect(mocks.draft.updateField).not.toHaveBeenCalled()
+  expect((view.getByText('close_shy_jurgen_cook') as HTMLButtonElement).disabled).toBe(
+    true,
+  )
+})
+
+it('recovers from an unresolved tile wait without a nearest address fallback', async () => {
+  vi.useFakeTimers()
+  try {
+    const view = render(GeoLocationModal, {
+      getMapCenter: () => [114.16, 22.28],
+      getBuildingAt: () => new Promise<null>(() => {}),
+    })
+    await fireEvent.click(view.getByText('new_feature__select_location'))
+    await vi.advanceTimersByTimeAsync(10001)
+    expect(view.getByText('new_feature__address_lookup_failed')).toBeTruthy()
+    expect((view.getByRole('textbox') as HTMLInputElement).disabled).toBe(false)
+    expect(mocks.lookup).not.toHaveBeenCalled()
+    await fireEvent.input(view.getByRole('textbox'), {
+      target: { value: 'Manual address' },
+    })
+    await fireEvent.click(view.getByText('close_shy_jurgen_cook'))
+    expect(mocks.draft.setMode).toHaveBeenCalledWith('card')
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('distinguishes a genuine no-match from multiple address choices', async () => {
+  mocks.lookup.mockResolvedValueOnce(null)
+  const view = render(GeoLocationModal, { getMapCenter: () => [114.16, 22.28] })
+  await fireEvent.click(view.getByText('new_feature__select_location'))
+  await view.findByText('new_feature__address_not_found')
+  expect(view.queryByText('feature_address_choose_result')).toBeNull()
+  expect((view.getByRole('textbox') as HTMLInputElement).disabled).toBe(false)
 })
