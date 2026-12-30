@@ -331,6 +331,10 @@
           "custom_domain": true
         },
         {
+          "pattern": "events.hype.hk",
+          "custom_domain": true
+        },
+        {
           "pattern": "mappinghk.hype.hk",
           "custom_domain": true
         }

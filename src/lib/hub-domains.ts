@@ -10,7 +10,8 @@ export const HUB_CODE_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,22}[a-z0-9])$/
  * @returns Whether the name must not be newly assigned.
  */
 export function isReservedHubCode(code: string): boolean {
-  return inventory.names.includes(code.trim().toLowerCase())
+  const label = code.trim().toLowerCase()
+  return label === 'events' || inventory.names.includes(label)
 }
 
 /**
@@ -23,6 +24,7 @@ export function reservedHubNames(names: string[]): string[] {
   return [
     ...new Set([
       'core',
+      'events',
       'www',
       'preview',
       'admin',
