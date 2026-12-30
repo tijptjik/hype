@@ -825,18 +825,24 @@ describe('Feature form Location correction revisions', () => {
       }
     },
   )
-  it.each(['accepted', 'newer'])(
-    'resets a Feature-only phone suppression against the %s inheriting Organisation',
-    async revision => {
+  it.each(
+    (['phoneNumber', 'websites', 'emails', 'socials'] as const).flatMap(field =>
+      ['accepted', 'newer'].map(revision => ({ field, revision })),
+    ),
+  )(
+    'resets a Feature-only $field suppression against the $revision inheriting Organisation',
+    async ({ revision, field }) => {
       const { previous, content } = setup()
       for (const data of [previous, content]) {
         const link = required(data.placement.location)
         link.factsOrganisationRevision = 'accepted'
-        link.acceptedOverrides = { phoneNumber: { mode: 'override', value: [] } }
+        link.acceptedOverrides = {
+          [field]: { mode: 'override', value: field === 'socials' ? {} : [] },
+        }
       }
       vi.mocked(readOrganisationLocation).mockResolvedValueOnce({
         revision,
-        overrides: { phoneNumber: { mode: 'inherit' } },
+        overrides: { [field]: { mode: 'inherit' } },
       })
       const facts = {
         names: { en: 'Place' },
@@ -865,7 +871,8 @@ describe('Feature form Location correction revisions', () => {
             expectedRevision: required(previous.placement.location).associationVersion,
             names: [],
             location: false,
-            phoneNumber: true,
+            phoneNumber: false,
+            [field]: true,
           },
           authorizeOrganisation: async () => {},
         },
@@ -876,13 +883,13 @@ describe('Feature form Location correction revisions', () => {
         return
       }
       await reset
-      expect(content.placement.location?.acceptedOverrides.phoneNumber).toEqual({
+      expect(content.placement.location?.acceptedOverrides[field]).toEqual({
         mode: 'inherit',
       })
       expect(prepareOrganisationLocationWrite).toHaveBeenCalledWith(
         expect.anything(),
         expect.objectContaining({
-          overrides: expect.objectContaining({ phoneNumber: { mode: 'inherit' } }),
+          overrides: expect.objectContaining({ [field]: { mode: 'inherit' } }),
         }),
       )
       expect(prepareSharedLocationCorrection).not.toHaveBeenCalled()
