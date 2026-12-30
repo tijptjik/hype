@@ -33,6 +33,7 @@
   "translation_hub_reject": "拒絕翻譯",
   "translation_hub_working": "翻譯中…",
   "translation_hub_nearest": "從最接近的語言翻譯",
+  "translation_hub_copy_english": "從英文複製",
   "translation_hub_english": "從英文翻譯",
   "translation_hub_missing": "部分翻譯尚未填寫。反白欄位中已提供建議翻譯。請翻譯其餘空白欄位，檢視建議後再全部接受。",
   "translation_hub_title": "缺少翻譯",

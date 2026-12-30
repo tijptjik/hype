@@ -20,6 +20,7 @@ import { canonicalContentTag, contentFormKey } from '#lib/i18n/contentRecords.js
 import { contentLocaleOptions } from '../contentLocaleDefaults/contentLocaleOptions'
 // COMPONENTS
 import Skeleton from '#lib/bits/custom/skeleton/Skeleton.svelte'
+import LocaleRow from '#lib/bits/custom/localeControls/LocaleRow.svelte'
 import LocaleToolbar from '#lib/bits/custom/localeControls/LocaleToolbar.svelte'
 import {
   displayedLocales,
@@ -272,7 +273,12 @@ const translator = createProfileTranslator<Field>({
 let proposals = $state<
   Record<
     string,
-    { text: string; automatic?: AutomaticTranslation; legacyValue?: string }
+    {
+      text: string
+      automatic?: AutomaticTranslation
+      legacyValue?: string
+      copied?: { source: string; text: string }
+    }
   >
 >({})
 let dismissed = $state<Record<string, boolean>>({})
@@ -376,7 +382,17 @@ async function proposeMissing(mode?: TranslationSourceMode): Promise<void> {
         if (source) {
           if (mode === 'english' && !source.toLowerCase().startsWith('en'))
             sourceFallback = true
-          await fill(source, item.field, [item.locale])
+          if (mode === 'copy-english') {
+            const text = values[contentFormKey(source)]?.[item.field]
+            if (
+              text &&
+              !hasProfileText(values[contentFormKey(item.locale)]?.[item.field])
+            )
+              proposals[`${item.locale}:${item.field}`] = {
+                text,
+                copied: { source, text },
+              }
+          } else await fill(source, item.field, [item.locale])
         }
         reviewCompleted += 1
       }
@@ -399,6 +415,9 @@ function proposalIsCurrent(field: Field, locale: string): boolean {
   return Boolean(
     proposal &&
       hasProfileText(proposal.text) &&
+      (!proposal.copied ||
+        values[contentFormKey(proposal.copied.source)]?.[field] ===
+          proposal.copied.text) &&
       !hasProfileText(publishedProfileText(values, locale, field)) &&
       (proposal.legacyValue === undefined ||
         unconfirmedProfileText(values, locale, field) === proposal.legacyValue) &&
@@ -576,6 +595,17 @@ function autonym(locale: string): string {
       {sourceFallback}
       pending={missing.some(item => proposalIsCurrent(item.field, item.locale))}
       allReady={missing.every(item => proposalIsCurrent(item.field, item.locale))}
+      canCopyEnglish={missing.some(
+        item =>
+          !proposalIsCurrent(item.field, item.locale) &&
+          translationSource(
+            item.locale,
+            Object.keys(values).filter(locale =>
+              hasProfileText(values[contentFormKey(locale)]?.[item.field]),
+            ),
+            'copy-english',
+          ),
+      )}
       englishAvailable={missing.some(item =>
         Boolean(
           translationSource(
@@ -654,6 +684,11 @@ function autonym(locale: string): string {
       {#snippet translationActions(compact = true)}
         <FormI18nSourceBar
           {compact}
+          reserveSpace={!compact &&
+            isEditing &&
+            !translatorLocked(field) &&
+            localeState.selectedLocales.length > 1 &&
+            sources.length > 0}
           visible={!showSkeleton &&
             localeState.expanded &&
             isEditing &&
@@ -791,217 +826,204 @@ function autonym(locale: string): string {
               stickyHeader && (showPrimaryLocaleHeader || locale !== shown[0])}
             {@const gutter = showLocaleHeader && localeHeaderPlacement === 'gutter'}
             <!-- Keep every locale registered with the form even while translations are collapsed. -->
-            <div
-              aria-hidden={!shown.includes(locale)}
-              inert={!shown.includes(locale)}
-              class="grid min-w-0 transition-[grid-template-rows,opacity,margin] duration-200 motion-reduce:transition-none"
-              style:grid-template-rows={shown.includes(locale) ? '1fr' : '0fr'}
-              style:opacity={shown.includes(locale) ? 1 : 0}
-              style:margin-top={shown.includes(locale) && locale !== shown[0]
-                ? '8px'
-                : '0px'}
-              style:scroll-margin-top="calc(var(--profile-locale-toolbar-height, 0px) + var(--profile-field-header-height, 0px))"
-              data-profile-locale={locale}
+            <LocaleRow
+              {locale}
+              visible={shown.includes(locale)}
+              spaced={locale !== shown[0]}
+              sticky={stickyHeader}
+              {gutter}
             >
-              <div
-                class="relative min-h-0 min-w-0 {stickyHeader && shown.includes(locale)
-                  ? 'overflow-visible'
-                  : 'overflow-hidden'} {gutter
-                  ? 'grid grid-cols-[2.5rem_minmax(0,1fr)] items-start gap-2'
-                  : ''}"
-              >
-                {#if showLocaleHeader}
-                  <!-- Each language identifies its own long document and releases at its end. -->
-                  <div
-                    class="sticky z-[200] flex flex-col items-center gap-1 py-2 {gutter
-                      ? 'self-start justify-self-center'
-                      : 'bg-[var(--form-workspace,var(--color-panel))]'}"
-                    style:top="calc(var(--profile-locale-toolbar-height, 0px) + var(--profile-field-header-height, 0px))"
-                    data-profile-locale-header={locale}
-                    lang={canonicalContentTag(locale)}
+              {#if showLocaleHeader}
+                <!-- Each language identifies its own long document and releases at its end. -->
+                <div
+                  class="sticky z-[200] flex flex-col items-center gap-1 py-2 {gutter
+                    ? 'self-start justify-self-center'
+                    : 'bg-[var(--form-workspace,var(--color-panel))]'}"
+                  style:top="calc(var(--profile-locale-toolbar-height, 0px) + var(--profile-field-header-height, 0px))"
+                  data-profile-locale-header={locale}
+                  lang={canonicalContentTag(locale)}
+                >
+                  <span
+                    class="text-muted-foreground inline-flex font-mono text-xs leading-[22px]"
+                    >{shortLocaleLabel(locale)}</span
                   >
+                  {#if policyField}
+                    <!-- Keep the return control below the label without adding row height. -->
+                    <button
+                      type="button"
+                      class="text-muted-foreground hover:text-foreground hover:bg-muted/50 focus-visible:outline-primary absolute top-full left-1/2 inline-flex size-7 -translate-x-1/2 items-center justify-center rounded-md focus-visible:outline-2 focus-visible:outline-offset-2"
+                      aria-label={`${m.scroll_to_top()}: ${label} (${name(locale)})`}
+                      title={m.scroll_to_top()}
+                      style:visibility="hidden"
+                      {@attach showScrollControl(true)}
+                      onclick={event => scrollToStart(event.currentTarget, true)}
+                    >
+                      <ArrowUpIcon class="size-4" aria-hidden="true" />
+                    </button>
+                  {/if}
+                </div>
+              {/if}
+              {#if showSkeleton && shown.includes(locale)}
+                <div
+                  class="absolute inset-0 grid min-h-[42px] items-center gap-2 {!stickyHeader &&
+                  locale !== shown[0]
+                    ? 'grid-cols-[2.5rem_minmax(0,1fr)_2rem]'
+                    : 'grid-cols-[minmax(0,1fr)_2rem]'}"
+                  data-profile-skeleton-row
+                  style:left={gutter ? '3rem' : undefined}
+                >
+                  {#if !stickyHeader && locale !== shown[0]}
                     <span
-                      class="text-muted-foreground inline-flex font-mono text-xs leading-[22px]"
+                      class="text-muted-foreground text-center font-mono text-xs leading-[22px]"
                       >{shortLocaleLabel(locale)}</span
                     >
-                    {#if policyField}
-                      <!-- Keep the return control below the label without adding row height. -->
-                      <button
-                        type="button"
-                        class="text-muted-foreground hover:text-foreground hover:bg-muted/50 focus-visible:outline-primary absolute top-full left-1/2 inline-flex size-7 -translate-x-1/2 items-center justify-center rounded-md focus-visible:outline-2 focus-visible:outline-offset-2"
-                        aria-label={`${m.scroll_to_top()}: ${label} (${name(locale)})`}
-                        title={m.scroll_to_top()}
-                        style:visibility="hidden"
-                        {@attach showScrollControl(true)}
-                        onclick={event => scrollToStart(event.currentTarget, true)}
-                      >
-                        <ArrowUpIcon class="size-4" aria-hidden="true" />
-                      </button>
-                    {/if}
-                  </div>
-                {/if}
-                {#if showSkeleton && shown.includes(locale)}
-                  <div
-                    class="absolute inset-0 grid min-h-[42px] items-center gap-2 {!stickyHeader &&
-                    locale !== shown[0]
-                      ? 'grid-cols-[2.5rem_minmax(0,1fr)_2rem]'
-                      : 'grid-cols-[minmax(0,1fr)_2rem]'}"
-                    data-profile-skeleton-row
-                    style:left={gutter ? '3rem' : undefined}
-                  >
-                    {#if !stickyHeader && locale !== shown[0]}
-                      <span
-                        class="text-muted-foreground text-center font-mono text-xs leading-[22px]"
-                        >{shortLocaleLabel(locale)}</span
-                      >
-                    {/if}
-                    <div class="min-w-0 pr-9 pl-3">
-                      <Skeleton class={field === 'title' ? 'h-4 w-2/3' : 'h-4 w-4/5'} />
-                    </div>
-                    <div class="flex justify-center">
-                      <Skeleton class="size-4 rounded-full" />
-                    </div>
-                  </div>
-                {/if}
-                {#if field === 'title' &&
-                  titleSource &&
-                  locale !== shown[0] &&
-                  shown.includes(locale) &&
-                  !showSkeleton}
-                  <div class="mb-2 flex min-w-0">{@render titleSource(locale)}</div>
-                {/if}
-                <!-- Preserve actual field geometry, including wrapped content, beneath the skeleton. -->
-                <div
-                  class="min-w-0 [&[data-missing-translation=true]_input]:outline [&[data-missing-translation=true]_input]:outline-1 [&[data-missing-translation=true]_input]:outline-red-600/50 [&[data-missing-translation=true]_textarea]:outline [&[data-missing-translation=true]_textarea]:outline-1 [&[data-missing-translation=true]_textarea]:outline-red-600/50 {showSkeleton
-                    ? 'invisible [&_*]:invisible!'
-                    : ''}"
-                  data-missing-translation={(hubReview &&
-                    reviewStarted &&
-                    !hasProfileText(values[contentFormKey(locale)]?.[field]) &&
-                    missing.some(
-                      item => item.field === field && item.locale === locale,
-                    )) ||
-                    undefined}
-                  data-translation-cell={`${locale}:${field}`}
-                  aria-hidden={showSkeleton}
-                  inert={loading}
-                >
-                  {#if proposal &&
-                    !hasProfileText(publishedProfileText(values, locale, field))}
-                    {#if hubReview}
-                      <TranslationSuggestion
-                        value={proposal.text}
-                        multiline={[
-                          'description',
-                          'privacyPolicy',
-                          'termsOfService',
-                          'subscriptionBenefits',
-                        ].includes(field)}
-                        markdown={field === 'description' ||
-                          field === 'privacyPolicy' ||
-                          field === 'termsOfService'}
-                        label={`${label} · ${name(locale)} · ${m.translation_hub_suggestion()}`}
-                        prefix={stickyHeader || locale === shown[0]
-                          ? ''
-                          : shortLocaleLabel(locale)}
-                        onChange={text => {
-                          proposals = {
-                            ...proposals,
-                            [`${locale}:${field}`]: { ...proposal, text },
-                          }
-                        }}
-                        onAccept={edited => acceptProposal(field, locale, edited)}
-                        onReject={() => {
-                          const key = `${locale}:${field}`
-                          dismissed = { ...dismissed, [key]: true }
-                          const next = { ...proposals }
-                          delete next[key]
-                          proposals = next
-                        }}
-                      />
-                    {:else}
-                      <FormI18nInlineRow
-                        value={proposal.text}
-                        label={`${label} · ${name(locale)} · AI suggestion`}
-                        prefix={stickyHeader || locale === shown[0]
-                          ? ''
-                          : shortLocaleLabel(locale)}
-                        multiline={field === 'description' ||
-                          field === 'privacyPolicy' ||
-                          field === 'termsOfService'}
-                        editable={isEditing}
-                        showVerification={false}
-                        renderHtml={false}
-                        attrs={{
-                          oninput: (event: Event) => {
-                            proposals = {
-                              ...proposals,
-                              [`${locale}:${field}`]: {
-                                ...proposal,
-                                text: (event.currentTarget as HTMLInputElement).value,
-                              },
-                            }
-                          },
-                        }}
-                        issues={undefined}
-                        required={false}
-                        onStart={() => {
-                          beforeProposalEdit = {
-                            key: `${locale}:${field}`,
-                            text: proposal.text,
-                          }
-                          translator.touch(locale, field)
-                        }}
-                        onCancel={() => {
-                          if (beforeProposalEdit?.key === `${locale}:${field}`)
-                            proposals = {
-                              ...proposals,
-                              [`${locale}:${field}`]: {
-                                ...proposal,
-                                text: beforeProposalEdit.text,
-                              },
-                            }
-                        }}
-                        onClear={() => {
-                          const next = { ...proposals }
-                          delete next[`${locale}:${field}`]
-                          proposals = next
-                        }}
-                      />
-                      <button
-                        type="button"
-                        class="text-primary my-1 rounded px-3 py-1 text-xs"
-                        onclick={() => acceptProposal(field, locale)}
-                      >
-                        {m.translation_review_accept()}
-                      </button>
-                    {/if}
                   {/if}
-                  <div
-                    hidden={Boolean(
-                      proposal &&
-                        !hasProfileText(publishedProfileText(values, locale, field)),
-                    )}
-                  >
-                    <!-- Acceptance reveals a fresh preview, not an editor left active behind the proposal. -->
-                    {#key Boolean(
-                      proposal &&
-                        !hasProfileText(publishedProfileText(values, locale, field)),
-                    )}
-                      {@render children(
-                        field,
-                        locale,
-                        () => translator.touch(locale, field),
-                        stickyHeader || locale === shown[0]
-                          ? ''
-                          : shortLocaleLabel(locale),
-                        editorTranslationActions,
-                      )}
-                    {/key}
+                  <div class="min-w-0 pr-9 pl-3">
+                    <Skeleton class={field === 'title' ? 'h-4 w-2/3' : 'h-4 w-4/5'} />
+                  </div>
+                  <div class="flex justify-center">
+                    <Skeleton class="size-4 rounded-full" />
                   </div>
                 </div>
+              {/if}
+              {#if field === 'title' &&
+                titleSource &&
+                locale !== shown[0] &&
+                !showSkeleton}
+                <div class="mb-2 flex min-w-0">{@render titleSource(locale)}</div>
+              {/if}
+              <!-- Preserve actual field geometry, including wrapped content, beneath the skeleton. -->
+              <div
+                class="min-w-0 [&[data-missing-translation=true]_input]:outline [&[data-missing-translation=true]_input]:outline-1 [&[data-missing-translation=true]_input]:outline-red-600/50 [&[data-missing-translation=true]_textarea]:outline [&[data-missing-translation=true]_textarea]:outline-1 [&[data-missing-translation=true]_textarea]:outline-red-600/50 {showSkeleton
+                  ? 'invisible [&_*]:invisible!'
+                  : ''}"
+                data-missing-translation={(hubReview &&
+                  reviewStarted &&
+                  !hasProfileText(values[contentFormKey(locale)]?.[field]) &&
+                  missing.some(
+                    item => item.field === field && item.locale === locale,
+                  )) ||
+                  undefined}
+                data-translation-cell={`${locale}:${field}`}
+                aria-hidden={showSkeleton}
+                inert={loading}
+              >
+                {#if proposal &&
+                  !hasProfileText(publishedProfileText(values, locale, field))}
+                  {#if hubReview}
+                    <TranslationSuggestion
+                      copied={Boolean(proposal?.copied)}
+                      value={proposal.text}
+                      multiline={[
+                        'description',
+                        'privacyPolicy',
+                        'termsOfService',
+                        'subscriptionBenefits',
+                      ].includes(field)}
+                      markdown={field === 'description' ||
+                        field === 'privacyPolicy' ||
+                        field === 'termsOfService'}
+                      label={`${label} · ${name(locale)} · ${proposal.copied ? m.translation_hub_copy_english() : m.translation_hub_suggestion()}`}
+                      prefix={stickyHeader || locale === shown[0]
+                        ? ''
+                        : shortLocaleLabel(locale)}
+                      onChange={text => {
+                        proposals = {
+                          ...proposals,
+                          [`${locale}:${field}`]: { ...proposal, text },
+                        }
+                      }}
+                      onAccept={edited => acceptProposal(field, locale, edited)}
+                      onReject={() => {
+                        const key = `${locale}:${field}`
+                        dismissed = { ...dismissed, [key]: true }
+                        const next = { ...proposals }
+                        delete next[key]
+                        proposals = next
+                      }}
+                    />
+                  {:else}
+                    <FormI18nInlineRow
+                      value={proposal.text}
+                      label={`${label} · ${name(locale)} · AI suggestion`}
+                      prefix={stickyHeader || locale === shown[0]
+                        ? ''
+                        : shortLocaleLabel(locale)}
+                      multiline={field === 'description' ||
+                        field === 'privacyPolicy' ||
+                        field === 'termsOfService'}
+                      editable={isEditing}
+                      showVerification={false}
+                      renderHtml={false}
+                      attrs={{
+                        oninput: (event: Event) => {
+                          proposals = {
+                            ...proposals,
+                            [`${locale}:${field}`]: {
+                              ...proposal,
+                              text: (event.currentTarget as HTMLInputElement).value,
+                            },
+                          }
+                        },
+                      }}
+                      issues={undefined}
+                      required={false}
+                      onStart={() => {
+                        beforeProposalEdit = {
+                          key: `${locale}:${field}`,
+                          text: proposal.text,
+                        }
+                        translator.touch(locale, field)
+                      }}
+                      onCancel={() => {
+                        if (beforeProposalEdit?.key === `${locale}:${field}`)
+                          proposals = {
+                            ...proposals,
+                            [`${locale}:${field}`]: {
+                              ...proposal,
+                              text: beforeProposalEdit.text,
+                            },
+                          }
+                      }}
+                      onClear={() => {
+                        const next = { ...proposals }
+                        delete next[`${locale}:${field}`]
+                        proposals = next
+                      }}
+                    />
+                    <button
+                      type="button"
+                      class="text-primary my-1 rounded px-3 py-1 text-xs"
+                      onclick={() => acceptProposal(field, locale)}
+                    >
+                      {m.translation_review_accept()}
+                    </button>
+                  {/if}
+                {/if}
+                <div
+                  hidden={Boolean(
+                    proposal &&
+                      !hasProfileText(publishedProfileText(values, locale, field)),
+                  )}
+                >
+                  <!-- Acceptance reveals a fresh preview, not an editor left active behind the proposal. -->
+                  {#key Boolean(
+                    proposal &&
+                      !hasProfileText(publishedProfileText(values, locale, field)),
+                  )}
+                    {@render children(
+                      field,
+                      locale,
+                      () => translator.touch(locale, field),
+                      stickyHeader || locale === shown[0]
+                        ? ''
+                        : shortLocaleLabel(locale),
+                      editorTranslationActions,
+                    )}
+                  {/key}
+                </div>
               </div>
-            </div>
+            </LocaleRow>
           {/each}
         </div>
         {#if !titleSource &&

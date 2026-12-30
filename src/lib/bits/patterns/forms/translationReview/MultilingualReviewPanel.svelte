@@ -22,6 +22,7 @@ $effect(() => {
 {#if review.open}
   <TranslationReviewDialog
     form={review.form}
+    canCopyEnglish={review.canCopyEnglish}
     busy={review.busy}
     completed={review.completed}
     total={review.total}

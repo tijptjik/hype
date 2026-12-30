@@ -33,6 +33,7 @@
   "translation_hub_reject": "Reject translation",
   "translation_hub_working": "Translating…",
   "translation_hub_nearest": "Translate from nearest language",
+  "translation_hub_copy_english": "Copy from English",
   "translation_hub_english": "Translate from English",
   "translation_hub_missing": "Some translations are missing. Suggested translations are provided in the highlighted fields. Translate the remaining empty fields, review the suggestions, then accept all.",
   "translation_hub_title": "Missing translations",

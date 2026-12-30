@@ -364,6 +364,7 @@ $effect(() => {
 <span bind:this={reviewAnchor} aria-hidden="true"></span>
 {#if reviewOpen && hubReview}
   <TranslationReviewDialog
+    canCopyEnglish={reviewMembers.some(member => member.englishAvailable?.())}
     details={reviewMembers.flatMap(member => member.details?.() ?? [])}
     form={reviewAnchor?.closest('form')}
     busy={reviewBusy}

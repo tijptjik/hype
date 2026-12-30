@@ -705,6 +705,7 @@ async function finishReview(accept: boolean): Promise<void> {
 </section>
 {#if reviewOpen}
   <TranslationReviewDialog
+    canCopyEnglish={reviewMembers.some(member => member.englishAvailable?.())}
     form={reviewAnchor?.closest('form')}
     busy={reviewBusy}
     completed={reviewCompleted}

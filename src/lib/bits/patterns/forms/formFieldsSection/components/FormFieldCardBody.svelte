@@ -375,6 +375,7 @@ type Proposal = {
   origin: PropertyTranslationOrigin
   target: string
   automatic?: AutomaticTranslation
+  copied?: { source: string; text: string }
   legacyValue?: string
   value: string
   humanVerified?: boolean
@@ -566,6 +567,9 @@ $effect(() => {
 function proposalIsCurrent(proposal: Proposal | undefined): boolean {
   return Boolean(
     proposal?.value.trim() &&
+      (!proposal.copied ||
+        translationText(proposal.origin, proposal.copied.source) ===
+          proposal.copied.text) &&
       (!proposal.automatic ||
         translationText(proposal.origin, proposal.automatic.sourceLocale) ===
           proposal.automatic.sourceText) &&
@@ -593,7 +597,7 @@ function acceptProposal(proposal: Proposal, edited = false): void {
     onUpdateI18n(property.id, proposal.target, proposal.origin.type, proposal.value)
     onUpdateI18n(property.id, proposal.target, `${proposal.origin.type}Gen`, false)
   }
-  proposal.humanVerified = edited
+  proposal.humanVerified = Boolean(proposal.copied) || edited
   proposal.accepted = true
 }
 
@@ -629,7 +633,16 @@ async function generateMissing(
         )
         if (mode === 'english' && source && !source.toLowerCase().startsWith('en'))
           onProgress?.(true)
-        if (source) await translateMissing(source, origin, [target], true)
+        if (source && mode === 'copy-english') {
+          const text = translationText(origin, source)
+          proposals[`${translationKey(origin)}:${target}`] = {
+            origin,
+            target,
+            value: text,
+            copied: { source, text },
+            accepted: false,
+          }
+        } else if (source) await translateMissing(source, origin, [target], true)
         onProgress?.()
       }
       continue
@@ -1249,6 +1262,9 @@ $effect(() => {
   {/each}
   {#if reviewOpen && !reviewGroup}
     <TranslationReviewDialog
+      canCopyEnglish={missingOrigins.some(origin =>
+        getTranslationSources(origin).some(source => source.locale === 'en'),
+      )}
       form={editorRoot?.closest('form')}
       busy={reviewGenerating || translating !== null}
       completed={reviewCompleted}
@@ -1645,6 +1661,7 @@ $effect(() => {
                       translationNeedsReview({ type: field }, locale) &&
                       (getTranslationSources({ type: field }).length > 0 ||
                         Boolean(value.trim()))}
+                    copied={Boolean(proposal?.copied)}
                     proposal={proposal && !proposal.accepted
                       ? proposal.value
                       : undefined}
@@ -1955,6 +1972,7 @@ $effect(() => {
                                       required={false}
                                       {isEditing}
                                       missing={reviewOpen && !valueDisplayText.trim()}
+                                      copied={Boolean(proposal.copied)}
                                       proposal={proposal.value}
                                       onProposal={text => {
                                         proposal.value = text

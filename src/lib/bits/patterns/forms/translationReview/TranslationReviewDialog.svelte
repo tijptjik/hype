@@ -6,6 +6,7 @@ import {
 } from '#lib/forms/translationReview.js'
 import { onMount } from 'svelte'
 import { fly } from 'svelte/transition'
+import CopyIcon from 'virtual:icons/lucide/copy'
 import LanguagesIcon from 'virtual:icons/lucide/languages'
 // I18N
 import { m } from '#lib/i18n.js'
@@ -20,6 +21,7 @@ let {
   busy,
   pending,
   englishAvailable = true,
+  canCopyEnglish = false,
   onGenerate,
   onAccept,
   onSkip,
@@ -34,6 +36,7 @@ let {
   busy: boolean
   pending: boolean
   englishAvailable?: boolean
+  canCopyEnglish?: boolean
   onGenerate: (mode: TranslationSourceMode) => void
   onAccept: () => void
   onSkip: () => void
@@ -200,6 +203,16 @@ onMount(() => {
         >
           <LanguagesIcon class="size-4 shrink-0" />{m.translation_hub_nearest()}
         </button>
+        {#if canCopyEnglish}
+          <button
+            type="button"
+            class="border-border text-foreground hover:bg-muted/50 flex items-center gap-2 rounded-md border bg-transparent px-3 py-2 text-left text-sm disabled:opacity-50"
+            disabled={busy}
+            onclick={() => onGenerate('copy-english')}
+          >
+            <CopyIcon class="size-4 shrink-0" />{m.translation_hub_copy_english()}
+          </button>
+        {/if}
       </div>
     {/if}
     {#if !busy && allReady}

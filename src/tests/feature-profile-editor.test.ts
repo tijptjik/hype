@@ -268,7 +268,7 @@ it('omits only the first displayed locale prefix and relabels rows after reorder
     )[0]
   expect(prefixTrack('ja')).toBe('0rem')
   expect(prefixTrack('en')).toBe('3rem')
-  expect(prefix('en')).toBe('En')
+  expect(prefix('en')).toBe('EN')
 })
 
 it('clears only the chosen field and marks it as manually edited', async () => {
