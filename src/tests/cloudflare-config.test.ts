@@ -43,7 +43,8 @@ describe('Cloudflare application inventory', () => {
     expect(worker.env?.ROUTING_LIMITER).toMatchObject({
       simple: { limit: 30, period: 60 },
     })
-    expect(worker.domains).toHaveLength(5)
+    expect(worker.domains).toHaveLength(target === 'production' ? 6 : 5)
+    expect(worker.domains?.includes('events.hype.hk')).toBe(target === 'production')
     expect(Boolean(worker.env?.PRODUCT_USAGE)).toBe(target === 'production')
     expect(Boolean(worker.env?.REVISION_IMAGES)).toBe(target === 'production')
     expect(worker.workersDev).toBe(false)
