@@ -62,6 +62,7 @@ it.each([false, true])(
       'refreshFeature',
       'finishDraftPlaceLink',
       `
+    const refreshSavedLocation = () => refreshFeature(undefined, { refreshLocation: true });
     let pendingNavigationRestore = { stale: true };
     let hasProgrammaticDirtyChanges = true;
     const draftPlaceSource = { ssId: "selected" };
