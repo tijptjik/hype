@@ -134,7 +134,7 @@ export const searchNearbyDraftLocations = guardedQuery(
 
 /** Load public contacts omitted by the compact search response for one selected Place.
  * @param input Preview identity and release from discovery.
- * @returns Display-only contacts. A stale or unavailable detail keeps the compact preview usable.
+ * @returns Display-only contacts and brands. A stale or unavailable detail keeps the compact preview usable.
  */
 export const getDraftPlaceContacts = guardedQuery(
   z.strictObject({
@@ -149,11 +149,9 @@ export const getDraftPlaceContacts = guardedQuery(
     )
     if (!endpoint.apiKey.trim()) error(503, 'LOCATION_SEARCH_UNAVAILABLE')
     try {
-      const { phoneNumber, emails, websites, socials } = await readSaanSeoiPlacePreview(
-        { ...endpoint, fetch: ctx.event.fetch },
-        input,
-      )
-      return { phoneNumber, emails, websites, socials }
+      const { phoneNumber, emails, websites, socials, brands } =
+        await readSaanSeoiPlacePreview({ ...endpoint, fetch: ctx.event.fetch }, input)
+      return { phoneNumber, emails, websites, socials, brands }
     } catch {
       return null
     }

@@ -1983,12 +1983,9 @@ it('previews on repeated Enter and requires the explicit location action', async
   await fireEvent.keyDown(input, { key: 'Enter' })
   expect(document.activeElement).toBe(result)
   expect(screen.getByRole('button', { name: 'Use this location' })).toBeTruthy()
-  for (const text of [
-    '+85223456789',
-    'gallery@example.org',
-    'https://example.org',
-    'https://social.example.org/gallery',
-  ])
+  for (const text of ['+85223456789', 'https://social.example.org/gallery'])
+    expect(screen.queryByText(text)).toBeNull()
+  for (const text of ['gallery@example.org', 'https://example.org'])
     expect(screen.getByText(text)).toBeTruthy()
   expect(onSelect).not.toHaveBeenCalled()
   await fireEvent.keyDown(result, { key: 'Enter', repeat: true })

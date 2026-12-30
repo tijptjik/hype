@@ -2805,6 +2805,7 @@ function handleResultTab(event: KeyboardEvent, index: number): void {
                 {#if selected?.id === result.id &&
                   (selectedContacts?.current || result.contacts)}
                   <LocationContactPreview
+                    result
                     contacts={selectedContacts?.current ?? result.contacts}
                   />
                 {/if}

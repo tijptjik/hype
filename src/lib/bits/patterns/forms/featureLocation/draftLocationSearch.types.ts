@@ -26,7 +26,9 @@ export type DraftLocationSearchResult = {
   names: Record<string, string>
   /** Record provenance for search presentation, independent of Feature association intent. */
   recordMode?: 'manual' | 'unlinked' | 'linked'
-  contacts?: Pick<LocationFacts, 'phoneNumber' | 'emails' | 'websites' | 'socials'>
+  contacts?: Pick<LocationFacts, 'phoneNumber' | 'emails' | 'websites' | 'socials'> & {
+    brands?: LocationFacts['brands']
+  }
   taxonomyLabel?: string
   source?: { ssId: string; resourceReleaseId: string }
   buildingSource?: { id: string; release: string; addressId?: string }

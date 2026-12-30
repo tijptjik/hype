@@ -36,15 +36,16 @@ export type AssociationSearchResult = {
 export function previewContacts(
   facts: NonNullable<DraftLocationSearchResult['contacts']>,
 ): DraftLocationSearchResult['contacts'] {
-  const { phoneNumber, emails, websites, socials } = facts
+  const { phoneNumber, emails, websites, socials, brands } = facts
   if (
+    !brands?.length &&
     !phoneNumber?.length &&
     !emails?.length &&
     !websites?.length &&
     !Object.keys(socials ?? {}).length
   )
     return undefined
-  return { phoneNumber, emails, websites, socials }
+  return { phoneNumber, emails, websites, socials, brands }
 }
 
 /** Match partial localized names inside the original 100 metre circle; never infer identity.

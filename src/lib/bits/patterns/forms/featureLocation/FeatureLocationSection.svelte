@@ -1362,7 +1362,7 @@ async function link(): Promise<void> {
                             m.feature_location_address_missing()}</span
                         >
                         {#if selectedRow === row.id && row.source}
-                          <LocationContactPreview contacts={row.facts} />
+                          <LocationContactPreview result contacts={row.facts} />
                         {/if}
                         {#if row.evidence.addressAgreement >= 0.2}
                           <span class="text-primary mt-1 block text-xs"

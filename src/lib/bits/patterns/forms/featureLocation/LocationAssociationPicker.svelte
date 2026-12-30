@@ -1068,6 +1068,7 @@ function accept(manual = false): void {
     address,
     source: target?.source,
     identity: target?.identity,
+    contacts: target?.contacts,
     buildingSource: target?.buildingSource,
     // Using a record retains its identity even when the Feature pin is adjusted.
     localKind: target?.source ? undefined : selectedKind,
@@ -2083,7 +2084,7 @@ const nameHelpId = $props.id()
                       >{getAddressDisplay(row.address, getLocaleKey())}</span
                     >
                     {#if row.contacts}
-                      <LocationContactPreview contacts={row.contacts} />
+                      <LocationContactPreview result contacts={row.contacts} />
                     {/if}
                   </span><span
                     class="grid shrink-0 justify-items-end gap-1 text-right"

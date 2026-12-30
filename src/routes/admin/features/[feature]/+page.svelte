@@ -231,6 +231,11 @@ import {
   getFeatureDetachedBrands,
 } from '#lib/api/location.remote.js'
 import {
+  getLocation,
+  getSharedLocationIdBySource,
+} from '#lib/api/locationDirectory.remote.js'
+import { getDraftPlaceContacts } from '#lib/api/draftLocation.remote.js'
+import {
   addressBuildingNames,
   addressLocationNames,
   localIdentityFromAddress,
@@ -322,7 +327,10 @@ import ImageWorkspaceSkeleton from '#lib/bits/patterns/images/ImageWorkspaceSkel
 // TYPES
 import type { LocationSearchMarker } from '#lib/locations/searchPresentation.js'
 import type { Point } from 'geojson'
-import type { DraftLocationSearchProgress } from '#lib/bits/patterns/forms/featureLocation/draftLocationSearch.types.js'
+import type {
+  DraftLocationSearchProgress,
+  DraftLocationSearchResult,
+} from '#lib/bits/patterns/forms/featureLocation/draftLocationSearch.types.js'
 
 import type { FacetType } from '#lib/context/facets.js'
 import type { HeaderTransitionSnapshot } from '#lib/client/services/formHeader.types.js'
@@ -1106,6 +1114,32 @@ let draftPlaceSource = $state<{
   resourceReleaseId: string
   nameMode?: 'independent' | 'inherit'
 } | null>(null)
+// Preview the selected establishment without writing its facts into the Feature form.
+let pendingContacts = $state<DraftLocationSearchResult['contacts']>()
+const pendingEstablishment = $derived(
+  Boolean(
+    draftPlaceSource || (draftLocalKind === 'establishment' && draftAddressIdentity),
+  ),
+)
+// Prefer the same organisation-resolved facts that the saved association will inherit.
+const pendingDirectoryId = $derived(
+  draftPlaceSource && isLocationFacet
+    ? getSharedLocationIdBySource({ ssId: draftPlaceSource.ssId }).current
+    : undefined,
+)
+const pendingDirectory = $derived.by(() =>
+  pendingDirectoryId && organisationIdValue
+    ? getLocation({ id: pendingDirectoryId, organisationId: organisationIdValue })
+    : null,
+)
+const placeDetails = $derived(
+  draftPlaceSource && isLocationFacet
+    ? getDraftPlaceContacts({
+        ssId: draftPlaceSource.ssId,
+        resourceReleaseId: draftPlaceSource.resourceReleaseId,
+      })
+    : null,
+)
 let pendingPlaceLink = $state<{
   replacementLocationId?: string
   replacementRevision?: string
@@ -1367,12 +1401,14 @@ function selectDraftLocation(result: {
   }
   buildingSource?: BuildingSource
   identity?: { locationId: string; revisionId: string }
+  contacts?: DraftLocationSearchResult['contacts']
   associationConfirmed?: boolean
 }): void {
   reviewedLocation = undefined
   featureVisualSection?.restoreAfterFit(320)
   draftAccessibility = undefined
   draftAddressIdentity = result.identity
+  pendingContacts = result.contacts
   const previousSelection = draftSelectionBefore
   // Catalogue buildings supply address evidence, so persist a local building without a Places import.
   draftCatalogueBuilding =
@@ -6335,6 +6371,22 @@ async function refreshLocationSource(): Promise<void> {
                     />
                   {/if}
                 {/snippet}
+                {#snippet pendingContactFields()}
+                  {@const details =
+                    pendingDirectory?.current?.facts ??
+                    placeDetails?.current ??
+                    pendingContacts}
+                  {#if details}
+                    {#key details}
+                      <LocationBrands
+                        brands={details.brands ?? []}
+                        originals={pendingDirectory?.current?.sharedFacts?.brands ??
+                          details.brands}
+                      />
+                      <LocationCommunications value={details} isEditing={false} />
+                    {/key}
+                  {/if}
+                {/snippet}
                 {#snippet savedContactFields(translations: boolean)}
                   {#if acceptedNameSource?.current?.kind === 'establishment'}
                     {#if isEditing}
@@ -6518,12 +6570,13 @@ async function refreshLocationSource(): Promise<void> {
                   acceptedNameSource?.current
                     ? (acceptedNameSource.current.addressOverrideFields ?? {})
                     : undefined}
-                  afterAccessibility={!isNewFeatureRef &&
-                  draftLocalKind !== 'establishment' &&
-                  draftLocalKind !== 'service_point' &&
-                  acceptedNameSource?.current?.kind === 'establishment'
-                    ? savedContactFields
-                    : undefined}
+                  afterAccessibility={pendingEstablishment
+                    ? pendingContactFields
+                    : !isNewFeatureRef &&
+                        !draftLocalKind &&
+                        acceptedNameSource?.current?.kind === 'establishment'
+                      ? savedContactFields
+                      : undefined}
                   locationKind={locationKind ?? draftLocalKind}
                   {accessibilityLocationId}
                   accessibilityDraft={isNewFeatureRef
@@ -6699,6 +6752,7 @@ async function refreshLocationSource(): Promise<void> {
                       updateFeatureData(
                         ({ locationPolicyEdit: _prior, ...data }) => data,
                       )
+                    pendingContacts = result.contacts
                     draftReplacementLocationId = previousLocationId
                     // An explicit opt-out creates a private manual record with no provider identity.
                     const manual =
