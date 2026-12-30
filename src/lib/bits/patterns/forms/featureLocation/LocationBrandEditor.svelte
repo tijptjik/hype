@@ -9,7 +9,7 @@ import {
   getLinkedFields,
   getLocationParts,
 } from '../linkedFields/linkedFields.svelte.js'
-import ResetIcon from 'virtual:icons/lucide/rotate-ccw'
+import { normalizeContentLocale } from '#lib/content-locales/model.js'
 import LocationValueAction from './LocationValueAction.svelte'
 import { equalLocationValue } from '#lib/locations/baseline.js'
 import TagIcon from 'virtual:icons/lucide/tag'
@@ -66,12 +66,21 @@ const supplied = $derived(
 )
 type BrandRow = { value: LocationBrand; original?: LocationBrand; cleared?: boolean }
 let draft = $state<BrandRow[] | undefined>()
+const linked = $derived(Boolean(inline && canInherit && linkedFields))
+const originals = $derived(
+  association.sharedBrands ??
+    (association.brandMode === 'inherit' ? association.effective.brands : []) ??
+    [],
+)
+// Retain a recoverable input even for a persisted empty override.
 const rows = $derived(
   draft ??
-    supplied.map(
-      (value, index): BrandRow => ({
-        value,
+    Array.from(
+      { length: Math.max(supplied.length, linked ? originals.length : 0) },
+      (_, index): BrandRow => ({
+        value: supplied[index] ?? { identifiers: {}, names: { en: '' } },
         original: association.effective.brands?.[index],
+        cleared: !supplied[index],
       }),
     ),
 )
@@ -91,16 +100,35 @@ function stage(next: BrandRow[]): void {
   const value = next.filter(row => populated(row.value)).map(row => row.value)
   if (!equalLocationValue(value, supplied)) change({ mode: 'override', value })
 }
+/** Restore one localized name, retaining edits to other languages and brands. */
+function restoreName(index: number, locale: string): void {
+  const next = [...rows]
+  const row = next[index]
+  const source = originals[index]
+  const names = row.cleared ? ({} as LocationBrand['names']) : { ...row.value.names }
+  const matches = (tag: string) => (normalizeContentLocale(tag) ?? tag) === locale
+  for (const key of Object.keys(names)) if (matches(key)) delete names[key]
+  const original = Object.entries(source?.names ?? {}).find(([key]) => matches(key))
+  if (original) names[original[0]] = original[1]
+  const value = { ...(row.cleared && source ? source : row.value), names }
+  next[index] = { ...row, value, cleared: !populated(value) }
+  const kept = next.filter(item => populated(item.value)).map(item => item.value)
+  if (equalLocationValue(kept, originals)) {
+    draft = undefined
+    if (owned && linkedFields?.transfer) linkedFields.transfer.toggle('brands')
+    else change({ mode: 'inherit' })
+  } else stage(next)
+}
 function act(index: number, action: 'reset' | 'clear' | 'remove'): void {
   const next = [...rows]
   const row = next[index]
-  if (action === 'remove') next.splice(index, 1)
+  if (action === 'remove' && !(linked && originals[index])) next.splice(index, 1)
   else if (action === 'reset' && row.original)
     next[index] = { ...row, value: row.original, cleared: false }
   else
     next[index] = {
       ...row,
-      value: { identifiers: {}, names: { en: '' } },
+      value: { ...row.value, names: {} },
       cleared: true,
     }
   stage(next)
@@ -193,26 +221,10 @@ $effect(() => {
           changed={false}
           onAction={dismissBrands}
         />
-      {:else if inline &&
-        isEditing &&
-        linkedFields &&
-        !linkedFields.transfer?.owned('brands')}
-        <button
-          type="button"
-          aria-label={m.location_brand_reset()}
-          title={m.location_brand_reset()}
-          class="text-muted-foreground hover:text-primary inline-flex size-8 items-center justify-center rounded-md opacity-0 group-focus-within/value:opacity-100 group-hover/value:opacity-100"
-          onclick={() => {
-            draft = undefined
-            change(canInherit ? { mode: 'inherit' } : { mode: 'clear' })
-          }}
-        >
-          <ResetIcon class="size-4" aria-hidden="true" />
-        </button>
       {/if}
     </h3>
     {#if owned}
-      <LocationTransfer field="brands" />
+      <LocationTransfer field="brands" showReset={false} />
     {/if}
     <LinkedFieldToggle field="brands" label={m.location_brand_title()} />
   </div>
@@ -241,7 +253,11 @@ $effect(() => {
   {/if}
   {#if restoring}
     {#if association.sharedBrands?.length}
-      <LocationBrands hideHeading brands={association.sharedBrands} />
+      <LocationBrands
+        hideHeading
+        multilingual={translations}
+        brands={association.sharedBrands}
+      />
     {:else}
       <span class="text-muted-foreground text-sm">{m.feature_title_no_value()}</span>
     {/if}
@@ -255,24 +271,31 @@ $effect(() => {
           <LocationLocaleField
             label={m.field_name()}
             value={brand.names}
-            originalNames={association.sharedBrands?.[index]?.names}
+            originalNames={originals[index]?.names}
+            onRestoreName={linked ? locale => restoreName(index, locale) : undefined}
+            restoreDisabled={Boolean(owned && !linkedFields?.transfer?.canRelease())}
             {localeState}
             {translations}
             disabled={!isEditing}
             onChange={names => rename(index, names)}
-          />
+          >
+            {#snippet rowAction()}
+              {#if isEditing && !(linked && originals[index] && !populated(brand))}
+                <LocationValueAction
+                  label={m.location_brand_heading() + ' ' + (index + 1)}
+                  populated={populated(brand)}
+                  changed={Boolean(
+                    !linked &&
+                      rows[index].original &&
+                      !equalLocationValue(brand, rows[index].original),
+                  )}
+                  cleared={rows[index].cleared}
+                  onAction={action => act(index, action)}
+                />
+              {/if}
+            {/snippet}
+          </LocationLocaleField>
         </div>
-        {#if isEditing}
-          <LocationValueAction
-            label={m.location_brand_heading() + ' ' + (index + 1)}
-            populated={populated(brand)}
-            changed={Boolean(
-              rows[index].original && !equalLocationValue(brand, rows[index].original),
-            )}
-            cleared={rows[index].cleared}
-            onAction={action => act(index, action)}
-          />
-        {/if}
       </div>
     {/each}
     {#if isEditing}

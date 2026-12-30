@@ -14,16 +14,19 @@ let {
   brands,
   originals,
   hideHeading = false,
+  multilingual = false,
   location,
 }: {
   originals?: LocationBrand[]
   brands: LocationBrand[]
   hideHeading?: boolean
+  multilingual?: boolean
   location?: { brandId?: string | null; organisationId?: string | null }
 } = $props()
 const names = $derived(
   brands.flatMap((brand, index) => {
     const rows = locationNameRows(brand.names, getLocaleKey())
+    if (multilingual) return rows.map(row => ({ row, brand, index }))
     const row =
       rows.find(row => row.current) ?? rows.find(row => row.locale === 'en') ?? rows[0]
     return row ? [{ row, brand, index }] : []

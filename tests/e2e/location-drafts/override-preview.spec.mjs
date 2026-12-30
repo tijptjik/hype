@@ -120,7 +120,27 @@ test('Brands keeps one section heading with reset, share and undo', async ({
   await expect(page.getByText('Brands', { exact: true })).toHaveCount(1)
   await expect(brands.getByRole('heading').locator('svg')).toBeVisible()
   await expect(brands).toHaveCSS('border-top-width', '1px')
+  await expect(brands.locator('h3 [data-restore=brands]')).toHaveCount(0)
+  const label = brands.locator('[data-locale-value]').first()
+  const dot = label.locator('[data-original-field=brand]')
   const reset = brands.locator('[data-restore=brands]')
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect(dot).toBeVisible()
+    const indicator = await dot.boundingBox()
+    const heading = await label.locator('[data-inline-locale-row]').boundingBox()
+    for (const control of [dot, reset]) {
+      const box = await control.boundingBox()
+      expect(
+        Math.abs(box.y + box.height / 2 - heading.y - heading.height / 2),
+      ).toBeLessThan(2)
+      expect(box.x).toBeGreaterThanOrEqual(heading.x + heading.width - 1)
+    }
+    expect(indicator.y + indicator.height).toBeLessThanOrEqual(
+      heading.y + heading.height + 1,
+    )
+    expect(indicator.x + indicator.width).toBeLessThan(width)
+  }
   await reset.click()
   await expect(brands).toContainText('Shared gallery')
   await expect(page.getByText('Brands', { exact: true })).toHaveCount(1)
@@ -128,4 +148,21 @@ test('Brands keeps one section heading with reset, share and undo', async ({
   await brands.locator('[data-propagate=brands]').click()
   await brands.locator('[data-undo=brands]').click()
   await expect(reset).toBeVisible()
+
+  await page.goto('/__brands.html#localized')
+  await page.reload()
+  await page.setViewportSize({ width: 390, height: 900 })
+  await expect(reset).toHaveCount(2)
+  const english = brands.locator('[data-locale-value=en]')
+  const chinese = brands.locator('[data-locale-value="zh-Hant"]')
+  const box = await english.locator('[data-inline-locale-row]').boundingBox()
+  const clear = await english.locator('[data-value-action=clear]').boundingBox()
+  expect(Math.abs(clear.y + clear.height / 2 - box.y - box.height / 2)).toBeLessThan(2)
+  expect(clear.x + clear.width).toBeLessThanOrEqual(390)
+  await english.locator('[data-restore=brands]').click()
+  await expect(english).toContainText('Shared gallery')
+  await expect(english.locator('[data-original-field=brand]')).toHaveCount(0)
+  await expect(chinese).toContainText('我的畫廊')
+  await chinese.locator('[data-restore=brands]').click()
+  await expect(brands).toContainText('共享畫廊')
 })

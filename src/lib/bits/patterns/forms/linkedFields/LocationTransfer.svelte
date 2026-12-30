@@ -13,11 +13,21 @@ let {
   field,
   locale,
   label,
-}: { field: TransferField; locale?: string; label?: string } = $props()
+  showReset = true,
+}: {
+  field: TransferField
+  locale?: string
+  label?: string
+  showReset?: boolean
+} = $props()
 const editor = getLinkedFields()
 const actions = editor?.transfer
 const pending = $derived(actions?.pending(field, locale))
 const outward = $derived(actions?.sharing(field, locale))
+// A draft already has a destination selector. Do not promote a second, saved value.
+const canPromote = $derived(
+  editor?.canShare() && actions?.canContribute() && !editor.dirty(field),
+)
 const control =
   'border-border bg-muted/40 text-foreground hover:bg-muted focus-visible:outline-primary inline-flex min-h-7 items-center justify-center gap-1 rounded-md border px-1.5 py-1 text-xs font-medium whitespace-nowrap focus-visible:outline-2 disabled:opacity-50'
 const title = $derived(
@@ -73,34 +83,39 @@ const scope = $derived(locale ? title + ' · ' + locale : title)
           <ResetIcon class="size-3.5" aria-hidden="true" />
         </button>
       </div>
-    {:else}
+    {:else if showReset || pending || canPromote}
       <fieldset
         aria-label={scope}
         data-transfer-controls
         class="inline-flex max-w-full min-w-0 items-center gap-1"
       >
-        <button
-          type="button"
-          disabled={!actions.canRelease()}
-          data-restore={field}
-          aria-label={(pending ? m.linked_undo_address() : m.linked_restore()) +
-            ' · ' +
-            scope}
-          title={pending
-            ? m.linked_undo_address()
-            : m.linked_restore() + ' · ' + m.linked_source_rule()}
-          aria-pressed={pending}
-          class={control}
-          onclick={() => actions?.toggle(field, locale)}
-        >
-          {#if pending}
-            <UndoIcon class="size-3.5" aria-hidden="true" />
-          {:else}
-            <ResetIcon class="size-3.5" aria-hidden="true" />
-          {/if}
-          {pending ? m.linked_transfer_undo() : m.forms__reset()}
-        </button>
-        {#if !pending && editor.canShare() && actions.canContribute()}
+        {#if showReset || pending}
+          <button
+            type="button"
+            disabled={!actions.canRelease()}
+            data-restore={field}
+            aria-label={(pending ? m.linked_undo_address() : m.linked_restore()) +
+              ' · ' +
+              scope}
+            title={pending
+              ? m.linked_undo_address()
+              : m.linked_restore() + ' · ' + m.linked_source_rule()}
+            aria-pressed={pending}
+            class={control}
+            onclick={() => actions?.toggle(field, locale)}
+          >
+            {#if pending}
+              <UndoIcon class="size-3.5" aria-hidden="true" />
+            {:else}
+              <ResetIcon class="size-3.5" aria-hidden="true" />
+            {/if}
+            <span
+              class={field === 'names' ? 'hidden @min-[20rem]/name:inline' : undefined}
+              >{pending ? m.linked_transfer_undo() : m.forms__reset()}</span
+            >
+          </button>
+        {/if}
+        {#if !pending && canPromote}
           <button
             type="button"
             data-propagate={field}
@@ -109,11 +124,19 @@ const scope = $derived(locale ? title + ' · ' + locale : title)
             class={control}
             onclick={() => actions?.toggle(field, locale, true)}
           >
-            <SaveIcon class="size-3.5" aria-hidden="true" />{m.forms__save()}
+            <SaveIcon class="size-3.5" aria-hidden="true" /><span
+              class={field === 'names' ? 'hidden @min-[20rem]/name:inline' : undefined}
+              >{m.forms__save()}</span
+            >
           </button>
         {/if}
         {#if !pending}
-          <span aria-hidden="true" class="text-muted-foreground ml-0.5 leading-tight"
+          <span
+            aria-hidden="true"
+            class={[
+              'text-muted-foreground ml-0.5 leading-tight',
+              field === 'names' && 'hidden @min-[30rem]/name:inline',
+            ]}
             >{m.linked_transfer_suffix()}</span
           >
         {/if}

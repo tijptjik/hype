@@ -35,11 +35,17 @@ source.authored = {
   unit: null,
   unitI18n: {},
 }
+const localized = location.hash === '#localized'
 const facts: LocationFacts = {
   names: { en: 'Library' },
   phoneNumber: ['+85223456789'],
   websites: ['https://example.org'],
-  brands: [{ identifiers: {}, names: { en: 'Shared gallery' } }],
+  brands: [
+    {
+      identifiers: {},
+      names: { en: 'Shared gallery', ...(localized ? { 'zh-hant': '共享畫廊' } : {}) },
+    },
+  ],
   location: { geometry: { type: 'Point', coordinates: [114, 22] }, address: source },
 }
 const initial = emptyFeatureAddress()
@@ -54,7 +60,12 @@ const overrides: FeatureLocationOverrides = restored
         scope: 'address',
         value: { ...facts.location, address: initial.source },
       },
-      brands: { mode: 'override', value: [] },
+      brands: {
+        mode: 'override',
+        value: localized
+          ? [{ identifiers: {}, names: { en: 'My gallery', 'zh-hant': '我的畫廊' } }]
+          : [],
+      },
       phoneNumber: { mode: 'override', value: [] },
       websites: { mode: 'override', value: ['https://example.org'] },
     }

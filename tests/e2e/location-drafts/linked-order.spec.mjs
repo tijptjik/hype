@@ -222,7 +222,17 @@ test('linked establishment shows address and mobility before brands and communic
   const website = page.getByRole('textbox', { name: 'Websites 1' })
   await page.getByRole('button', { name: 'example.com', exact: true }).press('Enter')
   await expect(website).toHaveValue('https://example.com')
-  await page.getByRole('button', { name: 'Reset brands' }).click()
+  const section = page.locator('section[aria-label="Brands"]').first()
+  const brand = section.locator('[data-location-locale-field]').first()
+  const resetBrand = brand.locator('[data-locale-value] [data-restore=brands]')
+  await expect(section.getByRole('button', { name: 'Reset brands' })).toHaveCount(0)
+  await expect(resetBrand).toHaveCount(0)
+  await section.locator('[data-value-action=clear]').click()
+  await expect(
+    brand.locator('[data-locale-value] [data-original-field=brand]'),
+  ).toHaveCount(1)
+  await resetBrand.click()
+  await expect(resetBrand).toHaveCount(0)
   await expect(
     page.getByRole('button', { name: 'example.com', exact: true }),
   ).toBeVisible()
