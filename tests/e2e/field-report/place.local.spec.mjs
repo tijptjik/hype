@@ -136,3 +136,65 @@ test('desktop Tab previews a place without starting a draft', async ({ page }) =
   await input.press('Escape')
   await expect(marker).toHaveCount(0)
 })
+
+test('candidate address scrolls only on overflow at desktop and mobile widths', async ({
+  page,
+}) => {
+  test.setTimeout(145000)
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.goto('/', { waitUntil: 'domcontentloaded' })
+  expect((await (await page.request.get('/api/auth/get-session')).json()).user.id).toBe(
+    'hype-local-agent-user',
+  )
+  const input = page.locator('#omni-search-bar')
+  await input.click({ timeout: 50000 })
+  await page.getByRole('button', { name: 'By search' }).click()
+  await input.fill('Bookazine')
+  const candidate = page.locator('[data-place-candidate]')
+  const line = candidate.locator('[data-place-address]')
+  const track = line.locator('.bits-scrollable-text__track')
+  const transform = () => track.evaluate(node => getComputedStyle(node).transform)
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 })
+    for (const [label, overflow] of [
+      ['Oriental Crystal Commercial Building', true],
+      ['G.F, 46 Lyndhurst Terrace', false],
+    ]) {
+      await page
+        .getByRole('button', { name: new RegExp(label, 'i') })
+        .first()
+        .click({ timeout: 20000 })
+      await page.mouse.move(5, 500)
+      await expect(line.locator('[data-overflow]')).toHaveAttribute(
+        'data-overflow',
+        String(overflow),
+      )
+      expect(await line.evaluate(node => node.clientHeight)).toBe(16)
+      const initial = await transform()
+      const controls = () =>
+        candidate.evaluate(node =>
+          [...node.querySelectorAll('strong,button')].map(el => {
+            const r = el.getBoundingClientRect()
+            const bar = node.getBoundingClientRect()
+            return [r.x - bar.x, r.y - bar.y, r.width, r.height]
+          }),
+        )
+      const before = await controls()
+      if (overflow) {
+        await expect.poll(transform, { timeout: 6500 }).not.toBe(initial)
+        await page.screenshot({
+          path: process.env.DEV_RUNNER_ARTIFACTS + '/address-' + width + '.png',
+        })
+        await page.emulateMedia({ reducedMotion: 'reduce' })
+        await expect(track).toHaveCount(0)
+        await expect(line).toHaveText(await line.getAttribute('title'))
+        await page.emulateMedia({ reducedMotion: 'no-preference' })
+      } else {
+        await page.waitForTimeout(3050)
+        expect(await transform()).toBe(initial)
+      }
+      expect(await controls()).toEqual(before)
+      await candidate.getByRole('button', { name: 'Back' }).click()
+    }
+  }
+})

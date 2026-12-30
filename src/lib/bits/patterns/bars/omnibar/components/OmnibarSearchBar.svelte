@@ -1,5 +1,6 @@
 <script lang="ts">
 import { tick, onDestroy, untrack } from 'svelte'
+import { prefersReducedMotion } from 'svelte/motion'
 import { slide } from 'svelte/transition'
 // ACTIONS
 import { fitSearchTray } from '../fitSearchTray'
@@ -10,6 +11,7 @@ import {
   selectOnEnter,
 } from '#lib/actions.js'
 // BITS
+import ScrollableText from '#lib/bits/custom/text/ScrollableText.svelte'
 import Icon from '#lib/bits/custom/icon/Icon.svelte'
 // COMPONENTS
 import OmnibarNavigationArrow from './OmnibarNavigationArrow.svelte'
@@ -44,6 +46,7 @@ let preview = $state.raw<{ rows: PlaceSelection[]; index: number } | null>(null)
 const list = $derived(preview?.rows ?? [])
 const position = $derived(preview?.index ?? 0)
 const candidate = $derived(preview?.rows[preview.index])
+const candidateAddress = $derived(candidate ? display(candidate.addresses) : '')
 let releaseMarker: (() => void) | undefined
 let backButton = $state<HTMLButtonElement>()
 
@@ -210,9 +213,24 @@ function navigateResults(node: HTMLElement): { destroy: () => void } {
         </button>
         <div class="min-w-0 flex-1 px-2 py-2 text-sm break-words" aria-live="polite">
           <strong>{display(candidate.names)}</strong>
-          <div class="text-muted-foreground text-xs">
-            {display(candidate.addresses)}
-          </div>
+          {#if candidateAddress}
+            {#key candidateAddress}
+              <div
+                data-place-address
+                class="text-muted-foreground h-4 min-w-0 text-xs leading-4"
+                title={candidateAddress}
+              >
+                {#if prefersReducedMotion.current}
+                  <span
+                    class="block h-4 [scrollbar-width:none] overflow-x-auto whitespace-nowrap"
+                    >{candidateAddress}</span
+                  >
+                {:else}
+                  <ScrollableText text={candidateAddress} containerClass="h-4" />
+                {/if}
+              </div>
+            {/key}
+          {/if}
         </div>
         <button
           type="button"
