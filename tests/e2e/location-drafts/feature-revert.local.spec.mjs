@@ -1349,9 +1349,7 @@ test('template source badge in Profile', async ({ page }, info) => {
     .click({ timeout: 25000 })
   await expect(badge).toBeVisible()
   const source = page.locator('[data-title-source]:visible').first()
-  await source
-    .getByRole('button', { name: 'Customize title' })
-    .click({ timeout: 30000 })
+  await source.getByRole('button', { name: 'Use custom' }).click({ timeout: 30000 })
   const custom = source.getByText('Custom', { exact: true })
   await expect(custom).toHaveCSS('text-transform', 'uppercase')
   await expect(custom).toHaveCSS('border-top-width', '1px')

@@ -140,7 +140,6 @@ test('single-language location title stays compact without saving', async ({
     const root = page.locator('[data-feature-profile-editor]:visible').first()
     const title = root.locator('[data-profile-field=title]')
     await expect(title).toBeVisible({ timeout: 60000 })
-    await page.getByRole('button', { name: 'Edit', exact: true }).first().click()
     const toggle = root.getByRole('button', { name: 'Multilingual', exact: true })
     if ((await toggle.getAttribute('aria-expanded')) === 'true') await toggle.click()
     const header = title.locator('[data-profile-field-header]')
@@ -152,14 +151,102 @@ test('single-language location title stays compact without saving', async ({
         return [header, row, el].map(node => node.getBoundingClientRect().height)
       })
     await page.waitForTimeout(500)
+    const alignment = () =>
+      header.evaluate(el => {
+        const label = el.querySelector('h3')!.getBoundingClientRect()
+        const badge = el
+          .querySelector('[data-title-source] > span > span')!
+          .getBoundingClientRect()
+        return [
+          label.y,
+          badge.y + badge.height / 2 - label.y - label.height / 2,
+          badge.x - label.right,
+        ]
+      })
+    // The initial profile map fits once, before the user enters Edit.
+    const visual = page.locator('.bits-feature-editor__visual').first()
+    const mapHeight = () => visual.evaluate(el => el.getBoundingClientRect().height)
+    await expect
+      .poll(
+        async () => {
+          const start = await mapHeight()
+          await page.waitForTimeout(650)
+          return start === (await mapHeight())
+        },
+        { timeout: 20000 },
+      )
+      .toBe(true)
+    const initialMap = await mapHeight()
+    const read = await measure()
+    const offsets = await alignment()
+    await page.getByRole('button', { name: 'Edit', exact: true }).first().click()
+    const checkTitleActions = async () => {
+      const group = header.locator('[data-title-source] > div')
+      await expect(group).toHaveCSS('column-gap', '16px')
+      const actions = group.locator('button, a')
+      await expect(actions).toHaveCount(2)
+      await page.mouse.move(1, 1)
+      for (const action of await actions.all()) {
+        await expect(action.locator('svg')).toBeVisible()
+        await expect(action).toHaveCSS('column-gap', '6px')
+        await expect(action).toHaveCSS('text-transform', 'uppercase')
+        await expect(action).toHaveCSS('text-decoration-line', 'none')
+        await action.hover()
+        await expect(action).toHaveCSS('text-decoration-line', 'underline')
+        await page.mouse.move(1, 1)
+        await action.focus()
+        await page.keyboard.press('Tab')
+        await page.keyboard.press('Shift+Tab')
+        await expect(action).toBeFocused()
+        await expect(action).toHaveCSS('text-decoration-line', 'underline')
+        await action.blur()
+      }
+    }
+    const link = header.getByRole('link', { name: 'Edit template' })
+    if (id === 'elnBook00011') await expect(link).toBeVisible({ timeout: 20000 })
+    await page.waitForTimeout(500)
     const before = await measure()
+    console.log('read/edit', id, read, before, offsets, await alignment())
+    console.log('map heights', initialMap, await mapHeight())
+    expect(await alignment()).toEqual(offsets)
+    expect(Math.abs(offsets[1])).toBeLessThanOrEqual(1)
+    expect(offsets[2]).toBe(8)
+    expect(before).toEqual(read)
+    if (id === 'elnBook00011') {
+      const custom = header.getByRole('button', { name: 'Use custom' })
+      const restore = header.getByRole('button', { name: 'Use template' })
+      await expect(link).toHaveAttribute('href', /template=eln-2027-books-v1/)
+      await checkTitleActions()
+      await custom.click()
+      await expect(link).toHaveCount(0)
+      await expect(custom).toHaveCount(0)
+      const input = title.getByRole('textbox').first()
+      await expect(input).toHaveValue(/visible/i)
+      await input.fill('Unsaved check')
+      await input.press('Enter')
+      await restore.click()
+      await expect(link).toBeVisible()
+      await expect(custom).toBeVisible()
+      await expect(restore).toHaveCount(0)
+      await expect(title.locator('[data-profile-locale]:not([inert])')).toContainText(
+        /visible/i,
+      )
+      await expect(title).not.toContainText('Unsaved check')
+    }
     console.log(id, before, await header.innerText())
     if (id !== 'rx81h67xsLkz') continue
-    await header.getByRole('button', { name: 'Use location name' }).click()
-    await expect(header.getByRole('button', { name: 'Customize title' })).toBeVisible()
+    const actions = header.locator('[data-title-source] button')
+    await expect(actions).toHaveText([/use location/i, /see location/i])
+    await checkTitleActions()
+    await header.getByRole('button', { name: 'Use location' }).click()
+    await expect(actions).toHaveText([/use custom/i, /see location/i])
+    await checkTitleActions()
+    await expect(header.getByRole('button', { name: 'Use custom' })).toBeVisible()
     await page.waitForTimeout(500)
     const after = await measure()
     console.log(id, after, await header.innerText())
     expect(after).toEqual(before)
+    console.log('map heights', initialMap, await mapHeight())
+    expect(await alignment()).toEqual(offsets)
   }
 })

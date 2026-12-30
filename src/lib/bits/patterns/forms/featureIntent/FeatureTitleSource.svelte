@@ -5,6 +5,12 @@ import { tick } from 'svelte'
 import { Dialog } from 'bits-ui'
 // I18N
 import { m } from '#lib/i18n.js'
+// ICONS
+import TemplateIcon from '#lib/bits/custom/icon/TemplateIcon.svelte'
+import LinkIcon from 'virtual:icons/lucide/link'
+import MapPin from 'virtual:icons/lucide/map-pin'
+import Pencil from 'virtual:icons/lucide/pencil'
+import Split from 'virtual:icons/lucide/split'
 // BITS
 import Badge from '#lib/bits/custom/badge/Badge.svelte'
 // COMPONENTS
@@ -15,8 +21,10 @@ import type { FeatureNameRule } from '#lib/features/locationPolicy.js'
 let {
   rule = null,
   scopeId,
+  templateHref,
   locale,
   fromLocation = false,
+  compactActions = false,
   custom = false,
   editable = false,
   required = false,
@@ -26,8 +34,10 @@ let {
 }: {
   rule?: FeatureNameRule | null
   scopeId: string
+  templateHref?: string
   locale: string
   fromLocation?: boolean
+  compactActions?: boolean
   custom?: boolean
   editable?: boolean
   required?: boolean
@@ -41,8 +51,10 @@ const template = $derived(
   Boolean(rule?.registry || rule?.conditions.length || rule?.base === 'feature'),
 )
 const automatic = $derived(!custom && (fromLocation || Boolean(rule)))
+const iconClass =
+  'text-primary hover:bg-muted focus-visible:outline-primary inline-flex size-7 items-center justify-center rounded focus-visible:outline-2 focus-visible:outline-offset-2'
 const actionClass =
-  'text-primary decoration-primary/40 focus-visible:outline-primary rounded py-1 underline underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2'
+  'text-primary decoration-primary/40 focus-visible:outline-primary inline-flex items-center gap-1.5 rounded py-1 text-[10px] font-semibold tracking-wider uppercase underline-offset-4 hover:underline hover:decoration-current focus-visible:underline focus-visible:outline-2 focus-visible:outline-offset-2'
 
 /** Keep the displayed title as an override and immediately enter its inline editor.
  * @param event Click identifying the corresponding language row.
@@ -66,22 +78,50 @@ async function customize(event: MouseEvent): Promise<void> {
     data-title-source
   >
     <span class="text-muted-foreground inline-flex min-h-7 items-center">
-      {#if custom || template}
+      {#if custom || template || fromLocation}
         <Badge
-          text={custom ? m.feature_title_custom() : m.feature_title_from_template()}
+          text={custom
+            ? m.feature_title_custom()
+            : template
+              ? m.feature_title_from_template()
+              : m.feature_name_derived_help()}
           class="mr-1 px-2 py-0.5 text-[10px] tracking-wider"
         />
-        {#if !custom && fromLocation}
+        {#if compactActions && editable && !custom && templateHref}
+          <a
+            href={templateHref}
+            class={iconClass}
+            aria-label={m.feature_title_edit_template()}
+            title={m.feature_title_edit_template()}
+          >
+            <Pencil class="size-4" aria-hidden="true" />
+            <span class="sr-only">{m.feature_title_edit_template()}</span>
+          </a>
+        {:else if editable && fromLocation && !template && compactActions}
+          <button
+            type="button"
+            class={iconClass}
+            aria-label={m.feature_title_go_location()}
+            title={m.feature_title_go_location()}
+            onclick={onLocation}
+          >
+            <LinkIcon class="size-4" aria-hidden="true" />
+          </button>
+        {/if}
+        {#if !custom && template && fromLocation}
           · {m.feature_name_derived_help()}
         {/if}
-      {:else if fromLocation}
-        {m.feature_name_derived_help()}
       {/if}
     </span>
     <div
-      class="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-3 gap-y-1"
+      class="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-4 gap-y-1"
     >
-      {#if template && !rule?.registry}
+      <!-- Registered templates open the permission-checked editor. Legacy rules only have a viewer. -->
+      {#if !compactActions && editable && !custom && templateHref}
+        <a href={templateHref} class={actionClass}>
+          <Pencil class="size-4" aria-hidden="true" />{m.feature_title_edit_template()}
+        </a>
+      {:else if template && !rule?.registry && !(editable && custom)}
         <Dialog.Trigger type="button" class={actionClass}
           >{m.feature_title_view_template()}</Dialog.Trigger
         >
@@ -94,16 +134,21 @@ async function customize(event: MouseEvent): Promise<void> {
             title={m.feature_title_customize_help()}
             onclick={customize}
           >
-            {m.feature_separate_name()}
+            <Split class="size-4" aria-hidden="true" />{m.feature_title_use_custom()}
           </button>
         {:else if custom && (rule || fromLocation)}
           <button type="button" class={actionClass} onclick={onRestore}>
-            {template ? m.feature_title_use_template() : m.feature_use_location_name()}
+            {#if template}
+              <TemplateIcon class="size-4" />
+            {:else}
+              <MapPin class="size-4" aria-hidden="true" />
+            {/if}
+            {template ? m.feature_title_use_template() : m.feature_title_use_location()}
           </button>
         {/if}
-        {#if fromLocation}
+        {#if fromLocation && !template && !compactActions}
           <button type="button" class={actionClass} onclick={onLocation}>
-            {m.feature_title_go_location()}
+            <MapPin class="size-4" aria-hidden="true" />{m.feature_title_go_location()}
           </button>
         {/if}
       {/if}

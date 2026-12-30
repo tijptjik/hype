@@ -31,7 +31,7 @@ it('edits the resolved title without changing the submitted base and restores in
   const { container } = render(Fixture)
   expect(screen.getByText('Garden — donor')).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Title · English' })).toBeNull()
-  await fireEvent.click(screen.getByRole('button', { name: 'Customize title' }))
+  await fireEvent.click(screen.getByRole('button', { name: 'Use custom' }))
   let input = await screen.findByRole('textbox', { name: 'Title · English' })
   await fireEvent.input(input, { target: { value: 'Independent title' } })
   expect(container.querySelector<HTMLInputElement>('[name="baseName"]')?.value).toBe(
@@ -62,8 +62,14 @@ it('edits the resolved title without changing the submitted base and restores in
 
 it('keeps other languages automatic when one title is customized', async () => {
   const { container } = render(Fixture, { multilingual: true })
-  await fireEvent.click(screen.getAllByRole('button', { name: 'Customize title' })[0])
-  await screen.findByRole('textbox', { name: 'Title · English' })
+  const sources = () => container.querySelector('[data-profile-sources]')
+  expect(sources()).toBeNull()
+  await fireEvent.click(screen.getAllByRole('button', { name: 'Use custom' })[0])
+  const input = await screen.findByRole('textbox', { name: 'Title · English' })
+  expect(sources()).toBeTruthy()
+  await fireEvent.input(input, { target: { value: '' } })
+  await fireEvent.keyDown(input, { key: 'Enter' })
+  expect(sources()).toBeTruthy()
   expect(screen.getByText('Custom')).toBeTruthy()
   expect(
     container.querySelector('[data-profile-locale="zh-Hant"]')?.textContent,
@@ -71,6 +77,7 @@ it('keeps other languages automatic when one title is customized', async () => {
   expect(screen.queryByRole('button', { name: 'Title · 繁體中文' })).toBeNull()
   await fireEvent.click(screen.getByRole('button', { name: 'Use template' }))
   expect(screen.queryByText('Custom')).toBeNull()
+  expect(sources()).toBeNull()
 })
 
 it('distinguishes direct location inheritance from a feature-based template', () => {
@@ -90,12 +97,12 @@ it('distinguishes direct location inheritance from a feature-based template', ()
   })
   expect(screen.getByText('From location')).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'View template' })).toBeNull()
-  expect(screen.queryByRole('button', { name: 'Customize title' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Use custom' })).toBeNull()
   direct.unmount()
   render(FeatureTitleSource, { ...actions, rule: { base: 'feature', conditions: [] } })
   expect(screen.getByText('From template')).toBeTruthy()
-  expect(screen.getByRole('button', { name: 'Customize title' })).toBeTruthy()
-  expect(screen.queryByRole('button', { name: 'Go to location' })).toBeNull()
+  expect(screen.getByRole('button', { name: 'Use custom' })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'See location' })).toBeNull()
 })
 
 it('removes Location provenance after detachment while retaining the registered template', async () => {
@@ -118,12 +125,36 @@ it('removes Location provenance after detachment while retaining the registered 
       .getByText('From template')
       .parentElement?.textContent?.includes('From location'),
   ).toBeTruthy()
-  expect(screen.getByRole('button', { name: 'Go to location' })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'See location' })).toBeNull()
   await view.rerender({ fromLocation: false })
   expect(screen.getByText('From template')).toBeTruthy()
   expect(screen.queryByText(/From location/)).toBeNull()
-  expect(screen.queryByRole('button', { name: 'Go to location' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'See location' })).toBeNull()
   // The legacy condition inspector cannot explain a registered expression.
   expect(screen.queryByRole('button', { name: 'View template' })).toBeNull()
-  expect(screen.getByRole('button', { name: 'Customize title' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Use custom' })).toBeTruthy()
+})
+
+it('orders linked title actions and keeps location navigation available', async () => {
+  const onLocation = vi.fn()
+  const onRestore = vi.fn()
+  const view = render(FeatureTitleSource, {
+    scopeId: 'layer',
+    locale: 'en',
+    editable: true,
+    fromLocation: true,
+    onCustomize: vi.fn(),
+    onRestore,
+    onLocation,
+  })
+  const labels = () => screen.getAllByRole('button').map(b => b.textContent?.trim())
+  expect(labels()).toEqual(['Use custom', 'See location'])
+  await view.rerender({ custom: true })
+  expect(labels()).toEqual(['Use location', 'See location'])
+  await fireEvent.click(screen.getByRole('button', { name: 'See location' }))
+  expect(onLocation).toHaveBeenCalledOnce()
+  await fireEvent.click(screen.getByRole('button', { name: 'Use location' }))
+  expect(onRestore).toHaveBeenCalledOnce()
+  await view.rerender({ fromLocation: false })
+  expect(screen.queryByRole('button')).toBeNull()
 })

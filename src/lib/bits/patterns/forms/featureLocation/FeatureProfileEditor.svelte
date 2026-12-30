@@ -14,6 +14,8 @@ const inheritedHubReview =
   getContext<boolean | undefined>(hubTranslationReviewKey) ?? true
 // ICONS
 import ArrowUpIcon from 'virtual:icons/proicons/arrow-up'
+import MapPin from 'virtual:icons/lucide/map-pin'
+import Split from 'virtual:icons/lucide/split'
 // I18N
 import { getLocaleKey, m } from '#lib/i18n.js'
 import { canonicalContentTag, contentFormKey } from '#lib/i18n/contentRecords.js'
@@ -87,6 +89,7 @@ let {
   afterField,
   toolbarMessage,
   titleSource,
+  isCustomTitle,
 }: {
   localeState: ProfileLocaleState
   onLocaleStateChange: (state: ProfileLocaleState) => void
@@ -100,7 +103,8 @@ let {
   stackNames?: boolean
   toolbarMessage?: Snippet
   /** Show title provenance and actions for each visible language. */
-  titleSource?: Snippet<[string]>
+  titleSource?: Snippet<[string, boolean]>
+  isCustomTitle?: (locale: string) => boolean
   showToolbar?: boolean
   stickyFieldHeaders?: boolean | ReadonlyArray<Field>
   showPrimaryLocaleHeader?: boolean
@@ -258,14 +262,10 @@ const translator = createProfileTranslator<Field>({
   },
   values: () => values,
   context: () => contextKey,
-  locked: field =>
-    !isEditing ||
-    (appearanceName && field === 'name') ||
-    fields.find(config => config.key === field)?.readonly === true ||
-    (field === 'title' && inherited) ||
-    (field === 'description' && !allowDescriptions),
+  locked: translatorLocked,
   translate: (source, target, text) => translate(source, target, text),
   apply: (field, locale, text, automatic) => {
+    if (!canTarget(field, locale)) return
     proposals = { ...proposals, [`${locale}:${field}`]: { text, automatic } }
     if (automatic) onAutomatic?.(field, locale, automatic)
   },
@@ -302,18 +302,27 @@ const missing = $derived(
           ))
       return hasContent
         ? localeState.selectedLocales
-            .filter(locale => !hasProfileText(values[contentFormKey(locale)]?.[key]))
+            .filter(
+              locale =>
+                canTarget(key, locale) &&
+                !hasProfileText(values[contentFormKey(locale)]?.[key]),
+            )
             .map(locale => ({ field: key, locale, source: sources[0] }))
         : []
     }),
 )
+/** Generated titles may supply source text but must never receive a translation. */
+function canTarget(field: Field, locale: string): boolean {
+  return field !== 'title' || (isCustomTitle?.(locale) ?? !inherited)
+}
 /** Respect inherited names and disabled content when detecting missing translations. */
 function translatorLocked(field: Field): boolean {
   return (
     !isEditing ||
     (appearanceName && field === 'name') ||
     fields.find(config => config.key === field)?.readonly === true ||
-    (field === 'title' && inherited) ||
+    (field === 'title' &&
+      !localeState.selectedLocales.some(tag => canTarget(field, tag))) ||
     (field === 'description' && !allowDescriptions)
   )
 }
@@ -414,6 +423,7 @@ function proposalIsCurrent(field: Field, locale: string): boolean {
   const proposal = proposals[`${locale}:${field}`]
   return Boolean(
     proposal &&
+      canTarget(field, locale) &&
       hasProfileText(proposal.text) &&
       (!proposal.copied ||
         values[contentFormKey(proposal.copied.source)]?.[field] ===
@@ -528,7 +538,11 @@ async function fill(
   results[field] = []
   const context = contextKey
   try {
-    const result = await translator.run(source, field, targets)
+    const result = await translator.run(
+      source,
+      field,
+      targets.filter(locale => canTarget(field, locale)),
+    )
     if (context === contextKey) results[field] = result
   } finally {
     busy[field] = false
@@ -679,7 +693,9 @@ function autonym(locale: string): string {
         hasProfileText(publishedProfileText(values, locale, field)),
       )}
       {@const hasTargets = localeState.selectedLocales.some(
-        locale => !hasProfileText(publishedProfileText(values, locale, field)),
+        locale =>
+          canTarget(field, locale) &&
+          !hasProfileText(publishedProfileText(values, locale, field)),
       )}
       {#snippet translationActions(compact = true)}
         <FormI18nSourceBar
@@ -688,7 +704,7 @@ function autonym(locale: string): string {
             localeState.expanded &&
             isEditing &&
             !translatorLocked(field) &&
-            sources.length > 0}
+            (sources.length > 0 || (field === 'title' && Boolean(isCustomTitle)))}
           sources={sources.map(source => ({
             locale: source,
             label: autonym(source),
@@ -730,11 +746,14 @@ function autonym(locale: string): string {
           data-profile-field-header
         >
           <div
-            class="flex min-h-7 w-full flex-wrap {field === 'title' && titleSource
-              ? 'items-start'
-              : 'items-center'} justify-between gap-x-4 gap-y-2"
+            class="flex min-h-7 w-full flex-wrap items-center justify-between gap-y-2 {field ===
+              'title' && titleSource
+              ? 'gap-x-2'
+              : 'gap-x-4'}"
           >
-            <div class="flex min-h-7 min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+            <div
+              class="flex min-h-7 min-w-0 flex-wrap items-center gap-x-3 gap-y-1 [&>[role=status]:empty]:hidden"
+            >
               <h3 class={fieldLabelStyles}>
                 {label}
               </h3>
@@ -781,29 +800,35 @@ function autonym(locale: string): string {
               </button>
             {/if}
             {#if field === 'title' && titleSource && !showSkeleton}
-              {@render titleSource(shown[0] ?? 'en')}
+              {@render titleSource(shown[0] ?? 'en', shown.length > 1)}
             {:else if derived}
               <div
                 class="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-3 gap-y-1 text-xs"
                 data-profile-derived
               >
                 {#if isEditing}
-                  <div class="flex items-center gap-3" data-profile-edit-action>
+                  <div class="flex items-center gap-4" data-profile-edit-action>
                     {#if !policyRequired}
                       <button
                         type="button"
-                        class="text-primary decoration-primary/40 focus-visible:outline-primary rounded py-1 underline underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2"
+                        class="text-primary decoration-primary/40 focus-visible:outline-primary inline-flex items-center gap-1.5 rounded py-1 text-[10px] font-semibold tracking-wider uppercase underline-offset-4 hover:underline hover:decoration-current focus-visible:underline focus-visible:outline-2 focus-visible:outline-offset-2"
                         onclick={onIndependentName}
                       >
-                        {m.feature_separate_name()}
+                        <Split
+                          class="size-4"
+                          aria-hidden="true"
+                        />{m.feature_title_use_custom()}
                       </button>
                     {/if}
                     <button
                       type="button"
-                      class="text-primary decoration-primary/40 focus-visible:outline-primary rounded py-1 underline underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2"
+                      class="text-primary decoration-primary/40 focus-visible:outline-primary inline-flex items-center gap-1.5 rounded py-1 text-[10px] font-semibold tracking-wider uppercase underline-offset-4 hover:underline hover:decoration-current focus-visible:underline focus-visible:outline-2 focus-visible:outline-offset-2"
                       onclick={onEditLocation}
                     >
-                      {m.feature_title_go_location()}
+                      <MapPin
+                        class="size-4"
+                        aria-hidden="true"
+                      />{m.feature_title_go_location()}
                     </button>
                   </div>
                 {/if}
@@ -885,7 +910,7 @@ function autonym(locale: string): string {
                 titleSource &&
                 locale !== shown[0] &&
                 !showSkeleton}
-                <div class="mb-2 flex min-w-0">{@render titleSource(locale)}</div>
+                <div class="mb-2 flex min-w-0">{@render titleSource(locale, true)}</div>
               {/if}
               <!-- Preserve actual field geometry, including wrapped content, beneath the skeleton. -->
               <div

@@ -174,6 +174,7 @@ import {
   getFeatures,
   publishFeature,
 } from '#lib/api/feature.remote.js'
+import { getFeatureDisplayTemplate } from '#lib/api/displayTemplates.remote.js'
 import { getLayer, getLayers } from '#lib/api/layer.remote.js'
 import {
   getOrganisation,
@@ -2986,6 +2987,39 @@ const profileNameRule = $derived(
           : null))
     : (feature?.data?.nameTemplate?.rule ?? null),
 )
+// Only offer the catalogue editor for a template this account can manage.
+let templateHref = $state<string>()
+$effect(() => {
+  const featureId = currentFeatureId
+  const registry = profileNameRule?.registry
+  templateHref = undefined
+  if (!isEditing || !featureId || !registry) return
+  let active = true
+  void getFeatureDisplayTemplate({ featureId })
+    .then(state => {
+      if (
+        !active ||
+        !state.templates.some(
+          item =>
+            item.id === registry.id && item.organisationId === state.organisationId,
+        )
+      )
+        return
+      templateHref =
+        '/admin/templates?' +
+        new URLSearchParams({
+          feature: featureId,
+          template: registry.id,
+          edit: 'true',
+        })
+    })
+    .catch(() => {
+      // Feature edit rights alone do not grant template management.
+    })
+  return () => {
+    active = false
+  }
+})
 const profileNameOverrides = $derived(
   (currentFeatureData.nameOverrides ?? {}) as Record<string, string>,
 )
@@ -3047,6 +3081,16 @@ const profileNamesLocked = $derived(profileNameMode === 'inherit')
 const profileTitlesLocked = $derived(
   profileNamesLocked && !Object.keys(profileNameOverrides).length,
 )
+
+/** Check override presence independently of text, including an empty custom title.
+ * @param locale Content language.
+ * @returns Whether this title can be edited independently of its source.
+ */
+function isCustomTitle(locale: string): boolean {
+  return profileNameRule
+    ? profileNameOverrides[canonicalContentTag(locale)] !== undefined
+    : !profileNamesLocked
+}
 
 /** Store an explicit final title without replacing the naming rule's source.
  * @param locale Edited content locale. @param title Override, or undefined to restore the rule.
@@ -5621,6 +5665,7 @@ async function refreshLocationSource(): Promise<void> {
                   recordKey={currentFeatureId ?? ''}
                   allowDescriptions={featurePresentationPolicy.allowDescriptions}
                   inherited={profileTitlesLocked}
+                  {isCustomTitle}
                   policyRequired={featurePresentationPolicy.locationBasedNames &&
                     !profileNameRule}
                   offerName={canOfferLocationName}
@@ -5653,9 +5698,11 @@ async function refreshLocationSource(): Promise<void> {
                     else applyProfileTranslation(field, locale, text, automatic)
                   }}
                 >
-                  {#snippet titleSource(locale)}
+                  {#snippet titleSource(locale, compactActions)}
                     <FeatureTitleSource
+                      {compactActions}
                       rule={profileNameRule}
+                      {templateHref}
                       scopeId={layerIdValue}
                       {locale}
                       fromLocation={(isNewFeatureRef
@@ -5666,10 +5713,7 @@ async function refreshLocationSource(): Promise<void> {
                             Object.values(profileLocationNames).some(name =>
                               name.trim(),
                             )))}
-                      custom={profileNameRule
-                        ? profileNameOverrides[canonicalContentTag(locale)] !==
-                          undefined
-                        : !profileNamesLocked}
+                      custom={isCustomTitle(locale)}
                       editable={isEditing}
                       required={featurePresentationPolicy.locationBasedNames &&
                         !profileNameRule}
@@ -5747,9 +5791,7 @@ async function refreshLocationSource(): Promise<void> {
                         fields={formCtx.form.fields.data.i18n[key]}
                         label={`${config.label} · ${language.name}`}
                         {prefix}
-                        editable={isEditing &&
-                          profileNameOverrides[canonicalContentTag(locale)] !==
-                            undefined}
+                        editable={isEditing && isCustomTitle(locale)}
                         required={isRequiredInPreflight(['data', 'i18n', key, 'title'])}
                         onChange={(title, generated) =>
                           changeRuleTitle(locale, title, generated)}

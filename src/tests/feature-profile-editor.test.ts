@@ -102,13 +102,13 @@ it('locks inherited titles including empty rows and keeps the linked-location ac
   expect(
     view.container.querySelector('[data-profile-field="title"] [data-profile-sources]'),
   ).toBeNull()
-  await fireEvent.click(screen.getByRole('button', { name: 'Go to location' }))
+  await fireEvent.click(screen.getByRole('button', { name: 'See location' }))
   expect(state(view.container).editedLocation).toBe(true)
   // Both explicit linked-name actions remain discoverable in edit mode.
-  expect(screen.getByRole('button', { name: 'Customize title' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Use custom' })).toBeTruthy()
   expect(screen.queryByText('READ ONLY')).toBeNull()
   await fireEvent.click(screen.getByRole('button', { name: 'Toggle editing' }))
-  expect(screen.queryByRole('button', { name: 'Go to location' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'See location' })).toBeNull()
   expect(screen.queryByText('READ ONLY')).toBeNull()
 })
 it('proposes empty selected values without publishing, then accepts individual fields', async () => {
