@@ -23,6 +23,7 @@ export interface MultilingualReviewCell {
   proposed?(automatic: AutomaticTranslation): void
 }
 type Proposal = {
+  copied?: boolean
   value: string
   source: string
   sourceText: string
