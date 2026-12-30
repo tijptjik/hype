@@ -12,6 +12,8 @@ import ResourceFormSkeleton from '#lib/bits/patterns/forms/formSkeleton/Resource
 import Deferred from '#lib/bits/custom/deferred/Deferred.svelte'
 // IMAGE PUBLICATION
 import PublishUnclassifiedImagesDialog from '#lib/bits/patterns/images/PublishUnclassifiedImagesDialog.svelte'
+// PEOPLE
+import PeopleFields from '#lib/bits/patterns/people/PeopleFields.svelte'
 // COMPONENTS
 
 // BITS COMPONENTS
@@ -1675,6 +1677,9 @@ $effect(() => {
       attrs={{ 'data-facet-id': 'fields' }}
     >
       <FormSurface>
+        {#if isFieldsFacet && layer?.data.id && layer.data.projectId}
+          <PeopleFields projectId={layer.data.projectId} layerId={layer.data.id} />
+        {/if}
         <div class="grid grid-cols-1 lg:grid-cols-2">
           {#each propertyColumns as column, columnIndex}
             <div
