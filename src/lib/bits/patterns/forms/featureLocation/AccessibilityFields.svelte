@@ -1,4 +1,9 @@
 <script lang="ts">
+// LOCATION EVIDENCE
+import ProviderOriginalDot from '#lib/bits/patterns/forms/localLocationAddress/ProviderOriginalDot.svelte'
+import { getOriginals } from '#lib/bits/patterns/forms/localLocationAddress/originals.js'
+const originalSource = getOriginals()
+
 // I18N
 import { m } from '#lib/i18n.js'
 // BITS COMPONENTS
@@ -60,10 +65,23 @@ const choices = $derived({
   <div class="grid min-w-0 grid-cols-1 items-start gap-4 @min-[500px]:grid-cols-2">
     {#each ACCESSIBILITY_FIELDS as field}
       {@const Icon = icons[field]}
+      {@const supplied = originalSource?.()?.accessibility?.[field]}
       <fieldset {disabled} class="min-w-0 space-y-2">
         <legend class="mb-1 flex min-h-7 w-full items-center gap-2 text-sm font-medium">
           <Icon class="text-muted-foreground size-4 shrink-0" aria-hidden="true" />
           <label class="flex-1" for={`${uid}-${field}`}>{labels[field]}</label>
+
+          {#if supplied &&
+            supplied !== 'unknown' &&
+            value[field] &&
+            value[field] !== 'unknown'}
+            <ProviderOriginalDot
+              {field}
+              shared={originalSource?.()?.shared}
+              original={choices[supplied]}
+              value={choices[value[field] ?? 'unknown']}
+            />
+          {/if}
           <SimpleTooltip>
             {#snippet trigger()}
               <button

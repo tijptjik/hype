@@ -2,12 +2,16 @@
 // SVELTE
 import { tick } from 'svelte'
 // LINKED FIELD CONTROLS
+import LocationTransfer from '../linkedFields/LocationTransfer.svelte'
+import LocationBrands from './LocationBrands.svelte'
 import LinkedFieldToggle from '../linkedFields/LinkedFieldToggle.svelte'
 import {
   getLinkedFields,
   getLocationParts,
 } from '../linkedFields/linkedFields.svelte.js'
 import ResetIcon from 'virtual:icons/lucide/rotate-ccw'
+import LocationValueAction from './LocationValueAction.svelte'
+import { equalLocationValue } from '#lib/locations/baseline.js'
 import TagIcon from 'virtual:icons/lucide/tag'
 const linkedFields = getLinkedFields()
 // I18N
@@ -36,7 +40,10 @@ let {
   translations = true,
   inline = false,
 }: {
-  association: Pick<AcceptedFeatureLocation, 'version' | 'brandMode'> & {
+  association: Pick<
+    AcceptedFeatureLocation,
+    'version' | 'brandMode' | 'sharedBrands'
+  > & {
     effective: Pick<AcceptedFeatureLocation['effective'], 'brands'>
   }
   inline?: boolean
@@ -50,13 +57,54 @@ let {
 const parsed = $derived(LocationBrandEditSchema.safeParse(edit))
 const pending = $derived(parsed.success ? parsed.data : null)
 const mode = $derived(pending?.choice.mode ?? association.brandMode)
-const brands = $derived(
+const supplied = $derived(
   pending?.choice.mode === 'override'
     ? pending.choice.value
     : pending?.choice.mode === 'clear'
       ? []
       : (association.effective.brands ?? []),
 )
+type BrandRow = { value: LocationBrand; original?: LocationBrand; cleared?: boolean }
+let draft = $state<BrandRow[] | undefined>()
+const rows = $derived(
+  draft ??
+    supplied.map(
+      (value, index): BrandRow => ({
+        value,
+        original: association.effective.brands?.[index],
+      }),
+    ),
+)
+const brands = $derived(rows.map(row => row.value))
+$effect(() => {
+  if (!isEditing) {
+    draft = undefined
+    revealed = false
+  }
+})
+function populated(brand: LocationBrand): boolean {
+  return Object.values(brand.names).some(name => name?.trim())
+}
+/** Keep empty working rows out of the saved brands and retain source identifiers on reset. */
+function stage(next: BrandRow[]): void {
+  draft = next
+  const value = next.filter(row => populated(row.value)).map(row => row.value)
+  if (!equalLocationValue(value, supplied)) change({ mode: 'override', value })
+}
+function act(index: number, action: 'reset' | 'clear' | 'remove'): void {
+  const next = [...rows]
+  const row = next[index]
+  if (action === 'remove') next.splice(index, 1)
+  else if (action === 'reset' && row.original)
+    next[index] = { ...row, value: row.original, cleared: false }
+  else
+    next[index] = {
+      ...row,
+      value: { identifiers: {}, names: { en: '' } },
+      cleared: true,
+    }
+  stage(next)
+}
 const modes = $derived([
   ...(canInherit ? [{ value: 'inherit', label: m.location_brand_inherit() }] : []),
   { value: 'override', label: m.location_brand_override() },
@@ -82,24 +130,36 @@ function rename(index: number, names: Record<string, string>): void {
   next[index].names = Object.fromEntries(
     Object.entries(names).map(([locale, value]) => [locale.toLowerCase(), value]),
   )
-  change({ mode: 'override', value: next })
+  stage(
+    rows.map((row, i) =>
+      i === index ? { ...row, value: next[i], cleared: false } : row,
+    ),
+  )
 }
 let section = $state<HTMLElement>()
 /** Add through the existing editor and focus the new localized name. */
 async function addBrand(): Promise<void> {
   if (!brands.some(brand => !Object.values(brand.names).some(value => value?.trim())))
-    change({
-      mode: 'override',
-      value: [...brands, { identifiers: {}, names: { en: '' } }],
-    })
+    draft = [...rows, { value: { identifiers: {}, names: { en: '' } } }]
   await tick()
   const inputs = section?.querySelectorAll<HTMLInputElement>('input:not([type=hidden])')
   inputs?.[inputs.length - 1]?.focus()
 }
 const parts = getLocationParts()
 let revealed = $state(false)
+// Only collapse an empty section opened through Fields. Brand edits stay intact.
+async function dismissBrands(): Promise<void> {
+  revealed = false
+  await tick()
+  section
+    ?.closest('form')
+    ?.querySelector<HTMLButtonElement>('[data-add-brands]')
+    ?.focus()
+}
+const owned = $derived(inline && isEditing && linkedFields?.transfer?.owned('brands'))
+const restoring = $derived(owned && linkedFields?.transfer?.pending('brands'))
 const unused = $derived(
-  Boolean(parts && inline && isEditing && !brands.length && !revealed),
+  Boolean(parts && inline && isEditing && !brands.length && !revealed && !owned),
 )
 $effect(() => {
   if (!parts || !unused) return
@@ -118,25 +178,42 @@ $effect(() => {
   bind:this={section}
   tabindex="-1"
   hidden={unused || (linkedFields && !linkedFields.visible('brands'))}
-  class="border-border min-w-0 space-y-4 border-t pt-5"
+  class="group/transfer border-border col-span-6 min-w-0 space-y-5 border-t pt-5"
   aria-label={m.location_brand_title()}
 >
-  <div class="flex min-w-0 flex-wrap items-center gap-x-2">
+  <div class="group/value flex min-w-0 flex-wrap items-center gap-x-2">
     <h3 class="flex items-center gap-2 text-base font-semibold">
       <TagIcon class="text-primary size-5" aria-hidden="true" />
       {m.location_brand_title()}
-      {#if inline && isEditing && linkedFields}
+      {#if inline && isEditing && revealed && !brands.length}
+        <LocationValueAction
+          compact
+          label={m.location_brand_title()}
+          populated={false}
+          changed={false}
+          onAction={dismissBrands}
+        />
+      {:else if inline &&
+        isEditing &&
+        linkedFields &&
+        !linkedFields.transfer?.owned('brands')}
         <button
           type="button"
           aria-label={m.location_brand_reset()}
           title={m.location_brand_reset()}
-          class="text-muted-foreground hover:text-primary inline-flex size-8 items-center justify-center rounded-md"
-          onclick={() => change(canInherit ? { mode: 'inherit' } : { mode: 'clear' })}
+          class="text-muted-foreground hover:text-primary inline-flex size-8 items-center justify-center rounded-md opacity-0 group-focus-within/value:opacity-100 group-hover/value:opacity-100"
+          onclick={() => {
+            draft = undefined
+            change(canInherit ? { mode: 'inherit' } : { mode: 'clear' })
+          }}
         >
           <ResetIcon class="size-4" aria-hidden="true" />
         </button>
       {/if}
     </h3>
+    {#if owned}
+      <LocationTransfer field="brands" />
+    {/if}
     <LinkedFieldToggle field="brands" label={m.location_brand_title()} />
   </div>
   {#if inline && linkedFields && pending?.choice.mode === 'inherit'}
@@ -155,29 +232,45 @@ $effect(() => {
       items={modes}
       disabled={!isEditing}
       onValueChange={value => {
+        draft = undefined
         if (value === 'override')
           change({ mode: value, value: structuredClone($state.snapshot(brands)) })
         else if (value === 'inherit' || value === 'clear') change({ mode: value })
       }}
     />
   {/if}
-  {#if mode === 'override' || inline}
+  {#if restoring}
+    {#if association.sharedBrands?.length}
+      <LocationBrands hideHeading brands={association.sharedBrands} />
+    {:else}
+      <span class="text-muted-foreground text-sm">{m.feature_title_no_value()}</span>
+    {/if}
+  {:else if mode === 'override' || inline}
+    {#if owned && !brands.length}
+      <span class="text-muted-foreground text-sm">{m.feature_title_no_value()}</span>
+    {/if}
     {#each brands as brand, index}
-      <div class="border-border space-y-2 rounded-lg border p-3">
-        <LocationLocaleField
-          label={m.field_name()}
-          value={brand.names}
-          {localeState}
-          {translations}
-          disabled={!isEditing}
-          onChange={names => rename(index, names)}
-        />
+      <div class="group/value flex min-w-0 items-center gap-2">
+        <div class="min-w-0 flex-1">
+          <LocationLocaleField
+            label={m.field_name()}
+            value={brand.names}
+            originalNames={association.sharedBrands?.[index]?.names}
+            {localeState}
+            {translations}
+            disabled={!isEditing}
+            onChange={names => rename(index, names)}
+          />
+        </div>
         {#if isEditing}
-          <Button
-            type="button"
-            text={m.location_brand_remove()}
-            onClick={() =>
-              change({ mode: 'override', value: brands.filter((_, i) => i !== index) })}
+          <LocationValueAction
+            label={m.location_brand_heading() + ' ' + (index + 1)}
+            populated={populated(brand)}
+            changed={Boolean(
+              rows[index].original && !equalLocationValue(brand, rows[index].original),
+            )}
+            cleared={rows[index].cleared}
+            onAction={action => act(index, action)}
           />
         {/if}
       </div>

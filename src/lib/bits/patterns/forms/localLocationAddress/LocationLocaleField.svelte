@@ -1,4 +1,7 @@
 <script lang="ts">
+// LOCATION EVIDENCE
+import ProviderOriginalDot from '#lib/bits/patterns/forms/localLocationAddress/ProviderOriginalDot.svelte'
+
 // TRANSLATION REVIEW
 import { MultilingualReview } from '#lib/forms/multilingualReview.svelte.js'
 import MultilingualReviewPanel from '../translationReview/MultilingualReviewPanel.svelte'
@@ -24,12 +27,16 @@ import type { ProfileLocaleState } from '../featureLocation/profileLocales.js'
 
 let {
   label,
+  originalNames,
+  shared = true,
   value,
   localeState,
   translations = false,
   disabled = false,
   onChange,
 }: {
+  originalNames?: Record<string, string>
+  shared?: boolean
   label: string
   value: Record<string, string>
   localeState?: ProfileLocaleState
@@ -110,6 +117,7 @@ function update(locale: string, text: string): void {
       >
         {#if review.current(reviewKey)}
           <TranslationSuggestion
+            copied={Boolean(review.proposals[reviewKey]?.copied)}
             value={review.proposals[reviewKey].value}
             {label}
             prefix={shortLocaleLabel(locale)}
@@ -143,6 +151,12 @@ function update(locale: string, text: string): void {
             }}
             onCancel={() => update(locale, beforeEdit[locale] ?? '')}
             onClear={() => update(locale, '')}
+          />
+          <ProviderOriginalDot
+            field={shared ? 'brand' : 'branch'}
+            {shared}
+            original={originalNames?.[locale]}
+            value={canonical[locale]}
           />
         {/if}
       </div>

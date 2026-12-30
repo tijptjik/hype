@@ -4,15 +4,16 @@ import CommunityIcon from '#lib/bits/custom/icon/CommunityIcon.svelte'
 import { getLinkedFields } from '../linkedFields/linkedFields.svelte.js'
 const linkedFields = getLinkedFields()
 // SVELTE
-import { onMount, tick } from 'svelte'
+import { onMount, tick, untrack } from 'svelte'
 // I18N
 import { m } from '#lib/i18n.js'
 // COMPONENTS
-import { reverseTabStop } from '#lib/bits/custom/form/reverseTabStop.js'
+import LocationValueAction from './LocationValueAction.svelte'
+import { equalLocationValue } from '#lib/locations/baseline.js'
+import { UNKNOWN_ACCESSIBILITY } from '#lib/locations/accessibility.js'
 import AccessibilityFields from './AccessibilityFields.svelte'
 // ICONS
 import MobilityIcon from 'virtual:icons/lucide/accessibility'
-import ResetIcon from 'virtual:icons/lucide/rotate-ccw'
 // TYPES
 import type { AccessibilityDraft } from '#lib/locations/accessibility.js'
 
@@ -28,6 +29,9 @@ let {
   onChange: (value: AccessibilityDraft) => void
 } = $props()
 const uid = $props.id()
+const original = untrack(() => $state.snapshot(value))
+const populated = Object.values(original).some(answer => answer !== 'unknown')
+let cleared = $state(false)
 const changed = $derived(Object.values(value).some(answer => answer !== 'unknown'))
 onMount(() => {
   void tick().then(() =>
@@ -39,7 +43,7 @@ onMount(() => {
 <section
   hidden={linkedFields?.available() &&
     (linkedFields.filter === 'internal' || linkedFields.filter === 'none')}
-  class="border-border space-y-3 border-t pt-5 pb-3"
+  class="group/value border-border space-y-3 border-t pt-5 pb-3"
   aria-label={m.accessibility_title()}
 >
   {#if !hideHeading}
@@ -52,18 +56,22 @@ onMount(() => {
         aria-hidden="true"
       />{m.accessibility_mobility_heading()}
     </h3>
-    <button
-      type="button"
-      use:reverseTabStop
-      aria-label={m.forms__reset()}
-      class="text-muted-foreground hover:text-primary focus-visible:outline-primary flex size-7 shrink-0 items-center justify-center rounded opacity-0 transition-opacity group-focus-within/subsection:opacity-100 group-hover/subsection:opacity-100 focus-visible:opacity-100 focus-visible:outline-2"
-      onclick={() => {
-        if (changed) onChange({})
-        onRemove?.()
+    <LocationValueAction
+      compact
+      label={m.accessibility_mobility_heading()}
+      populated={changed}
+      changed={populated &&
+        !equalLocationValue(
+          { ...UNKNOWN_ACCESSIBILITY, ...original },
+          { ...UNKNOWN_ACCESSIBILITY, ...value },
+        )}
+      {cleared}
+      onAction={action => {
+        cleared = action === 'clear'
+        if (action === 'remove') onRemove?.()
+        else onChange(action === 'reset' ? original : { ...UNKNOWN_ACCESSIBILITY })
       }}
-    >
-      <ResetIcon class="size-4" />
-    </button>
+    />
     {#if linkedFields?.available() && linkedFields.dirty('accessibility')}
       <div class="ml-auto flex items-center gap-3">
         <span data-save-as class="text-muted-foreground text-xs"
@@ -80,5 +88,12 @@ onMount(() => {
       </div>
     {/if}
   </div>
-  <AccessibilityFields {uid} {value} {onChange} />
+  <AccessibilityFields
+    {uid}
+    {value}
+    onChange={next => {
+      cleared = false
+      onChange(next)
+    }}
+  />
 </section>

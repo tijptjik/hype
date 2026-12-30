@@ -1,4 +1,9 @@
 <script lang="ts">
+// LOCATION EVIDENCE
+import ProviderOriginalDot from '#lib/bits/patterns/forms/localLocationAddress/ProviderOriginalDot.svelte'
+import { getOriginals } from '#lib/bits/patterns/forms/localLocationAddress/originals.js'
+const originalSource = getOriginals()
+
 // FORM CONTROLS
 import { reverseTabStop } from '#lib/bits/custom/form/reverseTabStop.js'
 // SVELTE
@@ -258,10 +263,23 @@ async function remove(view: AccessibilityView): Promise<void> {
       {:else}
         <dl class="grid gap-3 sm:grid-cols-2">
           {#each ACCESSIBILITY_FIELDS as field}
+            {@const supplied = originalSource?.()?.accessibility?.[field]}
+            {@const answer = view.record?.values[field]}
             <div>
               <dt class="text-muted-foreground text-sm">{labels[field]}</dt>
               <dd class="font-medium">
                 {values[(view.record?.values ?? UNKNOWN_ACCESSIBILITY)[field]]}
+                {#if supplied &&
+                  supplied !== 'unknown' &&
+                  answer &&
+                  answer !== 'unknown'}
+                  <ProviderOriginalDot
+                    {field}
+                    shared={originalSource?.()?.shared}
+                    original={values[supplied]}
+                    value={values[answer]}
+                  />
+                {/if}
               </dd>
             </div>
           {/each}
