@@ -46,11 +46,16 @@ describe('FeatureDraft', () => {
 it('carries search names, address and exact marker through layer choice', () => {
   const draft = new FeatureDraft()
   draft.startFromPlace({
+    placeRef: { ssId: 'bookshop', resourceReleaseId: 'release' },
     names: { en: 'Bookshop', 'zh-hant': '書店' },
     addresses: { en: '1 Test Road' },
     coordinates: [114.15, 22.28],
   })
   draft.update({ layerId: 'layer', feature: { layerId: 'layer' } })
+  expect(draft.current?.placeRef).toEqual({
+    ssId: 'bookshop',
+    resourceReleaseId: 'release',
+  })
   expect(draft.current?.feature).toMatchObject({
     geometry: { type: 'Point', coordinates: [114.15, 22.28] },
     i18n: {

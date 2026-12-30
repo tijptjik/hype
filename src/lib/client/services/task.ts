@@ -179,6 +179,14 @@ const toDraftNewFeatureTask = (
 
   return {
     type: 'newFeature',
+    ...(newFeature.placeRef?.ssId && newFeature.placeRef.resourceReleaseId
+      ? {
+          placeRef: {
+            ssId: newFeature.placeRef.ssId,
+            resourceReleaseId: newFeature.placeRef.resourceReleaseId,
+          },
+        }
+      : {}),
     taskId: newFeature.taskId,
     featureId: newFeature.featureId,
     layerId: newFeature.layerId as Id,

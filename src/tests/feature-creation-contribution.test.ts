@@ -1,6 +1,8 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it } from 'vitest'
 import { sql } from 'drizzle-orm'
+import { resolveContributionPlace } from '#lib/api/services/contributionPlace.js'
+import type { GuardedBaseContext } from '#lib/api/guarded.types.js'
 import { lifecycleFixture } from './fixtures/featureLifecycle'
 import {
   saveFeatureCreationTaskDraft,
@@ -17,7 +19,7 @@ afterEach(() => {
   for (const f of connections.splice(0)) f.sqlite.close()
 })
 
-async function fixture() {
+async function fixture(placeRef?: { ssId: string; resourceReleaseId: string }) {
   const f = lifecycleFixture()
   connections.push(f)
   const initial = await f.initialize(false)
@@ -25,7 +27,7 @@ async function fixture() {
   content.gallery = { entries: {}, order: [] }
   const input = {
     actorId: 'author',
-    scope: { organisationId: 'org', projectId: 'project', layerId: 'layer' },
+    scope: { organisationId: 'org', projectId: 'project', layerId: 'layer', placeRef },
     content,
     checks: [],
   }
@@ -251,4 +253,106 @@ it('coalesces draft-save evidence while keeping submission frozen', async () => 
       .run('{}', saved.id),
   ).toThrow(/immutable/)
   expect(f.sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([])
+})
+
+it('retains one exact establishment through edits, photo submission, task review and atomic acceptance', async () => {
+  const placeRef = { ssId: 'shop', resourceReleaseId: 'r1' }
+  const f = await fixture(placeRef)
+  f.sqlite.exec(`CREATE TABLE location(id TEXT PRIMARY KEY, ssId TEXT, state TEXT,sourceAvailability TEXT,ownerOrganisationId TEXT,matchingType TEXT);
+    CREATE TABLE locationRevision(id TEXT PRIMARY KEY,locationId TEXT,ssId TEXT,version INTEGER,releaseId TEXT,origin TEXT,snapshotId TEXT,facts TEXT);
+    CREATE VIEW locationRevisionContent AS SELECT * FROM locationRevision;
+    CREATE TABLE locationSharedHead(locationId TEXT,id TEXT,corrections TEXT);
+    CREATE TABLE organisationLocationHead(organisationId TEXT,locationId TEXT,id TEXT,overrides TEXT);
+    INSERT INTO location VALUES('canonical','shop','linked','current',NULL,'establishment');`)
+  f.sqlite
+    .prepare(
+      "INSERT INTO locationRevision VALUES('revision','canonical','shop',1,'r1','saanseoi','snap',?)",
+    )
+    .run(
+      JSON.stringify({
+        names: { en: 'Bookazine Festival Walk' },
+        phoneNumber: [],
+        brands: [],
+        location: {
+          geometry: { type: 'Point', coordinates: [114, 22] },
+          address: {
+            status: 'unresolved',
+            address2dId: null,
+            address3dId: null,
+            address3dUnitId: null,
+            snapshotId: null,
+            rawSource: {},
+            fallbackDisplay: { en: 'Tat Chee Avenue' },
+          },
+        },
+      }),
+    )
+  const taskId = f.draft.task.id
+  const upload = await saveFeatureCreationUpload(f.db, {
+    taskId,
+    actorId: 'author',
+    storageNamespace: 'local',
+    storageKey: 'test',
+    mediaType: 'image/jpeg',
+    bytes: new Uint8Array([1, 2, 3]).buffer,
+    metadata: { version: 1 },
+  })
+  const edited = structuredClone(f.input.content)
+  edited.translations.en.title.value = 'Bookazine Festival Walk'
+  edited.translations.en.address.value = 'Tat Chee Avenue'
+  await saveFeatureCreationTaskDraft(f.db, { ...f.input, taskId, content: edited })
+  await expect(
+    saveFeatureCreationTaskDraft(f.db, {
+      ...f.input,
+      taskId,
+      scope: { ...f.input.scope, placeRef: { ...placeRef, ssId: 'other' } },
+    }),
+  ).rejects.toThrow('cannot change')
+  expect(await submitFeatureCreationTask(f.db, { taskId, actorId: 'author' })).toBe(
+    true,
+  )
+  const current = (await readFeatureCreationTask(f.db, { taskId, guard: sql`1` }))!
+  expect(current.scope.placeRef).toEqual(placeRef)
+  const [review] = await applyTaskUploadEvidence(f.db, [
+    { id: taskId, featureId: null, images: [] },
+  ])
+  expect(review).toHaveProperty('creationProposal.scope.placeRef', placeRef)
+  const place = await resolveContributionPlace(
+    { db: f.db } as GuardedBaseContext,
+    current,
+  )
+  const input = {
+    taskId,
+    proposalId: current.proposalId,
+    expectedVersion: current.version,
+    expectedModifiedAt: current.modifiedAt,
+    actorId: 'reviewer',
+    guard: place.guard,
+    acceptedPlace: place.association,
+    accept: true,
+    reason: 'Reviewed',
+  }
+  f.sqlite.exec("UPDATE location SET state='redirect'")
+  expect(await reviewFeatureCreationTask(f.db, input)).toBeNull()
+  f.sqlite.exec("UPDATE location SET state='linked'")
+  const result = await reviewFeatureCreationTask(f.db, input)
+  expect(result?.featureId).toBeTruthy()
+  expect(
+    f.sqlite
+      .prepare(
+        'SELECT locationId,locationRevisionId FROM featureLocation WHERE featureId=?',
+      )
+      .get(result!.featureId!),
+  ).toEqual({ locationId: 'canonical', locationRevisionId: 'revision' })
+  const content = JSON.parse(
+    f.sqlite
+      .prepare('SELECT content FROM featureRevision WHERE featureId=?')
+      .get(result!.featureId!)!.content as string,
+  )
+  expect(content.placement.location.locationId).toBe('canonical')
+  expect(content.placement.geometry).toEqual(edited.placement.geometry)
+  expect(content.translations.en.title.value).toBe('Bookazine Festival Walk')
+  expect(content.translations.en.address.value).toBe('Tat Chee Avenue')
+  expect(content.gallery.order).toEqual([upload.imageId])
+  expect(f.sqlite.prepare('SELECT count(*) n FROM location').get()?.n).toBe(1)
 })

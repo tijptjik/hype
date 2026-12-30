@@ -1,4 +1,5 @@
 // SERVICES
+import { importPinnedLocationCandidate } from '#lib/api/services/importPinnedLocation.js'
 import { venueAreas } from '#lib/db/services/venueArea.js'
 import { operatingPeriods, selectedPeriod } from '#lib/db/services/operatingPeriods.js'
 // SVELTE
@@ -41,7 +42,6 @@ import { linkInitialFeatureLocation } from '#lib/db/services/locationLink.js'
 import { relinkFeatureLocation as persistFeatureRelink } from '#lib/db/services/locationRelink.js'
 import {
   resolveLocationCandidate,
-  persistLocationCandidate,
   searchLocalLocationCandidates,
   nearbyLocalLocationCandidates,
 } from '#lib/db/services/locationCandidate.js'
@@ -855,50 +855,6 @@ export const importFeatureLocationCandidate = guardedCommand(
     return importPinnedLocationCandidate(input, probe.projectId, ctx)
   },
 )
-
-/** Import a pinned provider candidate after the caller has authorized its Project.
- * @param input Exact source identity and release. @param projectId Authorized Project.
- * @param ctx Request context. @returns Imported Location candidate.
- */
-async function importPinnedLocationCandidate(
-  input: { ssId: string; resourceReleaseId: string },
-  projectId: string,
-  ctx: GuardedBaseContext,
-): Promise<
-  Extract<
-    NonNullable<Awaited<ReturnType<typeof persistLocationCandidate>>>,
-    { status: 'ready' }
-  >
-> {
-  const env = ctx.event.locals.platform?.env
-  const apiKey = env?.SAANSEOI_API_KEY ?? env?.VITE_SAANSEOI_API_KEY
-  if (!apiKey?.trim()) error(503, 'LOCATION_SEARCH_UNAVAILABLE')
-  const client = {
-    ...locationSourceEndpoint(apiKey),
-    fetch: ctx.event.fetch,
-  }
-  let found: Awaited<ReturnType<typeof findSaanSeoiPlace>>
-  try {
-    const publication = await discoverLocationPublication(client)
-    found = await findSaanSeoiPlace(client, publication.pin, input.ssId)
-  } catch {
-    error(502, 'LOCATION_SOURCE_LOOKUP_FAILED')
-  }
-  if (!found) error(404, 'LOCATION_SOURCE_NOT_FOUND')
-  if (
-    found.projection.ssId !== input.ssId ||
-    found.projection.releaseId !== input.resourceReleaseId
-  )
-    error(409, 'LOCATION_SOURCE_CHANGED')
-  let candidate: Awaited<ReturnType<typeof persistLocationCandidate>>
-  try {
-    candidate = await persistLocationCandidate(ctx.db, projectId, found.projection)
-  } catch {
-    error(409, 'LOCATION_CANDIDATE_UNAVAILABLE')
-  }
-  if (candidate?.status !== 'ready') error(409, 'LOCATION_CANDIDATE_UNAVAILABLE')
-  return candidate
-}
 
 /** Import a reviewed Location before its new Feature exists.
  * @param input Owning Project and pinned provider identity. @returns Stable Location identity.

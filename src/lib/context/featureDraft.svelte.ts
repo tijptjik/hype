@@ -9,6 +9,7 @@ import type { NewFeatureTask } from '#lib/api/services/taskCreation.types.js'
 import type { FeatureI18nFieldKeys } from '#lib/db/zod/schema/feature.js'
 
 export type PlaceSelection = {
+  placeRef?: NewFeatureTask['placeRef']
   coordinates: [number, number]
   names: Record<string, string>
   addresses: Record<string, string>
@@ -58,6 +59,7 @@ export class FeatureDraft {
    */
   startFromPlace(place: PlaceSelection): void {
     this.set({
+      placeRef: place.placeRef,
       feature: { geometry: { type: 'Point', coordinates: place.coordinates } },
     })
     if (place.address) this.updateField('addressMeta', { address: place.address })

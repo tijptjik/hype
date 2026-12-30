@@ -4,6 +4,8 @@ import { error } from '@sveltejs/kit'
 // SYSTEM TASKS
 import { listSystemTasks } from '#lib/db/services/systemTask.js'
 import { systemTasksOnly } from '#lib/tasks.system.js'
+// SERVICES
+import { resolveContributionPlace } from '#lib/api/services/contributionPlace.js'
 // LIFECYCLE
 import { hasFeatureLifecycleStorage } from '#lib/db/services/featureLifecycle.js'
 import {
@@ -616,6 +618,7 @@ export const beginNewFeatureDraft = guardedCommand(
             ctx.db,
             {
               feature: draftFeature,
+              placeRef: input.task.placeRef,
               actorId: ctx.userId,
               taskId: input.task.taskId,
             },
@@ -1043,7 +1046,13 @@ export const reviewTask = guardedCommand(
         submittedData: featureCreationTaskFormData(proposed),
       })
       if (!decision.allowed) throw error(403, decision.code ?? 'INSUFFICIENT_ROLE')
+      // Rejecting a proposal never imports an establishment or changes a Location.
+      const place =
+        params.action === 'accept' && proposed.scope.placeRef
+          ? await resolveContributionPlace(ctx, proposed)
+          : null
       const persisted = await reviewFeatureCreationTask(ctx.db, {
+        acceptedPlace: place?.association,
         taskId,
         proposalId: proposed.proposalId,
         expectedVersion: proposed.version,
@@ -1052,7 +1061,7 @@ export const reviewTask = guardedCommand(
         actorId: ctx.userId,
         accept: params.action === 'accept',
         reason: params.reviewReason?.trim() || 'Creation contribution reviewed',
-        guard: sql`EXISTS(SELECT 1 FROM layer l JOIN project p ON p.id=l.projectId JOIN organisation o ON o.id=p.organisationId
+        guard: sql`(${place?.guard ?? sql`1`}) AND EXISTS(SELECT 1 FROM layer l JOIN project p ON p.id=l.projectId JOIN organisation o ON o.id=p.organisationId
           WHERE l.id=${proposed.scope.layerId} AND l.projectId=${probe.projectId} AND l.organisationId=${probe.organisationId}
           AND p.organisationId=${probe.organisationId} AND o.hubId IS ${probe.resourceHubId})`,
       })

@@ -66,7 +66,8 @@ $effect(() => {
       const page = await searchDraftLocations({ q: text, limit: 20 })
       if (!current) return
       partial ||= page.partial
-      places = page.rows.map(({ facts }) => ({
+      places = page.rows.map(({ id, resourceReleaseId, facts }) => ({
+        placeRef: { ssId: id, resourceReleaseId },
         names: facts.names,
         categories: [
           facts.searchClassification?.taxonomyPrimary,

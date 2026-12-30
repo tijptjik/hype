@@ -154,6 +154,10 @@ export async function saveFeatureCreationTaskDraft(
   if (!current.isDraft || current.isReviewed || current.status !== 'draft')
     throw new Error('Contribution has already been submitted')
   if (
+    (input.scope.placeRef &&
+      (current.scope.placeRef?.ssId !== input.scope.placeRef.ssId ||
+        current.scope.placeRef.resourceReleaseId !==
+          input.scope.placeRef.resourceReleaseId)) ||
     current.scope.layerId !== input.scope.layerId ||
     current.scope.projectId !== input.scope.projectId ||
     current.scope.organisationId !== input.scope.organisationId
@@ -319,6 +323,7 @@ export async function reviewFeatureCreationTask(
     guard: SQL
     accept: boolean
     reason: string
+    acceptedPlace?: NonNullable<FeatureRevisionContent['placement']['location']>
     imageReview?: { taskId: string; reviewId: string | null }
   },
 ): Promise<{ featureId: string | null } | null> {

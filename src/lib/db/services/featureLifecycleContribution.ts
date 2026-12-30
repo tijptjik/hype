@@ -9,6 +9,8 @@ import {
   partialFeatureReview,
 } from '../schema/featureLifecycle.target'
 // DOMAIN
+import { PlaceReferenceSchema } from '#lib/locations/placeReference.js'
+
 import { FeatureRevisionContentSchema } from '#lib/revisions/featureContent.js'
 import {
   FeatureChangesSchema,
@@ -44,6 +46,7 @@ import type { FeatureEditCommand } from './featureLifecycle'
 // 3. Creation acceptance and duplicate adoption
 
 const creationScopeSchema = z.strictObject({
+  placeRef: PlaceReferenceSchema.optional(),
   organisationId: z.string().min(1),
   projectId: z.string().min(1),
   layerId: z.string().min(1),
@@ -249,6 +252,7 @@ export async function acceptFeatureCreationProposal(
     validate: (
       content: FeatureRevisionContent,
     ) => readonly string[] | Promise<readonly string[]>
+    acceptedPlace?: NonNullable<FeatureRevisionContent['placement']['location']>
     duplicate?: Omit<FeatureEditCommand, 'actorId' | 'origin' | 'reason'>
     completion?: (featureId: string, revisionId: string) => BatchItem<'sqlite'>[]
   },
@@ -296,6 +300,9 @@ export async function acceptFeatureCreationProposal(
     statements = edit.statements
     acceptanceGuard = sql`(${imageReview.guard}) AND (${edit.guard})`
   } else {
+    // Attach the reviewed source after gallery edits so image decisions cannot erase it.
+    if (scope.placeRef && !input.acceptedPlace) throw new Error('PLACE_REVIEW_REQUIRED')
+    if (input.acceptedPlace) creation.content.placement.location = input.acceptedPlace
     const prepared = await prepareNewLifecycleFeature(db, {
       ...input,
       contributorId: proposal.contributorId,

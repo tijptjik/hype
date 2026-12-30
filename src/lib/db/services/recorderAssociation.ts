@@ -49,6 +49,29 @@ export async function recorderAssociation(
     (placement.pin?.realm === 'interior' && placement.pin.unitId
       ? placement.pin.unitLocationId
       : null) ?? placement.locationId
+  return readPlacementAssociation(db, organisationId, id, geometry, type, context, true)
+}
+
+/**
+ * Pin current shared and Organisation evidence for an authorized placement.
+ * @param db Request database.
+ * @param organisationId Organization owning this Feature.
+ * @param id Server-resolved Location identity.
+ * @param geometry Exact contributed point.
+ * @param type Configured intent, when one is required.
+ * @param context Feature target context.
+ * @param recorder Whether this binding belongs to a Recorder session.
+ * @returns A snapshot for the atomic Feature projection.
+ */
+export async function readPlacementAssociation(
+  db: Database,
+  organisationId: string,
+  id: string,
+  geometry: Placement['geometry'],
+  type: FeatureType | null,
+  context: FeatureRevisionContent['profile']['targetContext'],
+  recorder = false,
+): Promise<NonNullable<Placement['location']>> {
   const row = await db.get<{
     locationId: string
     kind: string
@@ -64,8 +87,8 @@ export async function recorderAssociation(
     LEFT JOIN organisationLocationHead org ON org.locationId=l.id AND org.organisationId=${organisationId}
     WHERE l.id=${id} AND l.state!='redirect' AND (l.ownerOrganisationId IS NULL OR l.ownerOrganisationId=${organisationId})`)
   if (!row) error(409, 'Reopen the selected Location before recording.')
-  assertRecorderLocationKind(row.kind, type, context)
-  const version = 'recorder:' + crypto.randomUUID()
+  if (type) assertRecorderLocationKind(row.kind, type, context)
+  const version = (recorder ? 'recorder:' : '') + crypto.randomUUID()
   return {
     locationId: row.locationId,
     associationVersion: version,

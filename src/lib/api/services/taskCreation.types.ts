@@ -16,6 +16,7 @@ export type BaseTaskData = {
 
 export type NewFeatureTask = BaseTaskData & {
   type: 'newFeature'
+  placeRef?: import('#lib/locations/placeReference.js').PlaceReference
   feature: UserContributedFeature
   taskId?: Id
   featureId?: Id
