@@ -1449,10 +1449,10 @@ describe('existing form revision routing', () => {
           .prepare("SELECT * FROM organisationLocationHead WHERE organisationId='org'")
           .get(),
       )
-      expect(JSON.parse(String(head.overrides)).phoneNumber).toEqual({
-        mode: 'override',
-        value: ['+85221234567'],
-      })
+      // Community edits follow the new shared head. Only internal edits pin a private value.
+      expect(JSON.parse(String(head.overrides)).phoneNumber).toEqual(
+        community ? { mode: 'inherit' } : { mode: 'override', value: ['+85221234567'] },
+      )
       expect(head.previousRevisionId).toBe('correction-v1')
       expect(head.actorId).toBe('author')
       expect(
