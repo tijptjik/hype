@@ -39,6 +39,35 @@ const productionData = new Set([
   '0207_former_bookstore_occupancy.sql',
   '0223_breadline_mtr_paid_area.sql',
   '0270_unison_building_exterior.sql',
+  '0296_publish_eln_2027.sql',
+  '0297_eln_location_fields.sql',
+  // ELN collection updates and the global People migration that consumes their image tables.
+  '0301_eln_catalogue.sql',
+  '0302_eln_mocha.sql',
+  '0303_publish_eln_2027_covers.sql',
+  '0304_eln_public_images.sql',
+  '0305_eln_asset_receipts.sql',
+  '0306_eln_verified_genres.sql',
+  '0307_eln_vulgo_theatre.sql',
+  '0308_people_confirmed_identities.sql',
+  '0310_eln_goodreads_genres.sql',
+  '0311_eln_czechia_2027_performer.sql',
+  '0312_eln_czechia_2024_performer.sql',
+  '0313_eln_2024_performers.sql',
+  '0314_eln_2024_inherit_biographies.sql',
+  '0315_eln_felix_austria_genre.sql',
+  '0316_eln_reading_book_titles.sql',
+  '0317_eln_edition_fields.sql',
+  '0318_eln_hardcover.sql',
+  '0319_eln_historical_editions.sql',
+  '0320_eln_bookazine.sql',
+  '0321_eln_cyanide_title.sql',
+  '0322_eln_book_title_names.sql',
+  '0323_eln_book_locales.sql',
+  '0324_eln_hardcover_dutch.sql',
+  '0326_eln_supplied_hardcover.sql',
+  '0330_global_people.sql',
+  '0331_people_honorifics.sql',
 ])
 
 /**
@@ -106,7 +135,9 @@ export function bootstrapLocalDatabase(
         db.query('INSERT INTO d1_migrations(name) VALUES (?)').run(name)
       })()
     } catch (error) {
-      throw new Error(`Local bootstrap migration failed: ${name}`, { cause: error })
+      throw new Error(`Local bootstrap migration failed: ${name} (${String(error)})`, {
+        cause: error,
+      })
     }
     db.exec('PRAGMA foreign_keys=ON')
     migrations.push({ name, sha256: createHash('sha256').update(sql).digest('hex') })
