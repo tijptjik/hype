@@ -1,9 +1,12 @@
 // TABLE OF CONTENTS
 // 1. Text discovery previews
 // 2. Nearby discovery previews
+// 3. Selected Place contacts
 
 // SVELTE
 import { error } from '@sveltejs/kit'
+// VALIDATION
+import { z } from 'zod'
 import { matchesPlaceSearchFilters } from '#lib/locations/placeSearchFilters.js'
 // REMOTE
 import { guardedQuery } from '#lib/api/server/guarded.js'
@@ -36,13 +39,16 @@ export const searchDraftLocations = guardedQuery(
     if (!endpoint.apiKey.trim()) error(503, 'LOCATION_SEARCH_UNAVAILABLE')
     const client = { ...endpoint, fetch: ctx.event.fetch }
     // Keep each lookup bounded; cursors advance independently of preview/filter failures.
-    const page = await searchSaanSeoiPlacesPage(client, { ...input, limit: 20 }).catch(
-      cause => {
-        if (cause instanceof PlaceSearchPageError && cause.status === 410)
-          error(410, 'LOCATION_SEARCH_EXPIRED')
-        throw cause
-      },
-    )
+    // Atlas treats locale as an exclusive filter. Search all name scripts on every text page.
+    const page = await searchSaanSeoiPlacesPage(client, {
+      ...input,
+      locale: input.q ? undefined : input.locale,
+      limit: 20,
+    }).catch(cause => {
+      if (cause instanceof PlaceSearchPageError && cause.status === 410)
+        error(410, 'LOCATION_SEARCH_EXPIRED')
+      throw cause
+    })
     const candidates = page.candidates
     const settled = await Promise.allSettled(
       candidates.map(async candidate => {
@@ -122,6 +128,34 @@ export const searchNearbyDraftLocations = guardedQuery(
       ),
       partial: found.partial || settled.some(result => result.status === 'rejected'),
       limited: found.limited || found.candidates.length > 20,
+    }
+  },
+)
+
+/** Load public contacts omitted by the compact search response for one selected Place.
+ * @param input Preview identity and release from discovery.
+ * @returns Display-only contacts. A stale or unavailable detail keeps the compact preview usable.
+ */
+export const getDraftPlaceContacts = guardedQuery(
+  z.strictObject({
+    ssId: z.string().min(1).max(200),
+    resourceReleaseId: z.string().min(1).max(200),
+  }),
+  async (input, ctx) => {
+    if (ctx.user.isAnonymous) error(403, 'ACCOUNT_REQUIRED')
+    const env = ctx.event.locals.platform?.env
+    const endpoint = locationSourceEndpoint(
+      env?.SAANSEOI_API_KEY ?? env?.VITE_SAANSEOI_API_KEY ?? '',
+    )
+    if (!endpoint.apiKey.trim()) error(503, 'LOCATION_SEARCH_UNAVAILABLE')
+    try {
+      const { phoneNumber, emails, websites, socials } = await readSaanSeoiPlacePreview(
+        { ...endpoint, fetch: ctx.event.fetch },
+        input,
+      )
+      return { phoneNumber, emails, websites, socials }
+    } catch {
+      return null
     }
   },
 )

@@ -37,6 +37,7 @@ vi.mock('#lib/locations/nearbySource.js', () => ({
   searchNearbySaanSeoiPlaces: mocks.nearby,
 }))
 import {
+  getDraftPlaceContacts,
   searchDraftLocations,
   searchNearbyDraftLocations,
 } from '#lib/api/draftLocation.remote.js'
@@ -244,4 +245,23 @@ it('returns a full embedded-preview page without any per-place detail requests',
   expect(partial.rows).toHaveLength(19)
   expect(partial.partial).toBe(true)
   expect(mocks.preview).not.toHaveBeenCalled()
+})
+
+it('checks account access and returns only public contacts for the selected release', async () => {
+  const input = { ssId: 'gallery', resourceReleaseId: 'release' }
+  mocks.context.user.isAnonymous = true
+  await expect(getDraftPlaceContacts(input)).rejects.toMatchObject({ status: 403 })
+  expect(mocks.preview).not.toHaveBeenCalled()
+  mocks.context.user.isAnonymous = false
+  mocks.preview.mockResolvedValueOnce({
+    names: { en: 'Gallery' },
+    phoneNumber: ['+85223456789'],
+    emails: [{ address: 'gallery@example.org' }],
+  })
+  expect(await getDraftPlaceContacts(input)).toEqual({
+    phoneNumber: ['+85223456789'],
+    emails: [{ address: 'gallery@example.org' }],
+  })
+  mocks.preview.mockRejectedValueOnce(new Error('changed release'))
+  expect(await getDraftPlaceContacts(input)).toBeNull()
 })
