@@ -392,6 +392,25 @@ export function getAddressDisplay(
   ].join(' · ')
 }
 
+/** Prefer an explicitly edited expression or range over the source components.
+ * @param values Resolved locale fields. @param overrides Authored field choices for this locale.
+ * @returns The unformatted expression, including deliberate blanks.
+ */
+function streetNumberText(
+  values: ReturnType<typeof getAddressLocale>,
+  overrides: ReturnType<typeof getAddressLocale>,
+): string {
+  const expression = String(values.buildingNumberExpression ?? '')
+  if (Object.hasOwn(overrides, 'buildingNumberExpression')) return expression
+  const range = [values.buildingNumberFrom, values.buildingNumberTo]
+    .filter(Boolean)
+    .join(String(values.buildingNumberConnector || '-'))
+  return Object.hasOwn(overrides, 'buildingNumberFrom') ||
+    Object.hasOwn(overrides, 'buildingNumberTo')
+    ? range
+    : expression || range
+}
+
 /** Resolves display text without rewriting canonical evidence. @param address Address and corrections. @param locale HYPE locale. @param divisions Resolved effective marker geography, when available. @param locationKind Entity displayed above this supporting address; buildings omit their building component. @returns Effective display label, including explicit clearing. @remarks Structured corrections compose a local label; an explicit formattedAddress override is the complete user-authored label, including any unit text. */
 function getStructuredAddressDisplay(
   address: FeatureAddress,
@@ -453,18 +472,21 @@ function getStructuredAddressDisplay(
   if (hasStructuredBase || !display || value.streetName) {
     const text = (key: AddressField): string =>
       typeof value[key] === 'string' ? (value[key] as string) : ''
-    const numberExpression = Object.hasOwn(overrides, 'buildingNumberExpression')
-      ? text('buildingNumberExpression')
-      : Object.hasOwn(overrides, 'buildingNumberFrom') ||
-          Object.hasOwn(overrides, 'buildingNumberTo')
-        ? [text('buildingNumberFrom'), text('buildingNumberTo')]
-            .filter(Boolean)
-            .join(text('buildingNumberConnector') || '-')
-        : text('buildingNumberExpression') ||
-          [text('buildingNumberFrom'), text('buildingNumberTo')]
-            .filter(Boolean)
-            .join(text('buildingNumberConnector') || '-')
-    const number = formatStreetNumber(numberExpression)
+    // Some authored addresses store the common number only in English. Do not
+    // copy it into evidence, replace an explicit clear, or number a missing street.
+    const localNumber = streetNumberText(value, overrides)
+    const inheritNumber =
+      locale !== 'en' &&
+      text('streetName') &&
+      !localNumber &&
+      !['buildingNumberExpression', 'buildingNumberFrom', 'buildingNumberTo'].some(
+        key => Object.hasOwn(overrides, key),
+      )
+    const number = formatStreetNumber(
+      inheritNumber
+        ? streetNumberText(getAddressLocale(address, 'en'), address.overrides.en ?? {})
+        : localNumber,
+    )
     const block = Object.hasOwn(overrides, 'blockExpression')
       ? text('blockExpression')
       : Object.hasOwn(overrides, 'blockRef') ||
