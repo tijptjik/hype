@@ -172,16 +172,20 @@ const fieldClass = $derived(
       {/if}
     </div>
 
-    <!-- Align displayed values with dropdown text (border + 4.5 spacing units); keep the grade slider full-width. -->
+    <!-- Align values in both modes with the label after the icon (15px inset + border + 8px padding); keep the grade slider full-width. -->
     <div
       class={[
         String.raw`min-w-0 [&_.bits-form\_\_label]:hidden!`,
-        !isEditing && !isRangeField
-          ? String.raw`pl-[calc(1px+var(--spacing)*4.5)] [&_.bits-form\_\_control-wrap]:border-l-0! [&_.bits-form\_\_control-wrap]:pl-0! [&_.bits-form\_\_control]:pl-0! [&_.bits-form\_\_select-display]:pl-0!`
+        !isRangeField && !isToggleField
+          ? String.raw`pl-[15px] [&_.bits-form\_\_control-wrap]:border-l! [&_.bits-form\_\_control-wrap]:pl-0! [&_.bits-form\_\_control]:pl-2! [&_.bits-form\_\_select-display]:pl-2!`
           : '',
       ]}
     >
-      {#if !isEditing && !hasValue && !isToggleField}
+      {#if !isEditing &&
+        property.dataType === 'list' &&
+        !listItems(String(value ?? '')).length}
+        <span>—</span>
+      {:else if !isEditing && !hasValue && !isToggleField}
         <TextInput
           id={`${idPrefix}-${property.id}`}
           value=""

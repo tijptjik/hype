@@ -1,6 +1,6 @@
 <script lang="ts">
 // SVELTE
-import { tick } from 'svelte'
+import { tick, type Snippet } from 'svelte'
 // I18N
 import { m } from '#lib/i18n.js'
 // ICONS
@@ -25,8 +25,12 @@ let {
   compact = false,
   allowRemoveLast = false,
   headerAction = false,
+  indicator,
+  rowAction,
   onChange,
 }: {
+  indicator?: Snippet<[number]>
+  rowAction?: Snippet<[number]>
   compact?: boolean
   allowRemoveLast?: boolean
   headerAction?: boolean
@@ -79,56 +83,66 @@ export function canAdd(): boolean {
             >{display.flag}</span
           >
         {/if}
-        {#if display.href}
-          <a
-            href={display.href}
-            class="hover:text-primary tabular-nums"
-            title={compact ? display.text : undefined}
-            aria-label={compact ? display.text : undefined}
-            >{compact ? display.national : display.text}</a
-          >
-        {:else}
-          <span>{display.text || '—'}</span>
-        {/if}
+        <span class="inline-flex min-w-0 items-center">
+          {#if display.href}
+            <a
+              href={display.href}
+              class="hover:text-primary tabular-nums"
+              title={compact ? display.text : undefined}
+              aria-label={compact ? display.text : undefined}
+              >{compact ? display.national : display.text}</a
+            >
+          {:else}
+            <span>{display.text || '—'}</span>
+          {/if}
+          {@render indicator?.(index)}</span
+        >
       </div>
     {:else}
-      <div class="flex items-start gap-2">
-        {#if compact && active !== index && display.href}
-          <button
-            class="hover:bg-muted flex min-h-10 min-w-0 flex-1 items-center gap-4 rounded-md text-left [overflow-wrap:anywhere] tabular-nums"
-            type="button"
-            onclick={() => editNumber(index)}
-          >
-            {#if display.flag}
-              <span class="w-5 shrink-0 text-center" aria-hidden="true"
-                >{display.flag}</span
-              >
-            {/if}
-            {display.text}
-          </button>
-        {:else}
-          <div
-            class="min-w-0 flex-1 [&_.bits-form\_\_label]:hidden!"
-            onfocusin={() => (active = index)}
-            onfocusout={() => (active = -1)}
-          >
-            <FeatureFieldInput
-              id={`${id}-${index}`}
-              isPhone={true}
-              value={number}
-              {placeholder}
-              {isEditing}
-              onChange={next => {
-                const updated = [...numbers]
-                updated[index] = next
-                onChange(
-                  updated.every(item => !item.trim()) ? '' : JSON.stringify(updated),
-                )
-              }}
-            />
-          </div>
-        {/if}
-        {#if isEditing && (allowRemoveLast || numbers.length > 1)}
+      <div class="group/value flex items-center gap-2">
+        <div class="flex min-w-0 flex-1 items-center">
+          {#if compact && active !== index && display.href}
+            <button
+              class="hover:bg-muted flex min-h-10 min-w-0 items-center gap-4 rounded-md text-left [overflow-wrap:anywhere] tabular-nums"
+              type="button"
+              onclick={() => editNumber(index)}
+            >
+              {#if display.flag}
+                <span class="w-5 shrink-0 text-center" aria-hidden="true"
+                  >{display.flag}</span
+                >
+              {/if}
+              {display.text}
+            </button>
+          {:else}
+            <div
+              class="min-w-0 flex-1 [&_.bits-form\_\_label]:hidden!"
+              onfocusin={() => (active = index)}
+              onfocusout={() => (active = -1)}
+            >
+              <FeatureFieldInput
+                id={`${id}-${index}`}
+                isPhone={true}
+                value={number}
+                {placeholder}
+                {isEditing}
+                onChange={next => {
+                  const updated = [...numbers]
+                  updated[index] = next
+                  onChange(
+                    !rowAction && updated.every(item => !item.trim())
+                      ? ''
+                      : JSON.stringify(updated),
+                  )
+                }}
+              />
+            </div>
+          {/if}
+          {@render indicator?.(index)}
+        </div>
+        {#if rowAction}
+          {@render rowAction(index)}
+        {:else if isEditing && (allowRemoveLast || numbers.length > 1)}
           <button
             type="button"
             class="text-muted-foreground hover:bg-destructive/10 hover:text-destructive {compact

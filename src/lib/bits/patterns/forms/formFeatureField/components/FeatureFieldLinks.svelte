@@ -12,6 +12,7 @@ import FormSection from '#lib/bits/patterns/forms/formI18nSection/components/For
 import { toLocaleKey, getLocaleKey, m } from '#lib/i18n.js'
 import type { Locale } from '#lib/types.js'
 // ICONS
+import LinkIcon from 'virtual:icons/lucide/link'
 import GripIcon from 'virtual:icons/lucide/grip-vertical'
 import TrashIcon from 'virtual:icons/proicons/delete'
 import PlusIcon from 'virtual:icons/proicons/add'
@@ -19,7 +20,7 @@ import PlusIcon from 'virtual:icons/proicons/add'
 import { translateText } from '#lib/api/translation.remote.js'
 import { getLinkTitle } from '#lib/api/link.remote.js'
 // VALUE CONTRACT
-import { LINK_LIMIT, type LinkItem } from '#lib/properties/value.js'
+import { LINK_LIMIT, LinkUrl, type LinkItem } from '#lib/properties/value.js'
 
 let {
   fieldLabel = '',
@@ -222,18 +223,69 @@ export function add(): void {
 <div
   class={[
     '@container/links flex min-w-0 flex-1 flex-col',
-    String.raw`[&_.bits-form\_\_label]:hidden! [&_.bits-form\_\_field]:gap-0! [&_.bits-form\_\_field]:py-0! [&_.bits-form\_\_control--input]:h-9!`,
+    String.raw`[&_.bits-form\_\_label]:hidden! [&_.bits-form\_\_field]:gap-0! [&_.bits-form\_\_field]:py-0!`,
+    !fieldLabel && String.raw`[&_.bits-form\_\_control--input]:h-9!`,
     collapsed ? 'gap-0' : 'gap-2',
   ]}
 >
   <!-- The same editor handles unsupported and empty collections. -->
-  {#if fieldLabel && !decoded.items.length}
+  {#if fieldLabel && !decoded.items.length && (isEditing || !decoded.available)}
     <strong>{fieldLabel}</strong>
   {/if}
   {#if !decoded.available}
     <p role="status">
       This value requires a newer editor. The stored value is preserved.
     </p>
+  {:else if !isEditing && fieldLabel}
+    {#each decoded.items as item, index (item.id)}
+      {@const title =
+        cardinality === 'many' ? `${fieldLabel} · ${index + 1}` : fieldLabel}
+      <section aria-label={title} class="min-w-0 space-y-2">
+        <div class="flex min-w-0 items-center gap-2">
+          <LinkIcon class="text-muted-foreground size-4 shrink-0" aria-hidden="true" />
+          <strong class="text-sm">{title}</strong>
+        </div>
+        <div class="min-w-0 space-y-2 pl-[15px]">
+          {#if LinkUrl.safeParse(item.url).success}
+            <a
+              href={item.url}
+              rel="noopener noreferrer"
+              target="_blank"
+              class="text-muted-foreground hover:text-primary focus-visible:outline-primary block w-full rounded-md border border-transparent px-2 py-1 font-mono text-xs leading-5 break-all focus-visible:outline-2"
+              >{item.url}</a
+            >
+          {:else}
+            <span class="font-mono text-xs break-all">{item.url || '—'}</span>
+          {/if}
+          {#each displayed as locale, i (locale)}
+            <p class="flex min-w-0 items-baseline text-sm leading-6" data-link-value>
+              {#if i}
+                <span
+                  data-link-locale
+                  class="text-muted-foreground w-12 shrink-0 pr-2 text-center font-mono text-xs leading-[22px]"
+                  >{shortLocaleLabel(locale)}</span
+                >
+              {/if}
+              <span
+                class="min-w-0 flex-1 border border-transparent px-2 py-1 break-words"
+                lang={locale === 'en'
+                  ? 'en'
+                  : locale === 'zhHant'
+                    ? 'zh-Hant'
+                    : 'zh-Hans'}
+                >{item.label[locale]?.trim() || '—'}</span
+              >
+            </p>
+          {/each}
+        </div>
+      </section>
+    {:else}
+      <div class="flex min-w-0 items-center gap-2">
+        <LinkIcon class="text-muted-foreground size-4 shrink-0" aria-hidden="true" />
+        <strong class="text-sm">{fieldLabel}</strong>
+      </div>
+      <span class="pl-6 text-sm leading-6">—</span>
+    {/each}
   {:else}
     {#each decoded.items as item, index (item.id)}
       {@const many = cardinality === 'many'}
@@ -262,7 +314,11 @@ export function add(): void {
           attributes: { dragOverClass: 'ring-2' },
         }}
       >
-        <div class="flex min-w-0 items-center gap-2">
+        <div
+          class={fieldLabel && !collapsed
+            ? 'relative grid min-w-0 gap-2'
+            : 'flex min-w-0 items-center gap-2'}
+        >
           {#if many && isEditing && decoded.items.length > 1}
             <button
               type="button"
@@ -270,7 +326,9 @@ export function add(): void {
               disabled={decoded.items.length < 2}
               aria-label={`Reorder link ${index + 1}`}
               data-tooltip="Drag to reorder; Alt + arrow keys to move"
-              class="text-muted-foreground hover:bg-primary/10 hover:text-primary flex size-8 shrink-0 cursor-grab items-center justify-center rounded active:cursor-grabbing disabled:cursor-default disabled:opacity-40"
+              class="{fieldLabel && !collapsed
+                ? 'absolute -top-1.5 right-8'
+                : ''} text-muted-foreground hover:bg-primary/10 hover:text-primary flex size-8 shrink-0 cursor-grab items-center justify-center rounded active:cursor-grabbing disabled:cursor-default disabled:opacity-40"
               onkeydown={event => {
                 if (event.altKey && ['ArrowUp', 'ArrowDown'].includes(event.key)) {
                   event.preventDefault()
@@ -292,47 +350,87 @@ export function add(): void {
                 m.property__link_untitled()}</span
             >
           {:else}
-            <label for={`${dragId}-${item.id}-url`} class="text-sm font-bold"
-              >{fieldLabel ? heading : 'URL'}</label
-            >
-            <div class="min-w-0 flex-1">
-              <TextInput
-                name=""
+            {#if fieldLabel}
+              <div class="flex min-w-0 items-center gap-2 pr-16">
+                <LinkIcon
+                  class="text-muted-foreground size-4 shrink-0"
+                  aria-hidden="true"
+                />
+                <strong class="text-sm">{heading}</strong>
+              </div>
+              <textarea
                 id={`${dragId}-${item.id}-url`}
-                label=""
-                value={item.url}
-                {isEditing}
+                aria-label={`${heading} · URL`}
+                inputmode="url"
+                rows="1"
+                required
+                maxlength="2048"
                 placeholder="https://"
-                inputAttrs={{
-                  type: 'url',
-                  'aria-label': fieldLabel ? `${heading} · URL` : 'URL',
-                  maxlength: 2048,
-                  required: true,
-                  onpaste: (event: ClipboardEvent) => {
-                    const pasted = event.clipboardData?.getData('text').trim() ?? ''
-                    if (/^https?:\/\//i.test(pasted)) {
-                      event.preventDefault()
-                      update(item.id, 'url', pasted)
-                      void lookupTitle(item.id, pasted)
-                    }
-                  },
-                  onblur: (event: FocusEvent) => {
-                    void lookupTitle(
-                      item.id,
-                      (event.currentTarget as HTMLInputElement).value.trim(),
-                    )
-                  },
+                spellcheck="false"
+                class="border-border/30 hover:border-border/60 focus-visible:border-primary/70 text-muted-foreground ml-[15px] block w-[calc(100%-15px)] rounded-md border bg-transparent px-2 py-1 font-mono text-xs leading-5 break-all focus-visible:outline-none"
+                value={item.url}
+                oninput={event =>
+                  update(
+                    item.id,
+                    'url',
+                    event.currentTarget.value.replace(/[\r\n]/g, ''),
+                  )}
+                onblur={event =>
+                  void lookupTitle(item.id, event.currentTarget.value.trim())}
+                onpaste={event => {
+                  const pasted = event.clipboardData?.getData('text').trim() ?? ''
+                  if (/^https?:\/\//i.test(pasted)) {
+                    event.preventDefault()
+                    update(item.id, 'url', pasted)
+                    void lookupTitle(item.id, pasted)
+                  }
                 }}
-                onValueChange={text => update(item.id, 'url', text)}
-              />
-            </div>
+              ></textarea>
+            {:else}
+              <label for={`${dragId}-${item.id}-url`} class="text-sm font-bold"
+                >URL</label
+              >
+              <div class="min-w-0 flex-1">
+                <TextInput
+                  name=""
+                  id={`${dragId}-${item.id}-url`}
+                  label=""
+                  value={item.url}
+                  {isEditing}
+                  placeholder="https://"
+                  inputAttrs={{
+                    type: 'url',
+                    'aria-label': fieldLabel ? `${heading} · URL` : 'URL',
+                    maxlength: 2048,
+                    required: true,
+                    onpaste: (event: ClipboardEvent) => {
+                      const pasted = event.clipboardData?.getData('text').trim() ?? ''
+                      if (/^https?:\/\//i.test(pasted)) {
+                        event.preventDefault()
+                        update(item.id, 'url', pasted)
+                        void lookupTitle(item.id, pasted)
+                      }
+                    },
+                    onblur: (event: FocusEvent) => {
+                      void lookupTitle(
+                        item.id,
+                        (event.currentTarget as HTMLInputElement).value.trim(),
+                      )
+                    },
+                  }}
+                  onValueChange={text => update(item.id, 'url', text)}
+                />
+              </div>
+            {/if}
           {/if}
           {#if isEditing}
             <button
               type="button"
               aria-label={many ? `Remove link ${index + 1}` : 'Remove link'}
               data-tooltip="Remove link"
-              class="text-muted-foreground hover:bg-destructive/10 hover:text-destructive flex size-8 items-center justify-center rounded"
+              class="{fieldLabel && !collapsed
+                ? 'absolute -top-1.5 right-0'
+                : ''} text-muted-foreground hover:bg-destructive/10 hover:text-destructive flex size-8 items-center justify-center rounded"
               onclick={() => save(decoded.items.filter(link => link.id !== item.id))}
             >
               <TrashIcon class="size-5" />
@@ -351,7 +449,7 @@ export function add(): void {
                 {locale}
                 {isEditing}
                 showTranslationBar={true}
-                cardClass={String.raw`relative min-w-0 [&_.bits-form\_\_i18n-translation]:top-1! [&_.bits-form\_\_i18n-translation]:right-0! [&_.bits-form\_\_i18n-translation-bar]:mt-0! [&_.bits-form\_\_i18n-translation-bar]:transform-none! ${isEditing ? 'pr-32' : ''}`}
+                cardClass={String.raw`relative min-w-0 [&_.bits-form\_\_i18n-translation]:top-1! [&_.bits-form\_\_i18n-translation]:right-0! [&_.bits-form\_\_i18n-translation-bar]:mt-0! [&_.bits-form\_\_i18n-translation-bar]:transform-none! ${fieldLabel ? 'pl-[15px]' : isEditing ? 'pr-32' : ''}`}
                 contentClass="flex min-w-0 items-center"
                 localeCodeClass="[&:not(:has(svg))]:hidden!"
                 onTranslate={(source, target) =>

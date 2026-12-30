@@ -15,7 +15,7 @@ test('shared URLs and localized reference labels survive a Fields round trip', a
     }),
   )
   await page.goto('/__feature-links.html')
-  const urls = page.locator('input[type=url]')
+  const urls = page.locator('[inputmode=url]')
   const button = name => page.getByRole('button', { name, exact: true })
   const text = (n, locale) =>
     page.getByRole('textbox', {
@@ -59,7 +59,7 @@ test('shared URLs and localized reference labels survive a Fields round trip', a
   await expect(page.locator('[data-link-locale]')).toHaveCount(0)
   await button('Multilingual').click()
   const link = page.getByRole('region', { name: 'Sources · Link 1', exact: true })
-  await expect(link.locator('[data-link-locale]')).toHaveText(['En', '简中'])
+  await expect(link.locator('[data-link-locale]')).toHaveText(['EN', '简中'])
   await expect(text(1, '繁體中文')).toHaveCount(1)
   const rows = link.locator('article[data-locale]')
   await expect(rows).toHaveCount(3)
