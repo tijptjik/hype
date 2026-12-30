@@ -183,7 +183,7 @@ const definition = z.strictObject({
         value: z.string().nullable(),
         translations: z.record(
           id,
-          z.strictObject({ value: z.string(), generated: z.boolean() }),
+          textValue.extend({ value: z.string(), generated: z.boolean() }),
         ),
       }),
     )
@@ -194,7 +194,7 @@ const definition = z.strictObject({
       value: z.string().nullable(),
       translations: z.record(
         id,
-        z.strictObject({ value: z.string(), generated: z.boolean() }),
+        textValue.extend({ value: z.string(), generated: z.boolean() }),
       ),
     })
     .nullable(),
