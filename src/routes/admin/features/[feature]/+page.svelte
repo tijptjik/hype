@@ -1,4 +1,7 @@
 <script lang="ts">
+// LOCATION EVIDENCE
+import { setOriginals } from '#lib/bits/patterns/forms/localLocationAddress/originals.js'
+
 // TRANSLATION VERIFICATION
 import {
   isGeneratedTranslation,
@@ -20,7 +23,7 @@ import {
 } from '#lib/bits/patterns/forms/linkedFields/linkedFields.svelte.js'
 // API
 import { getEventIndexPage } from '#lib/api/eventIndex.remote.js'
-import { eventPageSize, eventLabels, purposeLabels } from '#lib/events/indexQuery.js'
+import LinkedEvents from '#lib/bits/patterns/events/LinkedEvents.svelte'
 import { getFeatureIntentOptions } from '#lib/api/featureIntents.remote.js'
 import FeatureTitleSource from '#lib/bits/patterns/forms/featureIntent/FeatureTitleSource.svelte'
 import FeatureRuleTitleField from '#lib/bits/patterns/forms/featureIntent/FeatureRuleTitleField.svelte'
@@ -2562,14 +2565,6 @@ $effect(() => {
   }
 })
 
-// Fall back to the new-feature coordinates until the form geometry becomes valid.
-const featureCoordinates = $derived(
-  getCoordinates(
-    ((currentFeatureData.geometry as Point)?.coordinates ??
-      DEFAULT_NEW_FEATURE_COORDINATES) as [number, number],
-  ),
-)
-
 const title = $derived(
   setupPending
     ? m.setup_new_feature()
@@ -2621,6 +2616,26 @@ $effect(() => {
     )
   }
 })
+/** Refresh accepted evidence when returning from the linked Location editor.
+ * @returns Nothing. Active drafts retain their original comparison and concurrency token.
+ */
+function refreshViewedLocation(): void {
+  if (!isLocationFacet || isEditing || isNewFeatureRef || !acceptedNameSource?.current)
+    return
+  void acceptedNameSource.refresh().catch(() => undefined)
+}
+// Use only the authorized pinned location, never a newer or replacement record.
+setOriginals(() => {
+  const linked = acceptedNameSource?.current
+  if (!linked || draftLocalKind || isNewFeatureRef || !isLocationFacet) return
+  return {
+    shared: true,
+    position: linked.sharedPosition,
+    fields: linked.addressOverrideFields,
+    addressOwned: linked.overrideFields?.includes('location'),
+    accessibility: linked.sharedContacts?.accessibility,
+  }
+})
 let draftDestinations = $state<
   Partial<
     Record<
@@ -2635,6 +2650,7 @@ const locationFieldModes = $derived(
         Record<
           | 'names'
           | 'phoneNumber'
+          | 'emails'
           | 'websites'
           | 'socials'
           | 'brands'
@@ -2650,13 +2666,25 @@ const pendingReset = $derived(
     | import('#lib/locations/reset.js').LocationReset
     | undefined,
 )
+// Fall back to the new-feature coordinates until the form geometry becomes valid.
+const featureCoordinates = $derived(
+  getCoordinates(
+    ((pendingReset?.geometry
+      ? acceptedNameSource?.current?.sharedPosition?.geometry.coordinates
+      : undefined) ??
+      (currentFeatureData.geometry as Point)?.coordinates ??
+      DEFAULT_NEW_FEATURE_COORDINATES) as [number, number],
+  ),
+)
+
 type FieldKey =
   import('#lib/bits/patterns/forms/linkedFields/linkedFields.svelte.js').LinkedField
+type TransferField = FieldKey | 'accessibility'
 const ownedNameTags = $derived(
   (acceptedNameSource?.current?.overrideNameLocales ?? []).map(canonicalContentTag),
 )
 /** Inspect the saved choice independently of where the next edit will go. */
-function ownsLinkedValue(field: FieldKey, locale?: string): boolean {
+function ownsLinkedValue(field: TransferField, locale?: string): boolean {
   return field === 'names'
     ? locale
       ? ownedNameTags.includes(canonicalContentTag(locale))
@@ -2664,22 +2692,35 @@ function ownsLinkedValue(field: FieldKey, locale?: string): boolean {
     : Boolean(acceptedNameSource?.current?.overrideFields?.includes(field))
 }
 /** A reset is a draft intent until the original association version is checked on Save. */
-function resetting(field: FieldKey, locale?: string): boolean {
+function resetting(field: TransferField, locale?: string): boolean {
   if (field === 'names')
     return locale
       ? Boolean(pendingReset?.names.includes(canonicalContentTag(locale)))
       : ownedNameTags.length > 0 &&
           ownedNameTags.every(tag => pendingReset?.names.includes(tag))
-  return (
-    field !== 'brands' &&
-    Boolean(pendingReset?.[field === 'location' ? 'address' : field])
-  )
+  return Boolean(pendingReset?.[field === 'location' ? 'address' : field])
 }
-/** Stage or undo one field, preserving other reset intents and the initial concurrency token. */
-function toggleReset(field: Exclude<FieldKey, 'brands'>, locale?: string): void {
+/** Inspect a staged contribution without relying on the destination of future edits.
+ * @param field Linked section. @param locale Optional language. @returns Whether selected for sharing.
+ */
+function sharing(field: TransferField, locale?: string): boolean {
+  const intent = pendingReset?.propagate
+  if (!intent) return false
+  if (field === 'names')
+    return locale
+      ? intent.names.includes(canonicalContentTag(locale))
+      : ownedNameTags.length > 0 &&
+          ownedNameTags.every(tag => intent.names.includes(tag))
+  return intent.fields.includes(field === 'location' ? 'address' : field)
+}
+/** Stage mutually exclusive directions while retaining the original form for cancellation.
+ * @param field Linked section. @param locale Optional name language. @param outward Share instead of restoring.
+ * @returns Nothing. The form submit is the only persistence path.
+ */
+function toggleReset(field: TransferField, locale?: string, outward = false): void {
   const source = acceptedNameSource?.current
   if (!source || placeLinkBusy || !ownsLinkedValue(field, locale)) return
-  const next = {
+  const next: import('#lib/locations/reset.js').LocationReset = {
     ...(pendingReset ?? {
       expectedRevision: source.version,
       names: [],
@@ -2687,18 +2728,37 @@ function toggleReset(field: Exclude<FieldKey, 'brands'>, locale?: string): void 
       location: false,
     }),
   }
+  const intent = next.propagate ?? { names: [], fields: [] }
+  const active = outward ? sharing(field, locale) : resetting(field, locale)
+  const names = new Set(intent.names)
+  const fields = new Set(intent.fields)
   if (field === 'names') {
     const tags = locale ? [canonicalContentTag(locale)] : ownedNameTags
-    next.names = resetting(field, locale)
-      ? next.names.filter(tag => !tags.includes(canonicalContentTag(tag)))
-      : [...new Set([...next.names, ...tags])]
-  } else next[field === 'location' ? 'address' : field] = !resetting(field)
+    next.names = next.names.filter(tag => !tags.includes(canonicalContentTag(tag)))
+    for (const tag of tags) {
+      names.delete(tag)
+      if (!active && outward) names.add(tag)
+      if (!active && !outward) next.names.push(tag)
+    }
+  } else {
+    const key = field === 'location' ? 'address' : field
+    next[key] = !active && !outward
+    fields.delete(key)
+    if (!active && outward) fields.add(key)
+  }
+  if (names.size || fields.size)
+    next.propagate = { names: [...names], fields: [...fields] }
+  else delete next.propagate
   updateFormData(formCtx.form, data => {
     if (
+      next.propagate ||
+      next.names.length ||
       next.address ||
       next.geometry ||
-      next.names.length ||
+      next.brands ||
+      next.accessibility ||
       next.phoneNumber ||
+      next.emails ||
       next.websites ||
       next.socials
     )
@@ -2754,11 +2814,14 @@ const linkedFields = provideLinkedFields(
     field => {
       const source = acceptedNameSource?.current
       if (!source) return false
-      if (
-        field !== 'accessibility' &&
-        (resetting(field) || (field === 'names' && pendingReset?.names.length))
-      )
-        return true
+      // A pending reset changes inheritance on save, but has no publication destination.
+      if (field === 'names')
+        return Object.entries(currentFeatureData.locationNames ?? {}).some(
+          ([tag, value]) =>
+            !resetting('names', tag) &&
+            value !== (source.effective.names[canonicalContentTag(tag)] ?? ''),
+        )
+      if (field !== 'accessibility' && resetting(field)) return true
       const saved = source.effective
       if (field === 'geometry')
         return (
@@ -2785,10 +2848,6 @@ const linkedFields = provideLinkedFields(
         }
         return !equalLocationValue(before, after)
       }
-      if (field === 'names')
-        return Object.entries(currentFeatureData.locationNames ?? {}).some(
-          ([tag, value]) => value !== (saved.names[tag] ?? ''),
-        )
       if (field === 'brands') {
         const choice = LocationBrandEditSchema.safeParse(
           currentFeatureData.locationBrandEdit,
@@ -2812,6 +2871,14 @@ const linkedFields = provideLinkedFields(
       pending: resetting,
       toggle: toggleReset,
       locales: () => ownedNameTags,
+    },
+    {
+      owned: ownsLinkedValue,
+      pending: resetting,
+      sharing,
+      toggle: toggleReset,
+      canRelease: () => Boolean(acceptedNameSource?.current?.canRelease),
+      canContribute: () => Boolean(acceptedNameSource?.current?.canContribute),
     },
   ),
 )
@@ -3619,7 +3686,19 @@ function addressForForm(data: FeatureFormInput['data']): FeatureAddress {
   }
   return address
 }
-const editorAddress = $derived(addressForForm(currentFeatureData))
+const editorAddress = $derived.by(() => {
+  const current = addressForForm(currentFeatureData)
+  const position = pendingReset?.address && acceptedNameSource?.current?.sharedPosition
+  if (!position) return current
+  return {
+    ...emptyFeatureAddress(),
+    source: position.address,
+    coordinates: position.geometry.coordinates,
+    matchStatus: position.address.status,
+    locationDisplayMode: current.locationDisplayMode,
+    accessHints: current.accessHints,
+  }
+})
 const savedAddress = $derived(addressForForm(featureFormSource.data))
 
 $effect(() => {
@@ -4662,6 +4741,7 @@ function onReset(): void {
 
   featureFormSource = resetValue
   hasProgrammaticDirtyChanges = false
+  draftDestinations = {}
   formCtx.reset(resetValue)
   if (isNewFeatureRef) {
     devDraftStore.clear()
@@ -4676,15 +4756,51 @@ function onReset(): void {
  ************/
 
 // Serialize non-native feature fields into hidden inputs before remote form submission.
+const submittedLocationData = $derived.by(() => {
+  // Keep suspended text for Undo without submitting an edit alongside its reset.
+  const data = { ...currentFeatureData }
+  const destinations = { ...draftDestinations }
+  if (pendingReset?.names.length) {
+    const names = Object.fromEntries(
+      Object.entries(data.locationNames ?? {}).filter(
+        ([tag]) => !resetting('names', tag),
+      ),
+    )
+    if (Object.keys(names).length) data.locationNames = names
+    else {
+      delete data.locationNames
+      delete destinations.names
+    }
+  }
+  // An undone reset restores the draft. A committed reset sends only the inheritance intent.
+  if (pendingReset) {
+    const values = { ...profileLocationEdit?.values }
+    const modes = { ...locationFieldModes, ...destinations }
+    for (const field of ['phoneNumber', 'emails', 'socials', 'websites'] as const) {
+      if (!pendingReset[field]) continue
+      delete values[field]
+      delete modes[field]
+    }
+    if (pendingReset.accessibility) delete values.accessibility
+    if (pendingReset.brands) {
+      delete data.locationBrandEdit
+      delete modes.brands
+    }
+    if (pendingReset.address) delete modes.location
+    if (pendingReset.geometry) delete modes.geometry
+    if (profileLocationEdit && Object.keys(values).length)
+      data.locationProfileEdit = { ...profileLocationEdit, values }
+    else delete data.locationProfileEdit
+    if (Object.keys(modes).length) data.locationFieldModes = modes
+    else delete data.locationFieldModes
+    return data
+  }
+  if (Object.keys(destinations).length)
+    data.locationFieldModes = { ...locationFieldModes, ...destinations }
+  return data
+})
 const programmaticFeatureInputEntries = $derived(
-  getProgrammaticFeatureInputEntries(
-    Object.keys(draftDestinations).length
-      ? {
-          ...currentFeatureData,
-          locationFieldModes: { ...locationFieldModes, ...draftDestinations },
-        }
-      : currentFeatureData,
-  ).map(entry => {
+  getProgrammaticFeatureInputEntries(submittedLocationData).map(entry => {
     // Register dynamic paths with the remote form so SvelteKit encodes its form identity.
     const path = entry.name.replace(/\[(\d+)\]/g, '.$1').split('.')
     let field: unknown = formCtx.form.fields
@@ -5150,6 +5266,7 @@ async function refreshLocationSource(): Promise<void> {
 
 <svelte:window
   bind:innerHeight={editorViewportHeight}
+  onfocus={refreshViewedLocation}
   onpopstate={recoverDraftSearchHistory}
 />
 
@@ -5937,6 +6054,8 @@ async function refreshLocationSource(): Promise<void> {
                     <DraftLocationNameFields
                       localeState={profileLocaleState}
                       names={profileLocationNames}
+                      sharedOriginals
+                      providerNames={acceptedNameSource?.current?.sharedNames}
                       kind={acceptedNameSource?.current?.kind ?? 'unknown'}
                       {translations}
                       {isEditing}
@@ -5974,7 +6093,7 @@ async function refreshLocationSource(): Promise<void> {
                 {#snippet savedContactFields(translations: boolean)}
                   {#if acceptedNameSource?.current?.kind === 'establishment'}
                     {#if isEditing}
-                      <div class="col-span-6 min-w-0">
+                      {#key profileEpoch}
                         <LocationBrandEditor
                           inline
                           association={acceptedNameSource.current}
@@ -5997,20 +6116,25 @@ async function refreshLocationSource(): Promise<void> {
                             )
                           }}
                         />
-                      </div>
+                      {/key}
                     {:else}
                       <LocationBrands
+                        originals={acceptedNameSource.current.sharedBrands}
                         brands={acceptedNameSource.current.effective.brands ?? []}
                       />
                     {/if}
-                    <LocationCommunications
-                      value={{
-                        ...acceptedNameSource.current.effective,
-                        ...profileLocationEdit?.values,
-                      }}
-                      {isEditing}
-                      onChange={stageLocationProfile}
-                    />
+                    {#key profileEpoch}
+                      <LocationCommunications
+                        shared
+                        originals={acceptedNameSource.current.sharedContacts}
+                        value={{
+                          ...acceptedNameSource.current.effective,
+                          ...profileLocationEdit?.values,
+                        }}
+                        {isEditing}
+                        onChange={stageLocationProfile}
+                      />
+                    {/key}
                   {/if}
                 {/snippet}
                 {#snippet identityControls()}
@@ -6091,14 +6215,23 @@ async function refreshLocationSource(): Promise<void> {
                     ? draftBuildingSource
                     : (draftBuildingSource ??
                       acceptedNameSource?.current?.buildingSource)}
-                  activeLocationNames={profileLocationNames}
+                  activeLocationNames={!isEditing && acceptedNameSource?.current
+                    ? Object.fromEntries(
+                        Object.entries(
+                          acceptedNameSource.current.effective.names,
+                        ).filter((entry): entry is [string, string] =>
+                          Boolean(entry[1]?.trim()),
+                        ),
+                      )
+                    : profileLocationNames}
                   isLocationReplacementDraft={Boolean(draftReplacementLocationId)}
                   retainedSharedVenue={Boolean(
                     accessibilityLocationId &&
                       accessibilityLocationId ===
                         acceptedNameSource?.current?.locationId &&
-                      acceptedNameSource.current.state === 'linked' &&
-                      acceptedNameSource.current.kind === 'establishment' &&
+                      ['linked', 'unresolved'].includes(
+                        acceptedNameSource.current.state,
+                      ) &&
                       !mapConflicts.length &&
                       !pendingMapAddressChange,
                   )}
@@ -6150,9 +6283,12 @@ async function refreshLocationSource(): Promise<void> {
                   {accessibilityLocationId}
                   accessibilityDraft={isNewFeatureRef
                     ? draftAccessibility
-                    : (profileLocationEdit?.values.accessibility ??
-                      acceptedNameSource?.current?.effective.accessibility ??
-                      undefined)}
+                    : pendingReset?.accessibility
+                      ? (acceptedNameSource?.current?.sharedContacts?.accessibility ??
+                        UNKNOWN_ACCESSIBILITY)
+                      : (profileLocationEdit?.values.accessibility ??
+                        acceptedNameSource?.current?.effective.accessibility ??
+                        undefined)}
                   accessibilityDraftKey={draftResultHistoryId ?? undefined}
                   onAccessibilityDraftChange={!isNewFeatureRef &&
                   acceptedNameSource?.current?.state !== 'manual'
@@ -6513,70 +6649,11 @@ async function refreshLocationSource(): Promise<void> {
         attrs={{ 'data-facet-id': 'events' }}
       >
         {#if isEventsFacet}
-          <section
-            class="mx-auto w-full max-w-4xl px-4 py-6"
-            aria-label="Linked events"
-            aria-busy={linkedEvents?.loading}
-          >
-            {#if linkedEvents?.current}
-              {@const pageData = linkedEvents.current}
-              <h2 class="mb-4 text-xl font-semibold">Events ({pageData.totalCount})</h2>
-              {#each pageData.rows as row, i (row.id)}
-                {#if !i || row.past !== pageData.rows[i - 1].past}
-                  <h3 class="text-base-content/70 mt-5 mb-2 text-sm font-medium">
-                    {row.past ? 'Past' : 'Current and upcoming'}
-                  </h3>
-                {/if}
-                <a
-                  href={`/admin/events/${row.id}`}
-                  class="border-border hover:bg-base-200 focus-visible:outline-primary flex flex-wrap items-center justify-between gap-3 border-b px-3 py-4"
-                >
-                  <span class="min-w-0 flex-1 break-words"
-                    >{row.title}
-                    <span class="text-base-content/65 block text-sm"
-                      >{row.purpose
-                        ? purposeLabels[row.purpose]
-                        : eventLabels[row.type]}
-                      · {row.status}</span
-                    >
-                  </span>
-                  <span class="text-sm tabular-nums"
-                    >{row.start.replace('T', ' ')} –
-                    {row.start.slice(0, 10) === row.end.slice(0, 10)
-                      ? row.end.slice(11)
-                      : row.end.replace('T', ' ')}</span
-                  >
-                </a>
-              {/each}
-              {#if pageData.totalCount > eventPageSize || eventOffset}
-                <nav
-                  class="flex justify-center gap-4 py-4"
-                  aria-label="Linked event pages"
-                >
-                  {#each [-1, 1] as direction}
-                    <button
-                      type="button"
-                      class="disabled:opacity-40"
-                      disabled={direction < 0
-                        ? !eventOffset
-                        : eventOffset + eventPageSize >= pageData.totalCount}
-                      onclick={() =>
-                        (eventPage = {
-                          ref: featureRef,
-                          offset: eventOffset + direction * eventPageSize,
-                        })}
-                    >
-                      {direction < 0 ? 'Previous' : 'Next'}
-                    </button>
-                  {/each}
-                </nav>
-              {/if}
-            {:else}
-              {#each Array(5) as _}
-                <div class="skeleton mb-2 h-20 rounded-lg"></div>
-              {/each}
-            {/if}
-          </section>
+          <LinkedEvents
+            query={linkedEvents}
+            offset={eventOffset}
+            onPage={offset => (eventPage = { ref: featureRef, offset })}
+          />
         {/if}
       </Main.Facet>
 

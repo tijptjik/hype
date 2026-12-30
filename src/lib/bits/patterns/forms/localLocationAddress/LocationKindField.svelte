@@ -33,6 +33,7 @@ const available = $derived(
   LOCATION_KINDS.filter(
     type =>
       type !== 'infrastructure' &&
+      (type !== 'area' || value === 'area') &&
       (type !== 'building_part' || allowPartCreation || value === 'building_part') &&
       (!allowedKinds || expandLocationMatchingTypes(allowedKinds).includes(type)),
   ),

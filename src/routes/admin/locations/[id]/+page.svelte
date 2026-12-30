@@ -9,6 +9,7 @@ import { DestructiveDialog } from '#lib/bits/core/dialog/index.js'
 import Tabs from '#lib/bits/core/tabs/Tabs.svelte'
 import * as Main from '#lib/bits/custom/main/index.js'
 import FormSurface from '#lib/bits/patterns/forms/formSurface/FormSurface.svelte'
+import VenueAreas from '#lib/bits/patterns/forms/localLocationAddress/VenueAreas.svelte'
 import LocalLocationAddressEditor from '#lib/bits/patterns/forms/localLocationAddress/LocalLocationAddressEditor.svelte'
 import LocationInteriorEditor from '#lib/bits/patterns/forms/localLocationAddress/LocationInteriorEditor.svelte'
 import LocationRelationships from '#lib/bits/patterns/forms/locationRelationships/LocationRelationships.svelte'
@@ -316,6 +317,19 @@ $effect(() => {
                       ? place.facts
                       : (place.sharedFacts ?? place.facts)}
                   />
+                {:else if place.areaVenueId}
+                  <div class="space-y-4 overflow-y-auto p-6">
+                    <a
+                      class="text-primary text-sm"
+                      href={`/admin/locations/${place.areaVenueId}`}
+                      >View establishment</a
+                    >
+                    <VenueAreas
+                      venueId={place.areaVenueId}
+                      organisationId={place.editingOrganisationId ?? null}
+                      areaId={place.id}
+                    />
+                  </div>
                 {:else}
                   <LocalLocationAddressEditor
                     recordView={activeFacet === 'relationships'
