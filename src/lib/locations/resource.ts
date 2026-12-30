@@ -50,6 +50,20 @@ export type LocationResource = {
   communityLocks?: import('./curationLocks').CurationLocks
   canEditShared?: boolean
   providerOriginals?: ReturnType<typeof import('./sharedCorrection').providerOriginals>
+  providerBaseline?: Pick<
+    LocationFacts,
+    | 'names'
+    | 'branch'
+    | 'phoneNumber'
+    | 'emails'
+    | 'websites'
+    | 'socials'
+    | 'operatingStatus'
+    | 'buildingStatus'
+    | 'accessibility'
+    | 'location'
+    | 'confirmedUnnamed'
+  >
   sharedFacts?: LocationFacts
   sharedRevision?: string | null
   /** Permission to delete this local identity, subject to a fresh dependency check. */

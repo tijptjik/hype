@@ -1,3 +1,4 @@
+import { originalPosition } from '#lib/addresses/originalPosition.js'
 import {
   providerOriginals,
   resolveSharedCorrections,
@@ -186,6 +187,10 @@ export const getLocation = guardedQuery(
     // Resolve the displayed record and its provider evidence from the same immutable head.
     const head = source ? await readSharedLocationCorrection(ctx.db, input.id) : null
     const corrections: SharedCorrections = head ? JSON.parse(head.corrections) : {}
+    const provider =
+      source && identity.state === 'linked'
+        ? readLocationFacts(source.facts)
+        : undefined
     const shared = source
       ? resolveSharedCorrections(readLocationFacts(source.facts), corrections, false)
           .facts
@@ -245,6 +250,19 @@ export const getLocation = guardedQuery(
           ),
           communityLocks: await readLocationCurationLocks(ctx.db, input.id),
           sharedFacts: shared,
+          providerBaseline: provider && {
+            names: provider.names,
+            branch: provider.branch,
+            phoneNumber: provider.phoneNumber,
+            emails: provider.emails,
+            websites: provider.websites,
+            socials: provider.socials,
+            operatingStatus: provider.operatingStatus,
+            buildingStatus: provider.buildingStatus,
+            accessibility: provider.accessibility,
+            location: originalPosition(provider.location),
+            confirmedUnnamed: provider.confirmedUnnamed,
+          },
           providerOriginals:
             shared && identity.state === 'linked'
               ? providerOriginals(corrections, shared)

@@ -1,3 +1,4 @@
+import { originalPosition } from '#lib/addresses/originalPosition.js'
 import { sharedLocationFacts } from './locationShared'
 // REVISIONS
 import { prepareAdminResourceRevisionCapture } from './adminResourceRevision.js'
@@ -164,6 +165,7 @@ export type AcceptedFeatureLocation = {
     Record<
       | 'names'
       | 'phoneNumber'
+      | 'emails'
       | 'websites'
       | 'socials'
       | 'brands'
@@ -189,6 +191,9 @@ export type AcceptedFeatureLocation = {
   membershipRevisionIds: string[]
   placementOverrides: { accessHints?: Record<string, string | null> }
   defaultSaveDestination?: 'internal' | 'community'
+  sharedPosition?: ReturnType<typeof originalPosition>
+  sharedBrands?: import('#lib/locations/model.js').LocationBrand[]
+  sharedContacts?: import('#lib/locations/profileEdit.js').LocationProfileEdit['values']
   sharedNames?: Record<string, string | null>
   overrideNameLocales?: string[]
   overrideFields?: string[]
@@ -358,13 +363,29 @@ export async function getAcceptedFeatureLocation(
       row.state === 'manual' || row.defaultSaveDestination === 'internal'
         ? 'internal'
         : 'community',
+    sharedPosition: originalPosition(sharedPosition.facts.location),
+    sharedBrands: sharedFacts.facts.brands,
+    sharedContacts: {
+      phoneNumber: sharedFacts.facts.phoneNumber,
+      emails: sharedFacts.facts.emails,
+      websites: sharedFacts.facts.websites,
+      socials: sharedFacts.facts.socials,
+      accessibility: sharedFacts.facts.accessibility ?? undefined,
+    },
     sharedNames: sharedFacts.facts.names,
     overrideNameLocales: Object.keys(acceptedOverrides.names ?? {}).filter(
       tag => acceptedOverrides.names?.[tag]?.mode !== 'inherit',
     ),
     overrideFields: [
       ...(
-        ['brands', 'phoneNumber', 'websites', 'socials', 'accessibility'] as const
+        [
+          'brands',
+          'phoneNumber',
+          'emails',
+          'websites',
+          'socials',
+          'accessibility',
+        ] as const
       ).filter(
         field =>
           acceptedOverrides[field] && acceptedOverrides[field]?.mode !== 'inherit',
