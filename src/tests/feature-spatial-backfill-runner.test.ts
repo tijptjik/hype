@@ -7,18 +7,14 @@ import {
 } from '../../scripts/backfill-feature-spatial-index'
 
 const { execute } = vi.hoisted(() => ({ execute: vi.fn() }))
-vi.mock('node:child_process', () => ({
-  execFile: Object.assign(vi.fn(), {
-    [Symbol.for('nodejs.util.promisify.custom')]: execute,
-  }),
+vi.mock('../../scripts/cloud/d1', () => ({
+  d1Target: (stage: string) => stage,
+  batchD1: execute,
 }))
 
-/** Supplies a successful Wrangler query result without connecting to any database. */
+/** Supply successful D1 batch results without connecting to any database. */
 function respond(rows: Record<string, unknown>[]): void {
-  execute.mockResolvedValueOnce({
-    stdout: JSON.stringify([{ success: true, results: rows }]),
-    stderr: '',
-  })
+  execute.mockResolvedValueOnce([{ success: true, results: rows }])
 }
 
 const requiredOptions = () =>
@@ -59,6 +55,6 @@ describe('spatial deployment readiness', () => {
     await runFeatureSpatialBackfill(requiredOptions())
     expect(execute).toHaveBeenCalledTimes(2)
     for (const call of execute.mock.calls)
-      expect(call[1][call[1].indexOf('--command') + 1]).toMatch(/^SELECT/i)
+      for (const statement of call[1]) expect(statement).toMatch(/^SELECT/i)
   })
 })
