@@ -1251,6 +1251,15 @@ const visibleGroups = $derived(
         (group.streetSection && (streetAddresses || buildingStreets.length)),
     ),
 )
+// An override may hide every local value while shared components still have open editors.
+// Display text and access hints alone are compatible with address matching.
+const showEmptyAddressHelp = $derived(
+  !hasStructuredAddress &&
+    (isEditing
+      ? !visibleGroups.some(group => group.title) &&
+        (!linkedFields || linkedFields.visible('location'))
+      : Boolean(onMatchLocation || !displayAddressRows.length)),
+)
 /** Invalidate pending building-detail responses before an authored name edit.
  * @returns Nothing; no Location association is changed.
  */
@@ -1808,9 +1817,7 @@ function blockTypeFirst(locale: LocaleKey): boolean {
     </fieldset>
   {/if}
   {#snippet emptyAddressHelp()}
-    {#if !hasStructuredAddress &&
-      !addedFields.length &&
-      (isEditing || onMatchLocation || !displayAddressRows.length)}
+    {#if showEmptyAddressHelp}
       <div
         class="flex min-h-64 flex-col items-center justify-center gap-4 px-6 py-10 text-center"
         data-address-onboarding
@@ -1996,9 +2003,7 @@ function blockTypeFirst(locale: LocaleKey): boolean {
             </div>
           </fieldset>
         {/if}
-        {#if !hasStructuredAddress &&
-          !addedFields.length &&
-          (!linkedFields || linkedFields.visible('location'))}
+        {#if showEmptyAddressHelp}
           <div class="col-span-6">
             {@render emptyAddressHelp()}
           </div>

@@ -942,6 +942,19 @@ it('shows translated display addresses with structured fields in the viewer', as
   )
 })
 
+it('hides onboarding while an empty structured editor is open and restores it after dismissal', async () => {
+  const initialAddress = emptyFeatureAddress({ en: 'Display only' })
+  initialAddress.overrides = { en: { blockExpression: '' } }
+  const view = render(FormFixture, { initialAddress, displayAddressInToolbar: true })
+  const help = () => view.container.querySelector('[data-address-onboarding]')
+  expect(view.container.querySelector('#address-en-blockExpression')).toBeTruthy()
+  expect(help()).toBeNull()
+  await fireEvent.click(view.getByRole('button', { name: 'Remove: Block' }))
+  await waitFor(() => expect(help()).toBeTruthy())
+  expect(
+    view.container.querySelector('[data-address-toolbar-display]'),
+  ).toHaveTextContent('Display only')
+})
 it('places discovery actions inside the empty address area instead of the toolbar', () => {
   const locationActions = createRawSnippet(() => ({
     render: () =>
@@ -1136,7 +1149,10 @@ it('keeps explicitly named locales with identical spelling inside the address ca
     '[data-address-parts] > section:first-child',
   )
   expect(first?.querySelector('h3')?.textContent?.trim()).toBe('Establishment')
-  expect(first?.querySelector('svg')).toBeTruthy()
+  // Vitest maps virtual icons to a span. Assert the icon slot before the name rows.
+  expect(
+    first?.firstElementChild?.matches('svg, [data-testid="mock-svelte-component"]'),
+  ).toBe(true)
   expect(
     Array.from(first?.querySelectorAll('bdi') ?? [], node => [
       node.lang,
