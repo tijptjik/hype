@@ -65,6 +65,16 @@ for (const person of [true, false]) {
                   }
                 })
               }
+              const ended = (event: Event) => {
+                if (
+                  !(event instanceof TransitionEvent) ||
+                  event.propertyName !== 'grid-template-rows'
+                )
+                  return
+                const i = rows.indexOf(event.target as Element)
+                if (i >= 0) durations[i] = event.elapsedTime * 1000
+              }
+              panel.addEventListener('transitionend', ended)
               const observer = new MutationObserver(record)
               observer.observe(panel, {
                 subtree: true,
@@ -85,6 +95,7 @@ for (const person of [true, false]) {
                   .map(a => a.finished),
               )
               await new Promise(requestAnimationFrame)
+              panel.removeEventListener('transitionend', ended)
               return {
                 opening,
                 before,

@@ -10,7 +10,9 @@ import {
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import Fixture from './fixtures/components/FeatureProfileFixture.svelte'
 import { required } from './fixtures/required'
+const originalAnimate = Element.prototype.animate
 afterEach(() => {
+  Element.prototype.animate = originalAnimate
   cleanup()
   vi.unstubAllGlobals()
 })
@@ -27,6 +29,7 @@ beforeEach(() => {
   )
   if (!Element.prototype.getAnimations) Element.prototype.getAnimations = () => []
   // JSDOM has no Web Animations API; exercise motion in the real-browser checks.
+  Element.prototype.animate = () => ({ cancel() {} }) as Animation
   vi.stubGlobal('matchMedia', () => ({
     matches: true,
     addEventListener() {},

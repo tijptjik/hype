@@ -86,7 +86,11 @@ onMount(() => {
  * @remarks Animate the flex gap too so mounting and removal do not add a final jump.
  */
 function revealLocales(node: Element): TransitionConfig {
-  const duration = reducedMotion || alwaysExpanded ? 0 : 180
+  // Read the live preference even if a media-query change event is still queued.
+  const duration =
+    window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || alwaysExpanded
+      ? 0
+      : 180
   if (horizontal && !stacked) {
     const width = node.getBoundingClientRect().width
     const gap = node.parentElement
