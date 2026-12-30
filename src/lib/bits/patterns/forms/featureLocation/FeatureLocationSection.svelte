@@ -97,6 +97,7 @@ let {
   coordinates,
   modifiedAt,
   isEditing,
+  policyRefreshing = false,
   policyEdit,
   onPolicyEdit,
   isDirty,
@@ -161,6 +162,7 @@ let {
   coordinates: number[]
   modifiedAt: string
   isEditing: boolean
+  policyRefreshing?: boolean
   policyEdit?: LinkPolicyEdit
   onPolicyEdit: (edit?: LinkPolicyEdit) => void
   isDirty: boolean
@@ -1052,7 +1054,8 @@ async function link(): Promise<void> {
         {featureId}
         {onSourceUpdate}
         expectedVersion={accepted.current.version}
-        {policyEdit}
+        refreshing={policyRefreshing}
+        policyEdit={isEditing ? policyEdit : undefined}
         onStage={isEditing ? onPolicyEdit : undefined}
         disabled={busy || (isEditing && _disabled) || (!isEditing && isDirty)}
         manual={mode === 'manual'}

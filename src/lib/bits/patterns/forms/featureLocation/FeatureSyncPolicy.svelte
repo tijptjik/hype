@@ -37,6 +37,7 @@ import type { PolicyDefinition } from '#lib/db/services/featureSyncPolicy.js'
 let {
   featureId,
   manual = false,
+  refreshing = false,
   expectedVersion,
   policyEdit,
   onStage,
@@ -45,6 +46,7 @@ let {
 }: {
   featureId: string
   manual?: boolean
+  refreshing?: boolean
   expectedVersion?: string
   policyEdit?: LinkPolicyEdit
   onStage?: (edit?: LinkPolicyEdit) => void
@@ -209,6 +211,7 @@ function describeChoice(
 <Popover.Root {open} onOpenChange={toggle}>
   <Popover.Trigger
     bind:ref={anchor}
+    disabled={refreshing}
     type="button"
     aria-label={m.location_sync_policy()}
     class="text-foreground hover:bg-muted focus-visible:outline-primary rounded-lg focus-visible:outline-2 dark:text-white"
@@ -238,7 +241,7 @@ function describeChoice(
         tabindex="-1"
         bind:this={panel}
         style:max-height={`min(80dvh,${Math.max(100, available)}px)`}
-        class="@container min-w-0 [scrollbar-gutter:stable] space-y-3 overflow-y-auto overscroll-contain px-4 py-3 text-left [overflow-wrap:anywhere] whitespace-normal outline-none"
+        class="@container min-w-0 [scrollbar-gutter:stable] space-y-3 overflow-y-auto overscroll-contain px-4 py-3 text-left [overflow-wrap:anywhere] whitespace-normal outline-none has-[footer]:pb-0"
         data-sync-policy-content
       >
         {#await settings}
@@ -298,7 +301,9 @@ function describeChoice(
             {#if failure}
               <p role="alert" class="text-destructive text-sm">{failure}</p>
             {/if}
-            {#if stale}
+            <!-- A successful write rotates the policy token before the parent link refreshes.
+                 Keep the write guard active, but report mismatches only once both reads settle. -->
+            {#if stale && !refreshing && !saving && !failure}
               <p role="alert" class="text-destructive text-sm">
                 {m.location_policy_conflict()}
               </p>
@@ -332,9 +337,6 @@ function describeChoice(
                   {/each}
                 </dl>
               </div>
-              {#if onStage}
-                <p class="text-primary">{m.link_policy_stage()}</p>
-              {/if}
               {#if manual}
                 <p>{m.location_sync_policy_manual()}</p>
               {/if}
@@ -394,15 +396,7 @@ function describeChoice(
                   </div>
                 {/each}
               </div>
-              {#each rows as row, index (row.key)}
-                {#if index === 0}
-                  <h4
-                    class="bg-muted/40 px-2 py-1.5 text-xs font-semibold"
-                    data-sync-policy-group="sections"
-                  >
-                    {m.location_sync_policy_sections()}
-                  </h4>
-                {/if}
+              {#each rows as row (row.key)}
                 <div
                   data-sync-policy-shared={describeChoice(
                     row.key,
@@ -414,7 +408,7 @@ function describeChoice(
                       choices.community?.[row.key] ??
                         locationRulesForOrigin(value.policy, 'community')[row.key],
                     )}
-                  class="border-border/50 grid grid-cols-2 items-center gap-2 border-b py-1 text-sm @min-[35rem]:grid-cols-[16.5rem_minmax(0,1fr)_minmax(0,1fr)]"
+                  class="border-border/50 grid grid-cols-2 items-center gap-2 border-b py-1 text-sm last:border-b-0 @min-[35rem]:grid-cols-[16.5rem_minmax(0,1fr)_minmax(0,1fr)]"
                 >
                   <div
                     class="col-span-2 pl-2 text-left font-medium @min-[35rem]:col-span-1"
@@ -589,7 +583,7 @@ function describeChoice(
 
             {#if value.canEdit && value.link}
               <footer
-                class="bg-panel border-border sticky bottom-0 flex items-center justify-end gap-2 border-t py-2"
+                class="bg-panel border-border sticky bottom-0 flex items-center justify-end gap-2 border-t py-3"
               >
                 {#if !editing}
                   <Button

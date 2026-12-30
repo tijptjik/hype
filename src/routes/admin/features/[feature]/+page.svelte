@@ -1988,7 +1988,7 @@ const configuredFeatureForm = configureForm(() => ({
         typeof result === 'object' &&
         'revisionApplied' in result
       ) {
-        await refreshFeature(undefined, { refreshLocation: true })
+        await refreshSavedLocation()
         hasProgrammaticDirtyChanges = false
         revisionWorkspaceVersion++
         return
@@ -2041,7 +2041,7 @@ const configuredFeatureForm = configureForm(() => ({
           return
         }
       }
-      await refreshFeature(undefined, { refreshLocation: true })
+      await refreshSavedLocation()
     },
   }),
   onissues: ({ issues }) => {
@@ -5069,6 +5069,20 @@ function revalidateAfterProgrammaticChange(): void {
  *  SEARCH : PARENTS
  ************/
 
+let refreshingSavedLocation = $state(false)
+
+/** Wait for both the committed feature and its rotated association token before reopening policy.
+ * @returns Completion once the accepted location projection and form draft have settled.
+ */
+async function refreshSavedLocation(): Promise<void> {
+  refreshingSavedLocation = true
+  try {
+    await refreshFeature(undefined, { refreshLocation: true })
+  } finally {
+    refreshingSavedLocation = false
+  }
+}
+
 /** Load the requested Feature independently of its parent cards and inactive facets.
  * @param ref Feature reference captured at the start of navigation.
  * @param options Adopt a newly created record or refresh the accepted Location baseline after a mutation.
@@ -6800,6 +6814,7 @@ async function refreshLocationSource(): Promise<void> {
                   modifiedAt={feature.data.modifiedAt}
                   {isEditing}
                   {isDirty}
+                  policyRefreshing={formCtx.submitting || refreshingSavedLocation}
                   policyEdit={currentFeatureData.locationPolicyEdit as
                     | import('#lib/locations/linkPolicy.js').LinkPolicyEdit
                     | undefined}

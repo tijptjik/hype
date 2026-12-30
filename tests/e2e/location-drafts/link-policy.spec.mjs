@@ -29,12 +29,26 @@ async function checkTooltipStack(tip) {
 }
 
 async function checkPolicyLayout(panel) {
+  const footer = panel.locator('footer')
+  if (await footer.count()) {
+    const imbalance = await footer.evaluate(node => {
+      const button = node.querySelector('button').getBoundingClientRect()
+      const rect = node.getBoundingClientRect()
+      return (
+        button.top -
+        rect.top -
+        (rect.bottom - button.bottom) -
+        parseFloat(getComputedStyle(node.parentElement).paddingBottom)
+      )
+    })
+    expect(Math.abs(imbalance)).toBeLessThanOrEqual(1)
+  }
   await expect(
-    panel.getByRole('heading', { name: 'When the linked record changes' }),
+    panel.getByRole('heading', { name: 'How should we handle updates?' }),
   ).toBeVisible()
   await expect(panel.locator('h3')).toHaveCSS('text-align', 'center')
   await expect(
-    panel.locator('[data-sync-policy-group=special], [data-policy-help]'),
+    panel.locator('[data-sync-policy-group], [data-policy-help]'),
   ).toHaveCount(0)
   await expect(panel.locator('[data-policy-label]')).toHaveCount(5)
   const actions = panel.locator('[data-policy-actions] dt')
@@ -65,17 +79,10 @@ async function checkPolicyLayout(panel) {
     expect(explanation.height).toBeGreaterThan(1)
     previousTop = action.y
   }
-  for (const group of ['sections']) {
-    const heading = panel.locator(`[data-sync-policy-group=${group}]`)
-    const label = panel.locator(`[data-policy-label=${group}]`).first()
-    await expect(heading).toHaveCSS('padding-left', '8px')
-    const left = await heading.evaluate(node => {
-      const range = document.createRange()
-      range.selectNodeContents(node)
-      return range.getBoundingClientRect().left
-    })
-    expect(Math.abs(left - (await label.boundingBox()).x)).toBeLessThan(1)
-  }
+  await expect(panel.locator('[data-sync-policy-shared]').last()).toHaveCSS(
+    'border-bottom-width',
+    '0px',
+  )
 }
 
 test('Bookazine policy inspection keeps the saved Feature untouched', async ({
@@ -196,12 +203,19 @@ test('390px link editor isolates source choices, saves sparse rules and resets t
  `,
     }),
   )
-  await page.route('**/__policy.html', route =>
+  await page.route('**/__policy.html*', route =>
     route.fulfill({
       contentType: 'text/html',
       body: '<html lang="en"><head><meta name="viewport" content="width=device-width,initial-scale=1"><script>globalThis.__sveltekit_dev={env:{}}</script></head><body class="bits-theme"><form id="app"></form><script type="module" src="/src/tests/fixtures/featureSyncPolicyCheck.ts"></script></body></html>',
     }),
   )
+  await page.goto('/__policy.html?refresh')
+  const pending = page.getByRole('button', { name: 'Future update policy' })
+  await expect(pending).toBeDisabled({ timeout: 30000 })
+  await page.getByRole('button', { name: 'Finish refresh' }).click()
+  await pending.click()
+  await expect(page.getByText(/settings changed in another session/i)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Edit', exact: true })).toBeDisabled()
   await page.goto('/__policy.html')
   const trigger = page.getByRole('button', { name: 'Future update policy' })
   const panel = page.locator('[data-sync-policy-content]')
