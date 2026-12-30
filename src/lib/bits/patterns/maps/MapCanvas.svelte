@@ -154,7 +154,6 @@ let initialStyle = $state<StyleSpecification | null>(null)
 let portalRecenterTimeout = 0
 let mapResizeFrame = 0
 let portalRecenterFrame = 0
-let featureCardDescriptionExpanded = $state(false)
 let markerRenderer: CanvasMarkerRenderer | null = null
 let markerRendererMap: MaplibreMap | undefined
 let mapStyleAbortController: AbortController | null = null
@@ -323,30 +322,20 @@ function isPointGeometry(
 }
 
 /**
- * Projects the portal center to where it will land once the card viewport is fully scrolled.
+ * Measure the visible opening at the actual scroll position. Remaining scroll
+ * distance is not part of the camera offset, even when Read more is expanded.
+ * @returns The current viewport center of the opening, or null when it is offscreen.
  */
-function getProjectedPortalCenter(): { x: number; y: number } | null {
-  const portalElement = document.getElementById('feature-card-portal')
-  const viewportElement = document.getElementById('feature-card-viewport')
-
-  if (!portalElement) {
-    return null
-  }
-
-  const portalRect = portalElement.getBoundingClientRect()
-  const remainingScrollTop = viewportElement
-    ? Math.max(
-        viewportElement.scrollHeight -
-          viewportElement.clientHeight -
-          viewportElement.scrollTop,
-        0,
-      )
-    : 0
-
-  return {
-    x: portalRect.left + portalRect.width / 2,
-    y: portalRect.top + portalRect.height / 2 - remainingScrollTop,
-  }
+function getPortalCenter(): { x: number; y: number } | null {
+  const portal = document.getElementById('feature-card-portal')
+  if (!portal) return null
+  const rect = portal.getBoundingClientRect()
+  const y = rect.top + rect.height / 2
+  const viewport = document
+    .getElementById('feature-card-viewport')
+    ?.getBoundingClientRect()
+  if (viewport && (y < viewport.top || y > viewport.bottom)) return null
+  return { x: rect.left + rect.width / 2, y }
 }
 
 /**
@@ -354,7 +343,7 @@ function getProjectedPortalCenter(): { x: number; y: number } | null {
  */
 function getFeaturePortalOffset(): { xOffset: number; yOffset: number } | null {
   const mapElement = document.getElementById('map')
-  const portalCenter = getProjectedPortalCenter()
+  const portalCenter = getPortalCenter()
 
   if (!mapElement || !portalCenter) {
     return null
@@ -389,7 +378,6 @@ function recenterActiveFeatureToPortal(
       !map ||
       journey ||
       !omniCtx.state.isCardOpen ||
-      featureCardDescriptionExpanded ||
       !activeFeature ||
       !isPointGeometry(activeFeature.geometry) ||
       !offset
@@ -790,19 +778,8 @@ onDestroy(() => {
 })
 
 $effect(() => {
-  const handleDescriptionExpandedChange = (event: Event): void => {
-    const customEvent = event as CustomEvent<{ expanded?: boolean }>
-
-    featureCardDescriptionExpanded = Boolean(customEvent.detail?.expanded)
-
-    if (featureCardDescriptionExpanded) {
-      window.clearTimeout(portalRecenterTimeout)
-
-      return
-    }
-
-    recenterActiveFeatureToPortal()
-  }
+  // Both expansion and collapse can move the portal without changing its size.
+  const handleDescriptionExpandedChange = (): void => schedulePortalRecenter()
 
   window.addEventListener(
     'FeatureCard.descriptionExpandedChange',
@@ -969,7 +946,7 @@ $effect(() => {
   const activeFeatureId = appCtx.getActiveFeature()?.id ?? null
   const isCardOpen = omniCtx.state.isCardOpen
 
-  if (!map || !activeFeatureId || !isCardOpen || featureCardDescriptionExpanded) {
+  if (!map || !activeFeatureId || !isCardOpen) {
     return
   }
 
@@ -977,22 +954,17 @@ $effect(() => {
   const featureCardViewport = document.getElementById('feature-card-viewport')
   const featureCardPortal = document.getElementById('feature-card-portal')
 
-  if (!featureCardElement) {
-    schedulePortalRecenter()
-    return
-  }
-
   const observer = new ResizeObserver(() => {
     schedulePortalRecenter()
   })
 
-  observer.observe(featureCardElement)
+  if (featureCardElement) observer.observe(featureCardElement)
 
   if (featureCardViewport) observer.observe(featureCardViewport)
   if (featureCardPortal) observer.observe(featureCardPortal)
 
   const handleScrollEnd = (): void => {
-    schedulePortalRecenter()
+    recenterActiveFeatureToPortal(200, 0)
   }
 
   /**
@@ -1002,22 +974,24 @@ $effect(() => {
    */
   const handleGalleryTransitionEnd = (event: TransitionEvent): void => {
     if (
-      event.propertyName === 'height' &&
       event.target instanceof HTMLElement &&
-      event.target.hasAttribute('data-feature-card-gallery')
+      ((event.propertyName === 'height' &&
+        event.target.hasAttribute('data-feature-card-gallery')) ||
+        (event.propertyName === 'margin-bottom' &&
+          event.target.querySelector(':scope > [data-feature-card-title-surface]')))
     ) {
       schedulePortalRecenter()
     }
   }
 
   document.addEventListener('containerscrollend', handleScrollEnd)
-  featureCardElement.addEventListener('transitionend', handleGalleryTransitionEnd)
+  document.addEventListener('transitionend', handleGalleryTransitionEnd)
   schedulePortalRecenter()
 
   return () => {
     observer.disconnect()
     document.removeEventListener('containerscrollend', handleScrollEnd)
-    featureCardElement.removeEventListener('transitionend', handleGalleryTransitionEnd)
+    document.removeEventListener('transitionend', handleGalleryTransitionEnd)
   }
 })
 

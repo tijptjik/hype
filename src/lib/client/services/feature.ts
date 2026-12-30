@@ -11,7 +11,6 @@ import type { ResourceViewCtx } from '#lib/context/resourceView.svelte.js'
 import type { OmniCtx } from '#lib/context/omni.svelte.js'
 import type { FeatureFieldSectionItem } from '#lib/bits/patterns/forms/formFeatureFieldsSection/index.js'
 import { sortFeatureProperties } from '#lib/client/services/property.js'
-import { upsertNewFeatureDraft } from '#lib/client/services/task.js'
 import { NewFeatureMode, OmniMode } from '#lib/enums.js'
 import type {
   Feature,
@@ -55,6 +54,7 @@ export const DEFAULT_NEW_FEATURE_COORDINATES: [number, number] = [
   114.1693671540923, 22.319307515052614,
 ]
 type InitAddNewFeatureOptions = {
+  place?: import('#lib/context/featureDraft.svelte.js').PlaceSelection
   navigateToRoute?: boolean
   getMapCenter?: () => [number, number] | null
 }
@@ -111,7 +111,7 @@ function getNewFeatureEntryMode(
 }
 
 /**
- * Initializes the add-feature flow from the current active layer selection.
+ * Starts a location-first contribution or resumes an existing draft.
  * @param appCtx App context containing active layer state and new-feature setters.
  * @param omniCtx Omni context controlling the global creation mode.
  * @param event Optional triggering UI event.
@@ -133,13 +133,12 @@ export const initAddNewFeature = async (
     return
   }
 
-  const activeLayers = appCtx.scope.prisms.layer
-  const singleActiveLayer =
-    activeLayers.length === 1 ? appCtx.cache.layer.get(activeLayers[0]) : null
   const { navigateToRoute = true } = options
 
   omniCtx.setMode(OmniMode.newFeature)
 
+  // Let the existing map chooser persist the selected place with its target layer.
+  if (options.place && !appCtx.draft.current) appCtx.draft.startFromPlace(options.place)
   if (appCtx.draft.current) {
     if (!appCtx.draft.mode) {
       appCtx.draft.setMode(getNewFeatureEntryMode(appCtx.draft.current))
@@ -152,43 +151,16 @@ export const initAddNewFeature = async (
     return
   }
 
-  if (activeLayers.length === 1) {
-    if (singleActiveLayer) {
-      const hierarchy = await appCtx.getHierarchy(singleActiveLayer)
-      appCtx.draft.set({
-        organisationId: hierarchy.organisation?.id,
-        projectId: hierarchy.project?.id,
-        layerId: hierarchy.layer?.id,
-        feature: {
-          organisationId: hierarchy.organisation?.id,
-          projectId: hierarchy.project?.id,
-          layerId: hierarchy.layer?.id,
-          geometry: {
-            type: 'Point',
-            coordinates: options.getMapCenter?.() ?? DEFAULT_NEW_FEATURE_COORDINATES,
-          },
-        },
-      })
-      const draft = await upsertNewFeatureDraft(appCtx.draft.current ?? {})
-      appCtx.draft.update({
-        taskId: draft.task.id,
-        featureId: draft.featureId ?? undefined,
-        organisationId: draft.organisationId,
-        projectId: draft.projectId,
-        layerId: draft.layerId,
-        feature: {
-          organisationId: draft.organisationId,
-          projectId: draft.projectId,
-          layerId: draft.layerId,
-        },
-      })
-      // Trigger the GeoLocation modal directly.
-      appCtx.draft.setMode(NewFeatureMode.location)
-    }
-  } else {
-    // If multiple layers are active, dispatch event to show the layer selection modal.
-    appCtx.draft.setMode(NewFeatureMode.parents)
-  }
+  // A new pin stays local until the contributor confirms it and chooses a map.
+  appCtx.draft.set({
+    feature: {
+      geometry: {
+        type: 'Point',
+        coordinates: options.getMapCenter?.() ?? DEFAULT_NEW_FEATURE_COORDINATES,
+      },
+    },
+  })
+  appCtx.draft.setMode(NewFeatureMode.location)
 
   if (navigateToRoute) {
     await goto('/features/new')

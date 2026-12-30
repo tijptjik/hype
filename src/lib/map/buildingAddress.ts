@@ -4,6 +4,17 @@ import { normalizeNameSearch } from '#lib/addresses/nameSearch.js'
 import type { Map as MapLibreMap, MapGeoJSONFeature } from 'maplibre-gl'
 import type { Polygon, MultiPolygon, Position, Point } from 'geojson'
 
+// Pinpoint can explain recoverable camera and overlap conditions to the contributor.
+export class BuildingLookupError extends Error {
+  constructor(public readonly reason: 'zoom' | 'overlap') {
+    super(
+      reason === 'zoom'
+        ? 'Zoom in to identify a building'
+        : 'More than one building contains this pin',
+    )
+  }
+}
+
 export type IncludedBuildingPoint = {
   coordinates: [number, number]
   names?: string[]
@@ -111,7 +122,7 @@ export function selectBuilding(
   point: [number, number],
 ): SelectedBuilding | null {
   const buildings = selectBuildings(features, point)
-  if (buildings.length > 1) throw new Error('More than one building contains this pin')
+  if (buildings.length > 1) throw new BuildingLookupError('overlap')
   return buildings[0] ?? null
 }
 
@@ -195,7 +206,7 @@ export async function buildingsAt(
   map: MapLibreMap,
   point: [number, number],
 ): Promise<SelectedBuilding[]> {
-  if (map.getZoom() < 15) throw new Error('Zoom in to identify a building')
+  if (map.getZoom() < 15) throw new BuildingLookupError('zoom')
   if (!map.areTilesLoaded() || map.isMoving?.()) {
     await new Promise<void>((resolve, reject) => {
       const finish = (): void => {
@@ -221,7 +232,7 @@ export async function buildingAt(
   point: [number, number],
 ): Promise<SelectedBuilding | null> {
   const buildings = await buildingsAt(map, point)
-  if (buildings.length > 1) throw new Error('More than one building contains this pin')
+  if (buildings.length > 1) throw new BuildingLookupError('overlap')
   return buildings[0] ?? null
 }
 

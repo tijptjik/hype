@@ -16,6 +16,8 @@ import { stationLines } from '#lib/routing/mtrLines.js'
 import { matchesResourceIndexSearch } from '#lib/resources/indexQuery.js'
 // UI
 import { toast } from 'svelte-sonner'
+// AUTHORIZATION
+import { hasDurableAccount, requestAccountUpgrade } from '#lib/auth/upgrade.js'
 // SERVICES
 import { initAddNewFeature } from '#lib/client/services/feature.js'
 // CONTEXT
@@ -534,8 +536,28 @@ export function useOmnibarModel(
             if (section) section.onSelection(section.results[0].ref)
           },
           onClearSearchOrCloseTray: () => omniCtx.clearSearchOrCloseTray(),
-          onCreateFeature: event =>
-            void initAddNewFeature(appCtx.view, omniCtx, event, { getMapCenter }),
+          // Match the contribution guard before issuing any account-only Place queries.
+          canStartPlaceSearch: () => {
+            if (hasDurableAccount(appCtx.view.account.user)) return true
+            requestAccountUpgrade('contribution', window.location.href)
+            return false
+          },
+          onPreviewPlace: coordinates => {
+            const map = appCtx.mapController
+            if (!map) return
+            map.easeTo({ center: coordinates, zoom: 17, duration: 300 })
+            const marker = document.createElement('div')
+            marker.setAttribute('aria-hidden', 'true')
+            marker.dataset.placePreview = ''
+            marker.className =
+              'bg-primary pointer-events-none absolute size-5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-lg'
+            return map.showReferencePoint?.(coordinates, marker)
+          },
+          onCreateFeature: (event, place) => {
+            if (place && !appCtx.view.draft.current)
+              appCtx.mapController?.jumpTo({ center: place.coordinates, zoom: 17 })
+            void initAddNewFeature(appCtx.view, omniCtx, event, { getMapCenter, place })
+          },
         },
         navigation: {
           isTrayOpen: omniCtx.state.isTrayOpen,

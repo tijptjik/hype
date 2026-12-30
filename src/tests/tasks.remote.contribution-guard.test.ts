@@ -58,7 +58,6 @@ vi.mock('@sveltejs/kit', () => ({
   },
 }))
 
-vi.mock('#lib/i18n.js', () => ({ getLocale: vi.fn() }))
 vi.mock('#lib/api/index.js', () => ({ getValidQueryParams: vi.fn() }))
 vi.mock('#lib/api/services/authz/index.js', () => ({
   authorizeTaskReadForProbe: reviewMocks.authorizeTaskReadForProbe,

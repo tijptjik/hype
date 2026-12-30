@@ -174,3 +174,74 @@ describe('building address selection', () => {
     })
   })
 })
+
+it('offers valid ambiguous footprint addresses separately from incomplete and adjacent rows', async () => {
+  const response = body('within_footprint', 'ambiguous')
+  for (const [id, status, type] of [
+    ['wrong', 'resolved', 'nearest'],
+    ['partial', 'incomplete', 'within_footprint'],
+    ['valid', 'resolved', 'within_footprint'],
+  ]) {
+    const other = body(type, status)
+    other.data[0].relationships.address.data[0].id = id
+    other.included[0].id = id
+    response.data.push(...other.data)
+    response.included.push(...other.included)
+  }
+  const fetcher = async () => Response.json(response)
+  const onChoices = vi.fn()
+  const selected = { ...building, properties: {} }
+  expect(await geocodeBuilding(pin, selected, { fetcher, onChoices })).toBeNull()
+  expect(onChoices.mock.calls[0][0]).toMatchObject(
+    ['als-22-24', 'valid'].map(saanseoiAddressId => ({
+      addressMeta: {
+        saanseoiAddressId,
+        buildingSourceId: 'osm:42',
+        longitude: pin.lng,
+        latitude: pin.lat,
+      },
+    })),
+  )
+  expect(await geocodeBuilding(pin, selected, { fetcher })).toBeNull()
+})
+
+it('requires confirmation even for one nearby Canton Road suggestion and retains the exact pin', async () => {
+  const point = { lng: 114.16723976935941, lat: 22.301412077021098 }
+  const selected: SelectedBuilding = {
+    ...building,
+    properties: { addr_housenumber: '333' },
+    geometry: {
+      type: 'Polygon',
+      coordinates: [
+        [
+          [114.16780561208725, 22.301561941581653],
+          [114.16782438755035, 22.301455233682574],
+          [114.16717529296875, 22.301365896774143],
+          [114.16715919971466, 22.301472604741463],
+          [114.16780561208725, 22.301561941581653],
+        ],
+      ],
+    },
+  }
+  const nearby = body('nearest')
+  nearby.data[0].attributes.match.distanceMetres = 35.48
+  nearby.included[0].attributes.i18n.en.formattedAddress = '333 CANTON ROAD, KLN'
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ data: [], included: [] }))
+    .mockResolvedValueOnce(Response.json(nearby))
+  const onChoices = vi.fn()
+  expect(await geocodeBuilding(point, selected, { fetcher, onChoices })).toBeNull()
+  const [inside, outside] = fetcher.mock.calls.map(([url]) => new URL(url).searchParams)
+  expect(inside.has('footprint')).toBe(true)
+  expect(outside.has('footprint')).toBe(false)
+  expect(outside.get('maxDistance')).toBe('75')
+  const [choice] = onChoices.mock.calls[0][0]
+  expect(choice.addressMeta).toMatchObject({
+    addressMatch: 'nearest',
+    longitude: point.lng,
+    latitude: point.lat,
+    distanceFromPoint: 35.48,
+  })
+  expect(choice.addressMeta.buildingSourceId).toBeUndefined()
+})

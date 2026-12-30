@@ -1,5 +1,7 @@
 // SYSTEM TASKS
 import { taskResourceSchema } from '#lib/tasks.system.js'
+// LOCATIONS
+import { PlaceReferenceSchema } from '#lib/locations/placeReference.js'
 // FEATURE CONTENT LOCALES
 import { contentLocaleMap } from '#lib/i18n/contentRecords.js'
 import { FeatureRevisionContentSchema } from '#lib/revisions/featureContent.js'
@@ -83,6 +85,7 @@ export const TaskBase = createSelectSchema(task).extend({
       version: z.string(),
       content: FeatureRevisionContentSchema,
       scope: z.object({
+        placeRef: PlaceReferenceSchema.optional(),
         organisationId: z.string(),
         projectId: z.string(),
         layerId: z.string(),
@@ -377,6 +380,7 @@ export const BeginMissingReportDraftSchema = z.object({
 
 export const BeginNewFeatureDraftSchema = z.object({
   task: z.object({
+    placeRef: PlaceReferenceSchema.optional(),
     taskId: z.string().min(1).optional(),
     layerId: z.string().min(1),
     organisationId: z.string().min(1),

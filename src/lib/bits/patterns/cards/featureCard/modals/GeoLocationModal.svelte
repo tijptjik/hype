@@ -20,7 +20,7 @@ import {
 import { getResponsiveCtx } from '#lib/context/responsive.svelte.js'
 // SERVICES
 import { geocodeBuilding } from '#lib/api/external/buildingGeocoding.js'
-import type { SelectedBuilding } from '#lib/map/buildingAddress.js'
+import { BuildingLookupError, type SelectedBuilding } from '#lib/map/buildingAddress.js'
 import type { ParsedReverseGeocodeResult } from '#lib/utils/geocoding.types.js'
 // ENUMS
 import { NewFeatureMode } from '#lib/enums.js'
@@ -74,13 +74,33 @@ let isLoading = $state(false)
 let previousMode: NewFeatureMode | null = null
 let originalAddress = $state('')
 let originalAddressGen = true
-let lookupStatus = $state<'idle' | 'not_found' | 'error'>('idle')
+let lookupStatus = $state<
+  'idle' | 'not_found' | 'error' | 'zoom' | 'overlap' | 'no_camera'
+>('idle')
 let lookupRevision = 0
+let choices = $state.raw<ParsedReverseGeocodeResult[]>([])
+let pendingLookup: AbortController | undefined
+let lookupTimer: ReturnType<typeof setTimeout> | undefined
+
+function cancelLookup(): void {
+  lookupRevision++
+  clearTimeout(lookupTimer)
+  pendingLookup?.abort()
+  pendingLookup = undefined
+  choices = []
+  isLoading = false
+}
+
+function chooseAddress(result: ParsedReverseGeocodeResult): void {
+  choices = []
+  resolvedAddress = result
+  syncDisplayAddress(toFormLocaleRecord(result.i18n))
+  lookupStatus = currentDisplayAddress ? 'idle' : 'not_found'
+  isEditingAddress = !currentDisplayAddress
+}
 
 // Invalidate pending responses when the pinpointer is unmounted.
-onDestroy(() => {
-  lookupRevision++
-})
+onDestroy(cancelLookup)
 const currentDisplayAddress = $derived(displayAddress[currentLocaleKey] ?? '')
 
 const isValid = $derived.by(() => {
@@ -156,15 +176,14 @@ $effect(() => {
     currentMode !== NewFeatureMode.location &&
     previousMode === NewFeatureMode.location
   ) {
-    lookupRevision++
-    isLoading = false
+    cancelLookup()
     lookupStatus = 'idle'
   }
   previousMode = currentMode
 })
 
 function reset(): void {
-  lookupRevision++
+  cancelLookup()
   lookupStatus = 'idle'
   addressGenerated = { en: true, zhHant: true, zhHans: true }
   isEditingAddress = false
@@ -181,8 +200,11 @@ function handleAccept(): void {
   const centre = getMapCenter?.()
   const selected = (appCtx.draft.current?.feature?.geometry as Point | undefined)
     ?.coordinates
+  if (!centre) {
+    lookupStatus = 'no_camera'
+    return
+  }
   if (
-    centre &&
     selected &&
     (Math.abs(centre[0] - selected[0]) > 1e-8 ||
       Math.abs(centre[1] - selected[1]) > 1e-8)
@@ -215,7 +237,9 @@ function handleAccept(): void {
     appCtx.draft.updateI18n('displayAddressGen', addressGenerated[locale], locale)
   }
   reset()
-  appCtx.draft.setMode(NewFeatureMode.card)
+  appCtx.draft.setMode(
+    appCtx.draft.current?.layerId ? NewFeatureMode.card : NewFeatureMode.parents,
+  )
 }
 
 function handleStartEditing(): void {
@@ -239,19 +263,23 @@ function handleCancelEditing(): void {
  * @remarks Failure clears the old address so it cannot be accepted for a different pin.
  */
 async function handleSetLocation(): Promise<void> {
+  cancelLookup()
   const center = getMapCenter?.()
-  if (center) {
-    appCtx.draft.updateField('geometry', {
-      type: 'Point',
-      coordinates: center,
-    })
+  if (!center) {
+    lookupStatus = 'no_camera'
+    syncDisplayAddress(null)
+    resolvedAddress = null
+    return
   }
+  appCtx.draft.updateField('geometry', { type: 'Point', coordinates: center })
 
   const coordinates = (appCtx.draft.current?.feature?.geometry as Point | undefined)
     ?.coordinates
   if (!coordinates) return
 
-  const revision = ++lookupRevision
+  const revision = lookupRevision
+  const controller = new AbortController()
+  pendingLookup = controller
   const draft = appCtx.draft.current
   const [lng, lat] = coordinates
   isLoading = true
@@ -264,24 +292,43 @@ async function handleSetLocation(): Promise<void> {
     revision === lookupRevision &&
     appCtx.draft.mode === NewFeatureMode.location &&
     appCtx.draft.current === draft
+  // Bound the whole operation, including the tile wait. A retry supersedes both stages.
+  lookupTimer = setTimeout(() => {
+    if (revision !== lookupRevision) return
+    cancelLookup()
+    lookupStatus = 'error'
+    isEditingAddress = true
+  }, 10000)
   try {
     const building = (await getBuildingAt?.([lng, lat])) ?? null
     if (!isCurrent()) return
-    const result = await geocodeBuilding({ lng, lat }, building)
+    const result = await geocodeBuilding({ lng, lat }, building, {
+      signal: controller.signal,
+      ...(building
+        ? {
+            onChoices: (rows: ParsedReverseGeocodeResult[]) => {
+              if (isCurrent()) choices = rows
+            },
+          }
+        : {}),
+    })
     if (!isCurrent()) return
     if (!result) {
-      lookupStatus = 'not_found'
+      lookupStatus = choices.length ? 'idle' : 'not_found'
       isEditingAddress = true
       return
     }
-    resolvedAddress = result
-    syncDisplayAddress(toFormLocaleRecord(result.i18n))
-  } catch {
+    chooseAddress(result)
+  } catch (cause) {
     if (!isCurrent()) return
-    lookupStatus = 'error'
+    lookupStatus = cause instanceof BuildingLookupError ? cause.reason : 'error'
     isEditingAddress = true
   } finally {
-    if (revision === lookupRevision) isLoading = false
+    if (revision === lookupRevision) {
+      clearTimeout(lookupTimer)
+      isLoading = false
+      pendingLookup = undefined
+    }
   }
 }
 
@@ -341,15 +388,56 @@ function handleKeydown(event: KeyboardEvent): void {
       </div>
 
       <div
-        class="pointer-events-auto absolute top-full left-1/2 mt-6 flex w-[min(34rem,calc(100vw-2rem))] max-w-md -translate-x-1/2 flex-col items-center gap-4"
+        class="pointer-events-auto absolute top-full left-1/2 mt-4 flex max-h-[calc(50dvh-8.5rem)] w-[min(34rem,calc(100vw-2rem))] max-w-md -translate-x-1/2 flex-col items-center gap-3 overflow-y-auto overscroll-contain pb-2 [&>*]:shrink-0"
       >
         {#if isLoading}
           <div
-            class="bg-panel text-muted-foreground inline-flex min-h-14 items-center justify-center rounded-full px-7 py-4 text-center font-mono text-[11px] tracking-[0.28em] uppercase transition-[padding,width] duration-200"
+            role="status"
+            aria-busy="true"
+            aria-label={m.new_feature__looking_up_address()}
+            class="bg-panel flex min-h-14 w-full max-w-[360px] items-center rounded-full px-5"
           >
-            {m.new_feature__looking_up_address()}
+            <div class="bg-raised h-6 w-3/4 animate-pulse rounded-full"></div>
           </div>
-        {:else if isValid || isEditingAddress || lookupStatus !== 'idle'}
+          <button
+            type="button"
+            class="bg-panel rounded-full px-5 py-3 text-sm"
+            onclick={handleSetLocation}
+          >
+            {m.new_feature__reacquire_location()}
+          </button>
+        {:else if isValid ||
+          isEditingAddress ||
+          lookupStatus !== 'idle' ||
+          choices.length}
+          {#if choices.length}
+            <div class="bg-panel w-full rounded-2xl p-3">
+              <p class="px-2 pb-2 text-sm font-semibold">
+                {choices[0].addressMeta.addressMatch === 'nearest'
+                  ? m.new_feature__nearby_choices()
+                  : m.feature_address_choose_result()}
+              </p>
+              <div class="divide-border max-h-32 divide-y overflow-y-auto">
+                {#each choices as choice}
+                  <button
+                    type="button"
+                    class="hover:bg-raised block min-h-11 w-full px-2 py-2 text-left text-sm break-words whitespace-normal"
+                    onclick={() => chooseAddress(choice)}
+                  >
+                    {#if choice.addressMeta.addressMatch === 'nearest' &&
+                      choice.addressMeta.distanceFromPoint != null}
+                      <strong
+                        >{Math.round(choice.addressMeta.distanceFromPoint)} m ·
+                      </strong>
+                    {/if}
+                    {choice.i18n[currentLocaleKey].displayAddress ||
+                      Object.values(choice.i18n).find(value => value.displayAddress)
+                        ?.displayAddress}
+                  </button>
+                {/each}
+              </div>
+            </div>
+          {/if}
           {#if resolvedAddress?.addressMeta.addressMatch === 'nearest'}
             <p
               role="status"
@@ -363,9 +451,15 @@ function handleKeydown(event: KeyboardEvent): void {
               role="status"
               class="bg-panel text-base-content rounded-2xl px-4 py-2 text-center text-sm"
             >
-              {lookupStatus === 'not_found'
-                ? m.new_feature__address_not_found()
-                : m.new_feature__address_lookup_failed()}
+              {lookupStatus === 'no_camera'
+                ? m.new_feature__camera_unavailable()
+                : lookupStatus === 'zoom'
+                  ? m.new_feature__zoom_in()
+                  : lookupStatus === 'overlap'
+                    ? m.new_feature__overlap()
+                    : lookupStatus === 'not_found'
+                      ? m.new_feature__address_not_found()
+                      : m.new_feature__address_lookup_failed()}
             </p>
           {/if}
           <div

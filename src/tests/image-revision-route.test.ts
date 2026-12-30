@@ -146,6 +146,31 @@ describe('immutable image HTTP delivery', () => {
       expect(getObject).toHaveBeenCalledTimes(1)
     },
   )
+  it('recovers a local task gallery image only for default unrotated display requests', async () => {
+    const pin = {
+      ...(await readPin()),
+      storageKey: 'h/tasks/task/photo',
+      metadata: { version: 1 },
+    }
+    readPin.mockResolvedValue(pin)
+    const url = new URL(
+      'https://example.test/api/images/revisions/r1?t=c_fit,h_1024,w_1024&feature=f',
+    )
+    const event = {
+      params: { revision: 'r1' },
+      locals: { platform: {} },
+      url,
+      request: new Request(url, { headers: { 'sec-fetch-dest': 'image' } }),
+    }
+    const response = await GET(event as never)
+    expect(response.status).toBe(307)
+    expect(response.headers.get('location')).toBe(url.pathname)
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    readPin.mockResolvedValue({ ...pin, metadata: { renderRotation: 90 } })
+    await expect(GET(event as never)).rejects.toMatchObject({ status: 503 })
+    readPin.mockResolvedValue({ ...pin, storageNamespace: 'production' })
+    await expect(GET(event as never)).rejects.toMatchObject({ status: 503 })
+  })
   it('lets installed Recorder clients follow a temporary original URL when local thumbnail rendering is unavailable', async () => {
     const pin = await readPin()
     readPin.mockResolvedValue({

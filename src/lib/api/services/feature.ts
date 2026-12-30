@@ -1416,6 +1416,7 @@ export async function saveUserContributedCreationTask(
   db: Database,
   input: {
     feature: UserContributedFeature
+    placeRef?: import('#lib/locations/placeReference.js').PlaceReference
     actorId: string
     taskId?: string
   },
@@ -1441,6 +1442,7 @@ export async function saveUserContributedCreationTask(
     taskId: input.taskId,
     ...prepared,
     scope: {
+      placeRef: input.placeRef,
       organisationId: form.data.organisationId,
       projectId: form.data.projectId,
       layerId: form.data.layerId,

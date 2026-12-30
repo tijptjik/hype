@@ -5,6 +5,8 @@ import {
   DEFAULT_NEW_FEATURE_COORDINATES,
   initAddNewFeature,
 } from '#lib/client/services/feature.js'
+import { NewFeatureMode } from '#lib/enums.js'
+import { upsertNewFeatureDraft } from '#lib/client/services/task.js'
 // TYPES
 import type { ResourceViewCtx } from '#lib/context/resourceView.svelte.js'
 import type { OmniCtx } from '#lib/context/omni.svelte.js'
@@ -35,6 +37,8 @@ describe('new-feature camera capability', () => {
         navigateToRoute: false,
         getMapCenter: () => center,
       })
+      expect(app.draft.setMode).toHaveBeenCalledWith(NewFeatureMode.location)
+      expect(upsertNewFeatureDraft).not.toHaveBeenCalled()
       expect(setNewFeature).toHaveBeenCalledWith(
         expect.objectContaining({
           feature: expect.objectContaining({

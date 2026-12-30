@@ -91,6 +91,14 @@ function normalizeDisplayValue(value: string | null | undefined): string {
     >
       <section class="min-w-0 px-6">
         <h3 class={fieldLabelStyles}>{m.feature__title()}</h3>
+        {#if task?.creationProposal?.scope.placeRef}
+          <p
+            class="text-muted-foreground mt-2 text-xs break-all"
+            title={task.creationProposal.scope.placeRef.resourceReleaseId}
+          >
+            SaanSeoi · {task.creationProposal.scope.placeRef.ssId}
+          </p>
+        {/if}
         <div class="mt-4">
           {#if loading && !model.preview}
             <Skeleton class="h-6 w-3/4" />
