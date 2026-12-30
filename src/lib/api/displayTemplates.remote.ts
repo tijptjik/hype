@@ -103,6 +103,52 @@ export const publishDisplayTemplate = guardedCommand(
   },
 )
 
+const adoptionSchema = z.strictObject({
+  organisationId: z.string().min(1),
+  projectId: z.string().min(1).nullish(),
+  featureId: z.string().min(1).nullish(),
+  layerId: z.string().min(1).nullish(),
+  id: z.string().min(1).max(100),
+  expectedVersion: z.number().int().positive(),
+  definition: DisplayTemplateDefinitionSchema,
+})
+
+/** Inspect explicit assignments without caching an uncommitted expression.
+ * @param input Owner, optional project or Feature, and draft version.
+ * @returns Number of affected Features, proposed examples and a concurrency token.
+ */
+export const reviewDisplayTemplate = guardedCommand(
+  adoptionSchema,
+  async (input, ctx) => {
+    await authorizeTemplateScope(ctx, input.organisationId)
+    const { previewTemplateAdoption } = await import(
+      '#lib/db/services/displayTemplateAdoption.js'
+    )
+    return previewTemplateAdoption(ctx.db, input)
+  },
+)
+
+/** Publish the reviewed draft and regenerate only its confirmed accepted assignments.
+ * @param input Review token and the exact inspected proposal.
+ * @returns New version and affected count. @remarks A stale review aborts the entire batch.
+ */
+export const regenerateDisplayTemplate = guardedCommand(
+  adoptionSchema.extend({ token: z.string().length(64) }),
+  async (input, ctx) => {
+    const guard = await authorizeTemplateScope(ctx, input.organisationId)
+    const { publishReviewedTemplate } = await import(
+      '#lib/db/services/displayTemplateAdoption.js'
+    )
+    const result = await publishReviewedTemplate(ctx.db, {
+      ...input,
+      actorId: ctx.user.id,
+      guard,
+    })
+    if (!result) error(409, 'TEMPLATE_REVIEW_CHANGED')
+    return result
+  },
+)
+
 /** Read the explicit Feature assignment and central versions available to its Organisation.
  * @param input Existing Feature identity. @returns Accepted version fence and selectable definitions.
  * @remarks Organisation management is required; this does not grant upward rights to Project editors.
