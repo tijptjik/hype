@@ -37,8 +37,6 @@ let {
   kind,
   value,
   onChange,
-  onRefresh,
-  refreshPending = false,
   disabled = false,
   inlineLabel,
   organisationId,
@@ -46,8 +44,6 @@ let {
 }: {
   kind: 'brand' | 'group'
   value: string | null
-  refreshPending?: boolean
-  onRefresh?: () => void
   onChange: (id: string | null) => void
   disabled?: boolean
   inlineLabel?: string
@@ -242,29 +238,10 @@ $effect(() => {
       if (id && id !== value) onChange(id)
     }}
   />
-  {#if !disabled}
-    <div class="flex flex-wrap gap-3 text-xs">
-      {#if value && kind === 'brand'}
-        <button
-          disabled={refreshPending}
-          type="button"
-          class="underline"
-          onclick={() => (onRefresh ? onRefresh() : onChange(value))}
-        >
-          {refreshPending ? m.location_brand_pending() : m.location_brand_latest()}
-        </button>
-        {#if !inlineLabel}
-          <button type="button" onclick={() => onChange(null)}>
-            {m.filters__clear()}
-          </button>
-        {/if}
-      {/if}
-      {#if kind === 'group' && value}
-        <button type="button" onclick={() => onChange(null)}>
-          {m.filters__clear()}
-        </button>
-      {/if}
-    </div>
+  {#if !disabled && value && (kind === 'group' || (kind === 'brand' && !inlineLabel))}
+    <button class="text-xs" type="button" onclick={() => onChange(null)}>
+      {m.filters__clear()}
+    </button>
   {/if}
   {#if failed}
     <p role="alert" class="text-sm">{m.location_brand_unavailable()}</p>

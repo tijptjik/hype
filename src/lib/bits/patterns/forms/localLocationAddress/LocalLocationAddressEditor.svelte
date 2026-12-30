@@ -156,13 +156,10 @@ let branch = $state<Record<string, string>>({})
 let branchId = $state('')
 let profileValues = $state<LocationProfileEdit['values']>({})
 let brandLink = $state<string | null>(null)
-let refreshed = $state(false)
 const editableFacts = $derived(
   communityRecord ? (place.sharedFacts ?? place.facts) : place.facts,
 )
-const changedBrand = $derived(
-  refreshed || brandLink !== (editableFacts?.brandId ?? null),
-)
+const changedBrand = $derived(brandLink !== (editableFacts?.brandId ?? null))
 const retainedBrands = $derived(
   !editableFacts?.brandId ? (editableFacts?.brands ?? []) : [],
 )
@@ -205,7 +202,6 @@ function identityAction(
   clearedIdentity[field] = !reset
   switch (field) {
     case 'brandId':
-      refreshed = false
       brandLink = reset ? sourceIdentity.brandId : null
       break
     case 'branch':
@@ -553,7 +549,6 @@ function edit(): void {
   brandLink = editableFacts?.brandId ?? null
   // Keep populated fields mounted while clearing them, including non-current translations.
   clearedIdentity = {}
-  refreshed = false
   shownIdentity = {
     brandId: communityRecord && Boolean(brandLink),
     branch: Object.values(branch).some(text => text.trim()),
@@ -1237,10 +1232,7 @@ $effect(() => {
               value={brandLink}
               organisationId={place.editingOrganisationId}
               disabled={busy || !editableIdentity.brandId}
-              refreshPending={refreshed}
-              onRefresh={() => (refreshed = true)}
               onChange={id => {
-                refreshed = false
                 brandLink = id
               }}
             />

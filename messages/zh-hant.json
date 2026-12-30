@@ -1579,8 +1579,6 @@
   "feature_location_change_cancel": "取消更換地點",
   "feature_location_change_confirm": "改用此地點",
   "location_brand_heading": "品牌",
-  "location_brand_pending": "儲存時將更新品牌",
-  "location_brand_latest": "儲存時更新品牌名稱、標誌及集團",
   "location_brand_unavailable": "無法載入目錄",
   "location_brand_new": "新增品牌",
   "location_brand_create": "建立品牌",

@@ -1579,8 +1579,6 @@
   "feature_location_change_cancel": "Cancel Location change",
   "feature_location_change_confirm": "Use this Location instead",
   "location_brand_heading": "Brand",
-  "location_brand_pending": "Brand refresh scheduled for save",
-  "location_brand_latest": "Refresh brand name, logo and group on save",
   "location_brand_unavailable": "Catalogue unavailable",
   "location_brand_new": "New Brand",
   "location_brand_create": "Create brand",
