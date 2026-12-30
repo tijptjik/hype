@@ -84,17 +84,14 @@ $effect(() => {
 })
 
 const reviewItems = $derived([
-  { value: 'review', label: m.location_policy_review() },
-  { value: 'follow', label: 'Accept changes' },
-])
-const relocationItems = $derived([
-  { value: 'fixed', label: m.location_policy_fixed() },
-  ...reviewItems,
+  { value: 'follow', label: m.link_policy_update() },
+  { value: 'replace', label: m.link_policy_replace() },
+  { value: 'review', label: m.link_policy_review() },
+  { value: 'fixed', label: m.link_policy_ignore() },
 ])
 const coordinateItems = $derived([
-  reviewItems[0],
+  ...reviewItems,
   { value: 'withinDistance', label: m.location_policy_distance() },
-  reviewItems[1],
 ])
 </script>
 
@@ -175,35 +172,24 @@ const coordinateItems = $derived([
                 ? 'Community exceptions'
                 : 'SaanSeoi exceptions'}
           </legend>
-          {#each [
-            { key: 'acceptMissing', label: 'Accept when our value is empty' },
-            { key: 'acceptUnresolved', label: 'Accept newly resolved addresses' },
-          ] as exception}
-            <label class="flex items-center gap-2">
-              <input
-                type="checkbox"
-                disabled={!isEditing || saving}
-                checked={(origin === 'community'
-                  ? (policy.community ?? DEFAULT_COMMUNITY_LOCATION_RULES)
-                  : policy)[exception.key as 'acceptMissing' | 'acceptUnresolved'] ??
-                  false}
-                onchange={event => {
-                  if (origin === 'community') {
-                    policy.community ??= structuredClone(
-                      DEFAULT_COMMUNITY_LOCATION_RULES,
-                    )
-                    policy.community[
-                      exception.key as 'acceptMissing' | 'acceptUnresolved'
-                    ] = event.currentTarget.checked
-                  } else
-                    policy[exception.key as 'acceptMissing' | 'acceptUnresolved'] =
-                      event.currentTarget.checked
-                  stagePolicy()
-                }}
-              >
-              {exception.label}
-            </label>
-          {/each}
+          <label class="flex items-center gap-2">
+            <input
+              type="checkbox"
+              disabled={!isEditing || saving}
+              checked={(origin === 'community'
+                ? (policy.community ?? DEFAULT_COMMUNITY_LOCATION_RULES)
+                : policy
+              ).acceptMissing ?? false}
+              onchange={event => {
+                if (origin === 'community') {
+                  policy.community ??= structuredClone(DEFAULT_COMMUNITY_LOCATION_RULES)
+                  policy.community.acceptMissing = event.currentTarget.checked
+                } else policy.acceptMissing = event.currentTarget.checked
+                stagePolicy()
+              }}
+            >
+            {m.location_sync_policy_missing()}
+          </label>
         </fieldset>
       {/each}
     </div>
@@ -225,8 +211,14 @@ const coordinateItems = $derived([
         },
         {
           key: 'address',
-          title: 'Address',
-          description: 'Street address, building, floor and unit.',
+          title: m.location_policy_address(),
+          description: m.location_policy_address_help(),
+          icon: BuildingIcon,
+        },
+        {
+          key: 'unit',
+          title: m.location_policy_unit(),
+          description: m.location_policy_unit_help(),
           icon: BuildingIcon,
         },
         {
@@ -239,7 +231,7 @@ const coordinateItems = $derived([
         {
           key: 'communications',
           title: 'Communications',
-          description: 'Phone numbers, websites and socials.',
+          description: 'Phone numbers, emails, websites and socials.',
           icon: ContactIcon,
         },
         {
@@ -318,30 +310,22 @@ const coordinateItems = $derived([
               placeholder={setting.title}
               value={setting.key === 'coordinates'
                 ? coordinateMode
-                : setting.key === 'address'
-                  ? policy.address === 'review' || policy.unit === 'review'
-                    ? 'review'
-                    : 'follow'
-                  : (policy[
-                      setting.key as
-                        | 'address'
-                        | 'unit'
-                        | 'establishment'
-                        | 'relocation'
-                        | 'communications'
-                    ] ?? 'follow')}
-              items={setting.key === 'coordinates'
-                ? coordinateItems
-                : setting.key === 'relocation'
-                  ? relocationItems
-                  : reviewItems}
+                : (policy[
+                    setting.key as
+                      | 'address'
+                      | 'unit'
+                      | 'establishment'
+                      | 'relocation'
+                      | 'communications'
+                  ] ?? 'follow')}
+              items={setting.key === 'coordinates' ? coordinateItems : reviewItems}
               {isEditing}
               disabled={saving}
               onValueChange={value => {
                 if (setting.key === 'coordinates') {
                   coordinateMode = value as typeof coordinateMode
                 } else if (setting.key === 'relocation') {
-                  policy.relocation = value as 'fixed' | 'review' | 'follow'
+                  policy.relocation = value as ProjectLocationPolicy['address']
                 } else {
                   policy[
                     setting.key as
@@ -350,9 +334,9 @@ const coordinateItems = $derived([
                       | 'establishment'
                       | 'relocation'
                       | 'communications'
-                  ] = value as 'review' | 'follow'
+                  ] = value as ProjectLocationPolicy['address']
                 }
-                if (setting.key === 'address') policy.unit = policy.address
+
                 stagePolicy()
               }}
             />
@@ -365,23 +349,15 @@ const coordinateItems = $derived([
               triggerAttrs={{ 'aria-label': `${setting.title}: community changes` }}
               value={setting.key === 'coordinates'
                 ? community.coordinates.mode
-                : setting.key === 'address'
-                  ? community.address === 'review' || community.unit === 'review'
-                    ? 'review'
-                    : 'follow'
-                  : (community[
-                      setting.key as
-                        | 'address'
-                        | 'unit'
-                        | 'establishment'
-                        | 'relocation'
-                        | 'communications'
-                    ] ?? 'follow')}
-              items={setting.key === 'relocation'
-                ? relocationItems
-                : setting.key === 'coordinates'
-                  ? coordinateItems
-                  : reviewItems}
+                : (community[
+                    setting.key as
+                      | 'address'
+                      | 'unit'
+                      | 'establishment'
+                      | 'relocation'
+                      | 'communications'
+                  ] ?? 'follow')}
+              items={setting.key === 'coordinates' ? coordinateItems : reviewItems}
               {isEditing}
               disabled={saving}
               onValueChange={value => {
@@ -392,9 +368,9 @@ const coordinateItems = $derived([
                   next.coordinates =
                     value === 'withinDistance'
                       ? { mode: 'withinDistance', maxMetres: 50 }
-                      : { mode: value as 'review' | 'follow' }
+                      : { mode: value as ProjectLocationPolicy['address'] }
                 else if (setting.key === 'relocation')
-                  next.relocation = value as 'fixed' | 'review' | 'follow'
+                  next.relocation = value as ProjectLocationPolicy['address']
                 else
                   next[
                     setting.key as
@@ -402,8 +378,8 @@ const coordinateItems = $derived([
                       | 'unit'
                       | 'establishment'
                       | 'communications'
-                  ] = value as 'review' | 'follow'
-                if (setting.key === 'address') next.unit = next.address
+                  ] = value as ProjectLocationPolicy['address']
+
                 policy.community = next
                 stagePolicy()
               }}

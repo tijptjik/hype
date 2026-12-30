@@ -1,5 +1,6 @@
 <script lang="ts">
 // COMPONENTS
+import type { LinkPolicyEdit } from '#lib/locations/linkPolicy.js'
 import FeatureSyncPolicy from './FeatureSyncPolicy.svelte'
 // SVELTE
 import { onDestroy, untrack, tick, type Snippet } from 'svelte'
@@ -90,6 +91,8 @@ let {
   coordinates,
   modifiedAt,
   isEditing,
+  policyEdit,
+  onPolicyEdit,
   isDirty,
   onSourceUpdate,
   onStartEditing,
@@ -152,6 +155,8 @@ let {
   coordinates: number[]
   modifiedAt: string
   isEditing: boolean
+  policyEdit?: LinkPolicyEdit
+  onPolicyEdit: (edit?: LinkPolicyEdit) => void
   isDirty: boolean
   onStartEditing?: () => void
   onCancelEditing?: () => void
@@ -1023,7 +1028,17 @@ async function link(): Promise<void> {
         (accepted.current.kind === 'address' ? 'manual' : undefined),
       { identity: { ssId: accepted.current.ssId ?? undefined } },
     )}
-    <FeatureSyncPolicy {featureId} manual={mode === 'manual'} />
+    {#key [featureId, accepted.current.version, isEditing].join(':')}
+      <FeatureSyncPolicy
+        {featureId}
+        {onSourceUpdate}
+        expectedVersion={accepted.current.version}
+        {policyEdit}
+        onStage={isEditing ? onPolicyEdit : undefined}
+        disabled={busy || (isEditing && _disabled) || (!isEditing && isDirty)}
+        manual={mode === 'manual'}
+      />
+    {/key}
   {/if}
 {/snippet}
 {#snippet emptyMapControls()}

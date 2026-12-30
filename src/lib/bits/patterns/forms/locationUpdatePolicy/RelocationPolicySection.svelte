@@ -8,7 +8,7 @@ import PolicySelect from './PolicySelect.svelte'
 import MapPinIcon from 'virtual:icons/proicons/location'
 import ShopIcon from 'virtual:icons/lucide/store'
 // TYPES
-import type { RelocationPolicy } from '#lib/locations/model.js'
+import type { RelocationPolicy, LocationAction } from '#lib/locations/model.js'
 
 let {
   value,
@@ -19,16 +19,17 @@ let {
   onValueChange,
 }: {
   value: RelocationPolicy | null
-  inherited?: RelocationPolicy
+  inherited?: LocationAction
   allowInherit?: boolean
   isEditing?: boolean
   saving?: boolean
   onValueChange: (value: RelocationPolicy | null) => void
 } = $props()
 const labels = $derived({
-  fixed: m.location_policy_fixed(),
-  review: m.location_policy_review(),
-  follow: m.location_policy_follow(),
+  replace: m.link_policy_replace(),
+  fixed: m.link_policy_ignore(),
+  review: m.link_policy_review(),
+  follow: m.link_policy_update(),
 })
 const items = $derived([
   ...(allowInherit ? [{ value: 'inherit', label: m.location_policy_inherit() }] : []),

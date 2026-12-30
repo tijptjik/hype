@@ -1992,7 +1992,10 @@ const currentFormValue = $derived(formCtx.form.fields.value() as FeatureFormInpu
 const currentFeatureData = $derived(currentFormValue?.data ?? emptyFeatureFormSeed.data)
 const isDirty = $derived(
   Boolean(
-    formCtx.dirty || hasProgrammaticDirtyChanges || currentFeatureData.locationReset,
+    formCtx.dirty ||
+      hasProgrammaticDirtyChanges ||
+      currentFeatureData.locationReset ||
+      currentFeatureData.locationPolicyEdit,
   ),
 )
 const showNameFields = $derived(
@@ -6141,6 +6144,11 @@ async function refreshLocationSource(): Promise<void> {
                   onReturnToResults={restoreLocationSearchMap}
                   onAssociationSelected={(result, previousLocationId) => {
                     featureVisualSection?.restoreAfterFit(320)
+                    // A replacement link cannot inherit the previous link's pending consent.
+                    if (currentFeatureData.locationPolicyEdit)
+                      updateFeatureData(
+                        ({ locationPolicyEdit: _prior, ...data }) => data,
+                      )
                     draftReplacementLocationId = previousLocationId
                     // An explicit opt-out creates a private manual record with no provider identity.
                     const manual =
@@ -6188,6 +6196,13 @@ async function refreshLocationSource(): Promise<void> {
                   modifiedAt={feature.data.modifiedAt}
                   {isEditing}
                   {isDirty}
+                  policyEdit={currentFeatureData.locationPolicyEdit as
+                    | import('#lib/locations/linkPolicy.js').LinkPolicyEdit
+                    | undefined}
+                  onPolicyEdit={edit =>
+                    updateFeatureData(({ locationPolicyEdit: _prior, ...data }) =>
+                      edit ? { ...data, locationPolicyEdit: edit } : data,
+                    )}
                   onSourceUpdate={refreshLocationSource}
                 >
                   {#snippet children(
