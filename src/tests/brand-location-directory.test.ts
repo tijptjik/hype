@@ -28,7 +28,7 @@ function fixture() {
     CREATE TABLE locationSharedHead(locationId TEXT,corrections TEXT);
     CREATE TABLE organisationLocationHead(locationId TEXT,organisationId TEXT,overrides TEXT,revision TEXT);
     CREATE TABLE organisationI18n(organisationId TEXT,locale TEXT,name TEXT,nameShort TEXT);
-    CREATE TABLE featureLocation(locationId TEXT,featureId TEXT);
+    CREATE TABLE featureLocation(locationId TEXT,featureId TEXT,acceptancePolicy TEXT);
     CREATE TABLE feature(id TEXT,projectId TEXT);
     CREATE TABLE project(id TEXT,organisationId TEXT);
     INSERT INTO project VALUES('p','org'),('other','other');
@@ -143,7 +143,9 @@ it('scopes Linked Features to the authorised organisation', async () => {
   const f = fixture()
   f.add('one')
   f.add('two')
-  f.sqlite.exec("INSERT INTO featureLocation VALUES('one','f'),('two','other')")
+  f.sqlite.exec(
+    "INSERT INTO featureLocation(locationId,featureId) VALUES('one','f'),('two','other')",
+  )
   const query = { brandId: 'brand', organisationId: 'org' }
   expect(
     (await listLocationResources(f.db, { ...query, linkedFeatures: true })).data.map(
