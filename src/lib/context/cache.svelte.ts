@@ -604,6 +604,25 @@ export class CacheCtx {
   }
 
   /**
+   * Refresh saved-list membership without invalidating ordinary feature counts.
+   * @param featureId - Feature whose membership changed.
+   * @param listId - List edited by the current account.
+   * @returns Completion of affected page and count refreshes.
+   */
+  async reconcileMembership(
+    featureId: string,
+    listId: 'wishlist' | 'visited',
+  ): Promise<void> {
+    // Detached previews can contain server-confirmed membership facts.
+    this.featureMechanics?.retention.forgetMembership(featureId)
+    await Promise.all(
+      [...this.registeredFeatures.keys()].map(query =>
+        query.reconcileMembership(listId),
+      ),
+    )
+  }
+
+  /**
    * Rebuilds active pages after a committed mutation, including descendant breadcrumbs.
    * @param type - Changed hierarchy resource.
    * @returns Completion of current-view refreshes; inactive views remain invalidated.

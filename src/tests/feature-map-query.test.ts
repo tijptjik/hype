@@ -546,3 +546,39 @@ it('retries a failed forced map refresh within the previous freshness window', a
   expect(map.error).toBeNull()
   expect(map.loading).toBe(false)
 })
+
+describe('saved list updates', () => {
+  it.each(['wishlist', 'visited'] as const)(
+    'keeps ordinary division counts settled and refreshes only %s membership',
+    async listId => {
+      const first = controlledPage()
+      const replacement = controlledPage()
+      const fetch = vi.fn().mockReturnValue(first.query)
+      const query = new FeatureQuery(fetch)
+      const counts = { meta, limit: 1 }
+      const filtered = { ...counts, filters: { list: { listId } } }
+      first.resolve([])
+      await query.load(filtered)
+      await query.load(counts)
+      fetch.mockClear()
+      fetch.mockReturnValue(replacement.query)
+
+      // Adding and removing membership must never start a count refresh.
+      for (const action of ['add', 'remove']) {
+        const update = query.reconcileMembership(listId)
+        expect(query.loading, action).toBe(false)
+        await update
+        expect(fetch).not.toHaveBeenCalled()
+      }
+
+      // Returning to the saved filter must bypass its stale retained page.
+      replacement.resolve([])
+      await query.load(filtered)
+      expect(fetch).toHaveBeenCalledTimes(1)
+      await query.reconcileMembership(listId === 'visited' ? 'wishlist' : 'visited')
+      expect(fetch).toHaveBeenCalledTimes(1)
+      await query.reconcileMembership(listId)
+      expect(fetch).toHaveBeenCalledTimes(2)
+    },
+  )
+})

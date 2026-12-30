@@ -8,7 +8,7 @@ import type { Feature } from '#lib/db/zod/schema/feature.types.js'
 const mocks = vi.hoisted(() => ({
   app: {
     user: { id: 'old-user' },
-    cacheCtx: { reconcile: vi.fn().mockResolvedValue(undefined) },
+    cacheCtx: { reconcileMembership: vi.fn().mockResolvedValue(undefined) },
     account: {
       revision: 1,
       collections: {
@@ -94,6 +94,10 @@ describe.each([
         'old-feature',
         _name === 'wishlist' ? 'wishlist' : 'visited',
         null,
+      )
+      expect(mocks.app.cacheCtx.reconcileMembership).toHaveBeenCalledWith(
+        'old-feature',
+        _name === 'wishlist' ? 'wishlist' : 'visited',
       )
     })
   })

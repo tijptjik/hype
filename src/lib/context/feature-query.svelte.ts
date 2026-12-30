@@ -23,6 +23,7 @@ import {
 import type { FeatureFromCollection } from '#lib/db/zod/schema/feature.types.js'
 
 import type {
+  FeatureQueryFilters,
   FeatureQueryInput,
   FeatureQueryPage,
 } from '#lib/api/services/featureQuery.types.js'
@@ -53,6 +54,7 @@ type FeatureQueryNativePage = {
 
 /** Retained native handles for a previously visited query. */
 type FeatureQueryHistory = {
+  listId?: NonNullable<FeatureQueryFilters['list']>['listId']
   pages: import('$app/server').RemoteQuery<FeatureQueryPage>[]
   fetchedAt: number
 }
@@ -241,6 +243,16 @@ export class FeatureQueryRetention {
     for (const [key, entry] of this.entities)
       if (entry.nativeSource && !this.nativePages.has(entry.nativeSource.page))
         this.entities.delete(key)
+  }
+
+  /**
+   * Discard cached list facts for the edited feature while retaining its map data.
+   * @param featureId - Feature whose saved state changed.
+   * @returns Nothing.
+   */
+  forgetMembership(featureId: string): void {
+    for (const entry of this.entities.values())
+      if (entry.row.id === featureId) entry.listMemberships = undefined
   }
 
   /**
@@ -542,7 +554,11 @@ export class FeatureQuery {
       if (now - history.fetchedAt >= FRESHNESS_MS) this.history.delete(historyKey)
     this.history.delete(key)
     if (this.pages.length <= MAX_RETAINED_PAGES)
-      this.history.set(key, { pages: this.pages, fetchedAt: this.validatedAt })
+      this.history.set(key, {
+        pages: this.pages,
+        fetchedAt: this.validatedAt,
+        listId: this.input?.filters?.list?.listId,
+      })
     while (
       this.history.size > MAX_RETAINED_QUERIES ||
       [...this.history.values()].reduce(
@@ -603,6 +619,22 @@ export class FeatureQuery {
         ...this.context(),
         ...context,
       })
+  }
+
+  /**
+   * Forget inactive saved pages and refresh only a matching active list.
+   * @param listId - Membership changed in the current account.
+   * @returns Completion of any matching list refresh.
+   */
+  async reconcileMembership(
+    listId: NonNullable<FeatureQueryFilters['list']>['listId'],
+  ): Promise<void> {
+    for (const [key, entry] of this.history)
+      if (entry.listId === listId) this.history.delete(key)
+
+    if (this.input?.filters?.list?.listId !== listId) return
+    this.invalidate()
+    await this.revalidate()
   }
 
   /**
