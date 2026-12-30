@@ -31,6 +31,7 @@ import { SectionHeader, TextInput, SelectField } from '#lib/bits/custom/form/ind
 import type { FeatureIntentScope } from '#lib/db/services/featureIntentPolicy.js'
 import type { TemplateProperty } from '#lib/templates/propertyPresentation.js'
 // I18N
+import { shortLocaleLabel } from '#lib/bits/custom/localeControls/localeControls.js'
 import { m } from '#lib/i18n.js'
 import { FEATURE_TEMPLATE_FIELDS } from '#lib/templates/namingRule.js'
 // DOMAIN
@@ -101,6 +102,7 @@ const canEdit = $derived(
 )
 const isEditing = $derived(header.state.isEditing && canEdit)
 let locale = $state('en')
+let examplesLoading = $state(false)
 let refresh = $state(0)
 let fieldProperties = $state<TemplateProperty[]>([])
 const locationProperties = [
@@ -456,8 +458,13 @@ async function save(): Promise<void> {
                       size="sm"
                       style={locale === tag ? 'soft' : 'ghost'}
                       onClick={() => (locale = tag)}
-                      text={tag}
-                      attrs={{ 'aria-pressed': locale === tag }}
+                      text={shortLocaleLabel(tag)}
+                      class="decoration-pink-500 decoration-2 underline-offset-4 aria-pressed:underline motion-safe:aria-busy:animate-pulse"
+                      attrs={{
+                        'aria-pressed': locale === tag,
+                        'aria-busy': locale === tag && examplesLoading,
+                        'data-template-locale': tag,
+                      }}
                     />
                   {/each}
                 </fieldset>
@@ -470,6 +477,7 @@ async function save(): Promise<void> {
                 that project; system fields can be used across projects.
               </p>
               <DisplayTemplateEditor
+                bind:examplesLoading
                 exampleScope={draft.target === 'feature' ? exampleScope : undefined}
                 loadExamples={input =>
                   exampleScope
