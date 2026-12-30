@@ -1067,13 +1067,18 @@ $effect(() => {
   use:bridgeNativeTooltips
 >
   {#if activeMapInstance}
-    <StationFootprintLayer
-      map={activeMapInstance}
-      showMtrStations={appCtx.showMtrStations}
-      showComplexInteriorMaps={appCtx.showComplexInteriorMaps}
-      showBuildingInteriorMaps={appCtx.showBuildingInteriorMaps}
-      theme={getMapStyleDefinition(resolvedMapStyleCode).markerTheme}
-    />
+    <!-- Projects with all indoor categories disabled need no catalogue or footprint layers. -->
+    {#if appCtx.showMtrStations ||
+      appCtx.showComplexInteriorMaps ||
+      appCtx.showBuildingInteriorMaps}
+      <StationFootprintLayer
+        map={activeMapInstance}
+        showMtrStations={appCtx.showMtrStations}
+        showComplexInteriorMaps={appCtx.showComplexInteriorMaps}
+        showBuildingInteriorMaps={appCtx.showBuildingInteriorMaps}
+        theme={getMapStyleDefinition(resolvedMapStyleCode).markerTheme}
+      />
+    {/if}
     {#if journey}
       <NavigationRouteLayer
         map={activeMapInstance}
