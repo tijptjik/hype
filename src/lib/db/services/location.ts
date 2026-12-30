@@ -336,7 +336,8 @@ export async function getAcceptedFeatureLocation(
   const acceptedOverrides = FeatureLocationOverridesSchema.parse(overrides)
   const effective = resolveFeatureLocation(
     sharedFacts.facts,
-    sharedPosition.facts.location,
+    // Attaching accepted geometry or canonical evidence must not mutate the reset target.
+    structuredClone(sharedPosition.facts.location),
     acceptedOverrides,
   )
   if (row.acceptedGeometry && effective.location)
