@@ -45,6 +45,7 @@ export const MODEL_FORM_TABS = {
       'locationProfileEdit',
     ],
     fields: ['properties'],
+    people: ['peopleDraft'],
   },
   hub: {
     profile: [
