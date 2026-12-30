@@ -105,10 +105,9 @@ test('Bookazine policy inspection keeps the saved Feature untouched', async ({
   })
   await trigger.click({ timeout: 30000 })
   const panel = page.locator('[data-sync-policy-content]')
-  await expect(panel.locator('[data-link-local=address]')).toBeVisible({
-    timeout: 30000,
-  })
-  await expect(panel.locator('[data-link-local=coordinates]')).toHaveCount(0)
+  // Bookazine now inherits every field. The controlled policy fixture covers local overrides.
+  await expect(panel).toBeVisible({ timeout: 30000 })
+  await expect(panel.locator('[data-link-local]')).toHaveCount(0)
   await expect(panel.getByText('Default policy', { exact: true })).toBeVisible()
   const box = await trigger.boundingBox()
   expect((await panel.boundingBox()).y).toBeGreaterThanOrEqual(box.y + box.height - 1)
@@ -223,6 +222,7 @@ test('390px link editor isolates source choices, saves sparse rules and resets t
   const edit = panel.getByRole('button', { name: 'Edit', exact: true })
   const level = panel.locator('[data-sync-policy-source]')
   await expect(level).toHaveText('Hype default')
+  await expect(panel.locator('[data-link-local=address]')).toBeVisible()
   await expect(level.locator('svg')).toHaveCount(0)
   const headers = panel.locator('[data-policy-columns]')
   const source = headers.getByRole('button', { name: 'SaanSeoi' })
@@ -479,7 +479,7 @@ test('policy actions retain contrast and edit geometry across themes and widths'
   }
 })
 
-test('Bookazine keeps the structured editors when Unit is removed and previews a shared reset without saving', async ({
+test('Bookazine keeps the structured editors when Unit is removed and previews an inherited address reset without saving', async ({
   page,
 }) => {
   test.setTimeout(120000)
@@ -510,6 +510,7 @@ test('Bookazine keeps the structured editors when Unit is removed and previews a
   await expect(components.first()).toBeVisible()
   const before = await values()
   for (const action of ['Clear', 'Remove']) {
+    if (action === 'Remove' && !(await unit.count())) break
     await page
       .getByRole('button', { name: action + ': Unit', exact: true })
       .press('Enter')
@@ -517,22 +518,13 @@ test('Bookazine keeps the structured editors when Unit is removed and previews a
   }
   await expect(unit).toHaveCount(0)
   expect(await values()).toEqual(before)
-  await expect(display).toHaveValue(initial.replace(/^Shop G07, /, ''))
-  const reset = page.locator('[data-restore=location]:visible').first()
-  await reset.click()
-  await expect(reset).toHaveAttribute('aria-pressed', 'true')
-  const toolbar = page.locator('[data-linked-fields-toolbar]:visible').first()
-  await toolbar.getByRole('button', { name: 'Sections', exact: true }).click()
-  await toolbar.getByRole('button', { name: 'Local overrides' }).click()
-  await expect(page.locator('[data-position-part=location]:visible')).toHaveCount(0)
-  await expect(page.locator('[data-address-group]:visible')).toHaveCount(0)
-  await toolbar.getByRole('button', { name: 'Shared', exact: true }).click()
-  await expect(reset).toBeVisible()
+  await expect(display).toHaveValue(
+    'Blk 3, Barrack Block, Tai Kwun, 10 Hollywood Road, Central',
+  )
+  // The saved address already inherits, so discard the draft instead of releasing an override.
+  const discard = page.locator('[data-discard=location]:visible').first()
+  await discard.click({ timeout: 10000 })
   await expect(address.locator('[data-address-onboarding]')).toHaveCount(0)
-  await toolbar.getByRole('button', { name: 'Shared', exact: true }).click()
-  await reset.click()
-  await expect(display).toHaveValue(initial.replace(/^Shop G07, /, ''))
-  await page.getByRole('button', { name: 'Reset', exact: true }).click()
   await expect(unit).toHaveValue('G07')
   await expect(display).toHaveValue(initial)
 })
