@@ -1068,6 +1068,7 @@ function accept(manual = false): void {
     address,
     source: target?.source,
     identity: target?.identity,
+    areas: target?.areas,
     contacts: target?.contacts,
     buildingSource: target?.buildingSource,
     // Using a record retains its identity even when the Feature pin is adjusted.
@@ -1581,7 +1582,7 @@ const nameHelpId = $props.id()
             >
           {/if}
         </div>
-        {#if nameTarget.contacts}
+        {#if !proposal && nameTarget.contacts}
           <LocationContactPreview contacts={nameTarget.contacts} />
         {/if}
         {#if proposal &&

@@ -516,17 +516,27 @@ it('switches an inline correction back to source evidence and resets marker choi
 })
 
 it('shows a proposal with metadata and name editing but no address editing', async () => {
-  const selected = { ...candidate(), address: origin().address }
+  const onAccept = vi.fn()
+  const selected = {
+    ...candidate(),
+    address: origin().address,
+    identity: { locationId: 'l', revisionId: 'r', areaIds: ['hall'] },
+    areas: [{ id: 'hall', names: { en: 'Social Hall' } }],
+    contacts: { phoneNumber: ['12345678'], websites: ['https://example.org'] },
+  }
   const view = render(Picker, {
     origin: selected,
     search: vi.fn().mockResolvedValue({ candidates: [], incomplete: false }),
-    onAccept: vi.fn(),
+    onAccept,
     onCancel: vi.fn(),
   })
   await screen.findByText('Proposed location')
   const proposal = view.container.querySelector('[data-association-proposal]')!
   expect(proposal.textContent).toContain('Open to Sync')
   expect(proposal.textContent).toContain('Queen Road')
+  expect(proposal.textContent).toContain('Social Hall')
+  expect(proposal.textContent).not.toContain('12345678')
+  expect(proposal.textContent).not.toContain('example.org')
   expect(screen.getByRole('button', { name: 'Use' })).toBeTruthy()
   expect(
     screen.getByRole('button', { name: 'Change selection' }).textContent,
@@ -548,6 +558,14 @@ it('shows a proposal with metadata and name editing but no address editing', asy
   expect(screen.queryByRole('button', { name: 'Reset Establishment name' })).toBeNull()
   expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull()
   expect(screen.getByRole('button', { name: 'Multilingual' })).toBeTruthy()
+  await fireEvent.click(screen.getByRole('button', { name: 'Use' }))
+  expect(onAccept).toHaveBeenCalledWith(
+    expect.objectContaining({
+      identity: selected.identity,
+      areas: selected.areas,
+      contacts: selected.contacts,
+    }),
+  )
 })
 
 it('rings a published Address record, hides metadata and keeps explicit creation below results', async () => {

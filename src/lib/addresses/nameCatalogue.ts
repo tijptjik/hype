@@ -194,7 +194,7 @@ export function completeStreetNames(
  */
 export function setAddressName(
   address: FeatureAddress,
-  field: 'streetName' | 'buildingName',
+  field: 'streetName' | 'buildingName' | 'premisesName',
   record: AddressName | null,
 ): FeatureAddress {
   const content =
@@ -211,7 +211,9 @@ export function setAddressName(
       ...Object.values(ADDRESS_LOCALES),
       ...Object.keys(address.overrides),
       ...Object.keys(content?.i18n ?? raw?.attributes?.i18n ?? {}),
-      ...Object.keys(address.detachedNames?.[field] ?? {}),
+      ...Object.keys(
+        field === 'premisesName' ? {} : (address.detachedNames?.[field] ?? {}),
+      ),
       ...Object.keys(record?.names ?? {}),
     ].map(tag => tag.toLowerCase()),
   )

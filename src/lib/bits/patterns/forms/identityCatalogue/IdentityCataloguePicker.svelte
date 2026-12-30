@@ -1,4 +1,6 @@
 <script lang="ts">
+// SVELTE
+import type { Snippet } from 'svelte'
 // ICONS
 import ExternalLink from 'virtual:icons/lucide/external-link'
 import Languages from 'virtual:icons/lucide/languages'
@@ -38,14 +40,16 @@ let {
   value,
   onChange,
   disabled = false,
+  action,
   inlineLabel,
   organisationId,
   excludeDescendantsOf,
 }: {
   kind: 'brand' | 'group'
   value: string | null
-  onChange: (id: string | null) => void
+  onChange: (id: string | null, record?: IdentityCatalogueRecord) => void
   disabled?: boolean
+  action?: Snippet
   inlineLabel?: string
   organisationId?: string | null
   excludeDescendantsOf?: string
@@ -95,7 +99,7 @@ async function upload(
 const canCreate = $derived(
   kind === 'brand' &&
     !disabled &&
-    (admin.view.isSuperAdmin() || Boolean(organisationId)),
+    (admin.view.isSuperAdmin?.() || Boolean(organisationId)),
 )
 function startBrand(name: string): void {
   if (!canCreate || !noResults || name !== search.trim()) return
@@ -129,7 +133,7 @@ async function createBrand(): Promise<void> {
     })
     results = [record]
     noResults = false
-    onChange(record.id)
+    onChange(record.id, record)
     modal?.close()
   } catch {
     createFailed = true
@@ -224,20 +228,31 @@ $effect(() => {
       >
     {/if}</span
   >
-  <SearchSelect
-    {label}
-    {items}
-    value={value ?? ''}
-    {disabled}
-    inlinePopup={kind === 'group'}
-    clearOnOpen
-    onCreate={canCreate && noResults ? startBrand : undefined}
-    createLabel={m.location_brand_new()}
-    onSearch={query => (search = query)}
-    onSelect={id => {
-      if (id && id !== value) onChange(id)
-    }}
-  />
+  <div
+    class={action
+      ? 'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2'
+      : 'contents'}
+  >
+    <SearchSelect
+      {label}
+      {items}
+      value={value ?? ''}
+      {disabled}
+      inlinePopup={kind === 'group'}
+      clearOnOpen
+      onCreate={canCreate && noResults ? startBrand : undefined}
+      createLabel={m.location_brand_new()}
+      onSearch={query => (search = query)}
+      onSelect={id => {
+        if (id && id !== value)
+          onChange(
+            id,
+            results.find(item => item.id === id),
+          )
+      }}
+    />
+    {@render action?.()}
+  </div>
   {#if !disabled && value && (kind === 'group' || (kind === 'brand' && !inlineLabel))}
     <button class="text-xs" type="button" onclick={() => onChange(null)}>
       {m.filters__clear()}

@@ -1,4 +1,8 @@
-import { currentLocationFacts, locationReadFields } from './locationReadProjection'
+import {
+  establishmentAliasMatch,
+  currentLocationFacts,
+  locationReadFields,
+} from './locationReadProjection'
 // DRIZZLE
 import { and, eq, or, sql } from 'drizzle-orm'
 // SCHEMA
@@ -15,14 +19,19 @@ import type { LocationFacts } from '#lib/locations/model.js'
 import type { AssociationKind } from '#lib/locations/association.js'
 
 /** Cross-reference accessible latest Location identities independently of discovery filters.
- * @param db Request database. @param input Authorized project, kind and original address pin.
+ * @param db Request database. @param input Authorized project, kind and original address pin and optional local discovery radius and filter.
  * @returns Bounded candidates and explicit truncation; no private identity escapes its owner.
  * @remarks Current source records and local identities share this lookup. Names are compared
  * client-side so language normalization is identical for cached and newly fetched candidates.
  */
 export async function nearbyAssociationLocations(
   db: Database,
-  input: { projectId: string; kind: AssociationKind; coordinates: [number, number] },
+  input: {
+    projectId: string
+    kind: AssociationKind
+    coordinates: [number, number]
+    discovery?: { radius: number; q: string }
+  },
 ): Promise<{
   rows: {
     locationId: string
@@ -46,11 +55,13 @@ export async function nearbyAssociationLocations(
     db,
     location.id,
     locationRevision.facts,
-    sql`${organisationId}`,
+    sql`CASE WHEN ${location.state}='manual' THEN ${organisationId} END`,
     locationRevision.id,
   )
   const [lng, lat] = input.coordinates
-  const dy = 100 / 110000
+  const radius = input.discovery?.radius ?? 100
+  const q = input.discovery?.q
+  const dy = radius / 110000
   const dx = dy / Math.max(0.01, Math.cos((lat * Math.PI) / 180))
   // Scope and kind precede the cap; stale source identities are not offered as current matches.
   const rows = await db
@@ -74,6 +85,19 @@ export async function nearbyAssociationLocations(
     .where(
       and(
         eq(location.kind, input.kind),
+        // Nearby discovery already receives upstream identities from Places.
+        input.discovery ? sql`${location.ssId} IS NULL` : undefined,
+        q
+          ? or(
+              sql`EXISTS (SELECT 1 FROM json_each(${fields.names}) n WHERE n.type='text' AND instr(lower(n.value),lower(${q}))>0)`,
+              establishmentAliasMatch(
+                locationRevision.facts,
+                fields.location,
+                q,
+                fields.sharedPosition,
+              ),
+            )
+          : undefined,
         sql`${location.state} != 'redirect'`,
         or(
           sql`${location.state} != 'manual'`,
@@ -104,14 +128,14 @@ export async function nearbyAssociationLocations(
             db,
             row.locationId,
             LocationFactsSchema.parse(row.facts),
-            organisationId,
+            row.state === 'manual' ? organisationId : null,
           ),
         })),
       )
     ).filter(
       row =>
         locationDistance(input.coordinates, row.facts.location.geometry.coordinates) <=
-        100,
+        radius,
     ),
     limited: rows.length > 200,
   }

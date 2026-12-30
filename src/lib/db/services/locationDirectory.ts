@@ -8,7 +8,7 @@ import { canonicalLocationSQL } from './locationRedirect'
 import { isPhysicalBuildingParent } from './physicalBuilding'
 import { relationshipScopeSql } from './locationRelationships'
 import { locationBuildingPartContext } from './locationBuildingPart'
-import { locationReadFields } from './locationReadProjection'
+import { establishmentAliasMatch, locationReadFields } from './locationReadProjection'
 import { sharedLocationFacts } from './locationShared'
 // SNAPSHOT CONTRACT
 // DRIZZLE
@@ -53,6 +53,7 @@ export async function listLocationResources(
   input: {
     /** Trusted bounded identity cohort, passed with one JSON binding. */
     ids?: string[]
+    sourceIds?: string[]
     publication?: 'all' | 'published' | 'draft'
     physicalParents?: { excludeLocationId?: string }
     parentOfParts?: boolean
@@ -73,6 +74,9 @@ export async function listLocationResources(
     q?: string
     /** Include retained address labels when discovering reconciliation candidates. */
     searchAddress?: boolean
+    searchEstablishmentAliases?: boolean
+    /** New matches read community values without reusing another Feature’s edits. */
+    sharedMatch?: boolean
     /** Include explicitly reviewed building addresses in discovery and presentation. */
     linkedBuildingAddresses?: boolean
     after?: string
@@ -92,11 +96,15 @@ export async function listLocationResources(
     enabled: Boolean(m.publishedHash),
     ready: Boolean(m.publishedHash),
   }))
+  // Keep access checks organisation-scoped. Only private matches use organisation corrections.
+  const correctionOwner = input.sharedMatch
+    ? sql`CASE WHEN ${locationTable.state}='manual' THEN ${input.organisationId ?? null} END`
+    : sql`${input.organisationId ?? null}`
   const fields = await locationReadFields(
     db,
     locationTable.id,
     locationRevision.facts,
-    sql`${input.organisationId ?? null}`,
+    correctionOwner,
     locationRevision.id,
   )
   const revisionJoin = and(
@@ -116,6 +124,9 @@ export async function listLocationResources(
   const categoryValues = JSON.stringify(categoryNode ? categoryKeys(categoryNode) : [])
   const canonicalDraft = sql`${locationTable.state}='unresolved' AND ${locationTable.ssId} IS NULL AND ${locationTable.ownerOrganisationId} IS NULL`
   const match = and(
+    input.sourceIds
+      ? sql`${locationTable.ssId} IN (SELECT value FROM json_each(${JSON.stringify(input.sourceIds)}))`
+      : undefined,
     input.ids
       ? sql`${locationTable.id} IN (SELECT value FROM json_each(${JSON.stringify(input.ids)}))`
       : undefined,
@@ -201,6 +212,14 @@ export async function listLocationResources(
                 instr(lower(json_extract(i.value,'$.formattedAddress')),lower(${input.q}))>0))`
             : undefined,
           eq(locationTable.ssId, input.q),
+          input.searchEstablishmentAliases && input.kind === 'establishment'
+            ? establishmentAliasMatch(
+                locationRevision.facts,
+                fields.location,
+                input.q,
+                fields.sharedPosition,
+              )
+            : undefined,
           input.searchAddress
             ? sql`(EXISTS (SELECT 1 FROM json_tree(${locationRevision.facts}) a WHERE a.type='text' AND (a.fullkey LIKE '%address%' OR a.fullkey LIKE '%Address%') AND instr(replace(lower(a.value),' ',''),replace(lower(${input.q}),' ',''))>0) OR EXISTS (SELECT 1 FROM json_each(${fields.names}) n WHERE n.type='text' AND instr(replace(replace(lower(n.value),'-',''),' ',''),replace(replace(lower(${input.q}),'-',''),' ',''))>0))`
             : undefined,
@@ -309,6 +328,11 @@ export async function listLocationResources(
       ownerOrganisationId: locationTable.ownerOrganisationId,
       ownerOrganisationNames: sql<string>`(SELECT json_group_object(locale, COALESCE(NULLIF(nameShort,''),name)) FROM organisationI18n WHERE organisationId=${locationTable.ownerOrganisationId})`,
       editingOrganisationNames: sql<string>`(SELECT json_group_object(locale, COALESCE(NULLIF(nameShort,''),name)) FROM organisationI18n WHERE organisationId=${input.organisationId ?? null})`,
+      placeCategory: input.searchEstablishmentAliases
+        ? sql<
+            string | null
+          >`coalesce(json_extract(${locationRevision.rawSource},'$.resource.attributes.taxonomy.primary'),json_extract(${locationRevision.rawSource},'$.resource.attributes.taxonomyPrimary'))`
+        : sql<null>`NULL`,
       revisionId: locationRevision.id,
       createdAt: locationTable.createdAt,
       revisionCreatedAt: locationRevision.createdAt,
@@ -320,10 +344,10 @@ export async function listLocationResources(
       facts: locationRevision.facts,
       organisationOverrides: sql<
         string | null
-      >`(SELECT overrides FROM organisationLocationHead WHERE locationId=${locationTable.id} AND organisationId=${input.organisationId ?? null})`,
+      >`(SELECT overrides FROM organisationLocationHead WHERE locationId=${locationTable.id} AND organisationId=${correctionOwner})`,
       organisationRevision: sql<
         string | null
-      >`(SELECT revision FROM organisationLocationHead WHERE locationId=${locationTable.id} AND organisationId=${input.organisationId ?? null})`,
+      >`(SELECT revision FROM organisationLocationHead WHERE locationId=${locationTable.id} AND organisationId=${correctionOwner})`,
     })
     .from(locationTable)
     .innerJoin(directory, eq(directory.id, locationTable.id))

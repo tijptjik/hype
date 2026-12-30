@@ -24,7 +24,7 @@ export async function locationReadFields(
   facts: SQLWrapper,
   organisationId: SQLWrapper,
   revisionId: SQLWrapper,
-): Promise<Record<ProjectedLocationField, SQL>> {
+): Promise<Record<ProjectedLocationField, SQL> & { sharedPosition: SQL }> {
   const storage = await db.get<{ n: number }>(
     sql`SELECT 1 n FROM sqlite_master WHERE name='locationSharedRevision' AND type='table' LIMIT 1`,
   )
@@ -64,7 +64,7 @@ export async function locationReadFields(
         ? sql`CASE json_extract(${choice},'$.scope') WHEN 'geometry' THEN json_set(${value},'$.geometry',json_extract(${choice},'$.value.geometry')) WHEN 'address' THEN json_set(${value},'$.address',json_extract(${choice},'$.value.address')) ELSE CASE json_extract(${choice},'$.mode') WHEN 'override' THEN json_extract(${choice},'$.value') WHEN 'clear' THEN NULL ELSE ${value} END END`
         : sql`CASE json_extract(${choice},'$.mode') WHEN 'override' THEN json_extract(${choice},'$.value') WHEN 'clear' THEN NULL ELSE ${value} END`
   }
-  return result
+  return { ...result, sharedPosition: shared('location') }
 }
 
 /** Read current Hype and scoped Organisation facts for discovery, never for historical acceptance.
@@ -103,4 +103,32 @@ export async function currentLocationFacts(
     brands: effective.brands ?? [],
     location: effective.location ?? shared.location,
   }
+}
+
+/** Match the current source name and structured site names without exposing prior revisions.
+ * @param facts Latest visible source revision.
+ * @param position Effective address after shared and organisation corrections.
+ * @param query Literal establishment search term.
+ * @param shared Shared address before organisation-specific corrections.
+ * @returns Additional predicates for the establishment picker only.
+ */
+export function establishmentAliasMatch(
+  facts: SQLWrapper,
+  position: SQL,
+  query: string,
+  shared: SQL,
+): SQL {
+  // Search address components only, excluding arbitrary provider metadata and contacts.
+  const site = (position: SQL): SQL => sql`EXISTS (
+    SELECT 1 FROM json_tree(${position},'$.address') part
+    WHERE part.type='object' AND (
+      part.path='$.address.authored.i18n' OR part.path='$.address.canonical.content.i18n'
+      OR part.path='$.address.rawSource.data.attributes.i18n')
+    AND (instr(lower(json_extract(part.value,'$.buildingName')),lower(${query}))>0
+      OR instr(lower(json_extract(part.value,'$.premisesName')),lower(${query}))>0
+      OR instr(lower(json_extract(part.value,'$.complexName')),lower(${query}))>0
+      OR instr(lower(trim(coalesce(json_extract(part.value,'$.buildingNumberExpression'),json_extract(part.value,'$.buildingNumberFrom'),'') || ' ' || coalesce(json_extract(part.value,'$.streetName'),''))),lower(${query}))>0))`
+  return sql`(EXISTS (SELECT 1 FROM json_each(${locationFactsFieldSql(facts, 'names')}) original
+    WHERE original.type='text' AND instr(lower(original.value),lower(${query}))>0)
+    OR ${site(position)} OR ${site(shared)})`
 }
