@@ -22,13 +22,13 @@ export const locationChangeFlow = `flowchart TD
   L -->|Yes and authorized| D[Append community curation]
   U[New SaanSeoi evidence] --> E[Apply source-specific field policy]
   D --> E
-  E -->|Skip| S[Retain accepted evidence]
-  E -->|Review| Q{Eligible empty or unresolved exception?}
-  E -->|Accept| V{Evidence valid and dependencies complete?}
+  E -->|Ignore| S[Retain accepted evidence]
+  E -->|Review| Q{Eligible to fill an empty section?}
+  E -->|Update or Replace| V{Evidence valid and dependencies complete?}
   Q -->|Yes| V
   Q -->|No| W[Review; current values stay visible]
   V -->|No| W
-  V -->|Yes| R[Accept across the Organisation; release affected customizations]
+  V -->|Yes| R[Update preserves overrides. Replace clears affected overrides]
   W -->|Accept| V
   W -->|Keep current| O[Store retained value as Organisation customization]
   C --> F[Recompute affected Feature display values]

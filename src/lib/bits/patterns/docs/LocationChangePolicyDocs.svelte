@@ -70,14 +70,15 @@ import {
     Project policy overrides Organisation defaults. Data policies have no Layer
     override. SaanSeoi and community changes have separate rules; “Same policy for
     community changes” uses the SaanSeoi rules for both sources while preserving the
-    separate choices. Acceptance is Organisation-wide: accepting a value updates all its
-    consumers in that Organisation and releases the affected customization. Keeping the
-    current value retains it as an explicit Organisation customization.
+    separate choices. A link can override either column. Hype defaults to Update for
+    SaanSeoi imports. Update preserves local overrides. Replace clears only overrides
+    for changed values. Resetting a policy restores inheritance. Resetting a local value
+    restores the shared value.
   </p>
   <div class="my-6 overflow-x-auto">
     <table class="w-full text-left text-sm">
       <caption class="mb-3 text-left font-semibold">
-        Approved default community policy
+        Hype defaults for Community edits
       </caption>
       <thead>
         <tr class="border-border border-b">
@@ -91,13 +92,12 @@ import {
           [
             'Identity',
             'Names, group, brand, format, branch, identifiers and existing taxonomy',
-            'Review',
+            'Update',
           ],
-          ['Address', 'Street address, building, floor and unit', 'Review'],
-          ['Map position', 'Marker coordinates', 'Review'],
-          ['Relocation', 'Business or venue move', 'Review'],
-          ['Communications', 'Phone numbers, websites and socials', 'Accept changes'],
-          ['Templates', 'Community display-template assignment', 'Review'],
+          ['Address', 'Street address, building, floor and unit', 'Update'],
+          ['Map position', 'Marker coordinates', 'Update'],
+          ['Relocation', 'Business or venue move', 'Update'],
+          ['Communications', 'Phone numbers, emails, websites and socials', 'Replace'],
         ] as row}
           <tr class="border-border border-b">
             {#each row as cell}
@@ -109,12 +109,11 @@ import {
     </table>
   </div>
   <p class="my-4 max-w-3xl">
-    “Accept when our value is empty” permits missing content to be filled without
-    replacing a nonempty value or an explicit suppression. “Accept newly resolved
-    addresses” applies to previously unfound or unresolved address evidence. Neither
-    exception authorizes a relocation, bypasses missing dependencies, or bypasses a
-    separate marker review. Skip retains accepted evidence; review keeps it visible
-    until a decision is made.
+    “Fill empty sections” can supply missing content while preserving existing values
+    and explicit suppressions. A first address match follows the usual address, floor,
+    unit and marker rules. Filling an empty section still requires complete evidence and
+    cannot authorize a relocation or bypass marker review. Ignore keeps the current
+    value without queuing a review. Review keeps it visible until a decision is made.
   </p>
   <h3 class="mt-6 text-lg font-semibold">Separate flow: edits and acceptance</h3>
   <p class="my-4 max-w-3xl">
