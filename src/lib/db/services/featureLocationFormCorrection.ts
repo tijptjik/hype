@@ -740,6 +740,17 @@ export async function prepareFeatureLocationFormCorrection(
       'location',
       'accessibility',
     ] as const) {
+      // An accepted Feature can suppress a phone even when its pinned Organisation
+      // already inherits. Release only this link; keep newer heads conflict-checked.
+      if (
+        field === 'phoneNumber' &&
+        input.reset?.phoneNumber &&
+        current &&
+        current.revision === original.factsOrganisationRevision &&
+        (current.overrides.phoneNumber?.mode ?? 'inherit') === 'inherit' &&
+        overrides.phoneNumber?.mode === 'inherit'
+      )
+        continue
       // A newer private edit must neither be released nor silently adopted during contribution.
       if (
         current &&

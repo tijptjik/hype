@@ -825,6 +825,69 @@ describe('Feature form Location correction revisions', () => {
       }
     },
   )
+  it.each(['accepted', 'newer'])(
+    'resets a Feature-only phone suppression against the %s inheriting Organisation',
+    async revision => {
+      const { previous, content } = setup()
+      for (const data of [previous, content]) {
+        const link = required(data.placement.location)
+        link.factsOrganisationRevision = 'accepted'
+        link.acceptedOverrides = { phoneNumber: { mode: 'override', value: [] } }
+      }
+      vi.mocked(readOrganisationLocation).mockResolvedValueOnce({
+        revision,
+        overrides: { phoneNumber: { mode: 'inherit' } },
+      })
+      const facts = {
+        names: { en: 'Place' },
+        phoneNumber: ['+85229999999'],
+        brands: [],
+        location: {
+          geometry: { type: 'Point', coordinates: [114, 22] },
+          address: emptyFeatureAddress().source,
+        },
+      }
+      if (revision === 'accepted')
+        vi.mocked(readLocationResetSources).mockResolvedValueOnce({
+          facts,
+          locationFacts: facts,
+        } as never)
+      const reset = prepareFeatureLocationFormCorrection(
+        { get: async () => ({ projectId: 'project' }) } as unknown as Database,
+        {
+          featureId: 'feature',
+          organisationId: 'org',
+          actorId: 'actor',
+          guard: sql`1`,
+          previous,
+          content,
+          reset: {
+            expectedRevision: required(previous.placement.location).associationVersion,
+            names: [],
+            location: false,
+            phoneNumber: true,
+          },
+          authorizeOrganisation: async () => {},
+        },
+      )
+      if (revision === 'newer') {
+        await expect(reset).rejects.toThrow('LOCATION_CHANGED')
+        expect(prepareOrganisationLocationWrite).not.toHaveBeenCalled()
+        return
+      }
+      await reset
+      expect(content.placement.location?.acceptedOverrides.phoneNumber).toEqual({
+        mode: 'inherit',
+      })
+      expect(prepareOrganisationLocationWrite).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          overrides: expect.objectContaining({ phoneNumber: { mode: 'inherit' } }),
+        }),
+      )
+      expect(prepareSharedLocationCorrection).not.toHaveBeenCalled()
+    },
+  )
   it('rejects a reset when the organisation replaced that suppression after acceptance', async () => {
     const { previous, content } = setup()
     for (const data of [previous, content])
