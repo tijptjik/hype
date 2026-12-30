@@ -1,6 +1,7 @@
 <script lang="ts">
 import { useImageEditorGalleryModel } from '#lib/adapters/image/index.js'
 import { getLocaleKey } from '#lib/i18n.js'
+import { isSupportedUploadImageContentType } from '#lib/images/accept.js'
 import { galleryText } from '#lib/images/galleryText.js'
 import { getURLfromImage } from '#lib/client/services/image.js'
 import { CameraViewer } from '#lib/bits/patterns/images/index.js'
@@ -52,6 +53,35 @@ const viewerBlockMinHeightPx = $derived(
 const isContributionMode = $derived(
   cardCtx.isMissingMode || cardCtx.isAddPhotoMode || cardCtx.isNewMode,
 )
+/** Stage all contribution images through the same preview and upload queue. */
+function stageFiles(files: FileList | File[]): void {
+  void imageCtx.handleStagedFilesSelect(Array.from(files), [])
+}
+
+// Listen once across both the empty capture panel and the staged photo controls.
+$effect(() => {
+  if (!isContributionMode || cardCtx.shareTarget) return
+
+  function pasteImages(event: ClipboardEvent): void {
+    if (
+      event.defaultPrevented ||
+      viewerRoot?.closest('[aria-hidden="true"], [inert]') ||
+      !viewerRoot?.checkVisibility()
+    )
+      return
+    const files = Array.from(event.clipboardData?.files ?? []).filter(file =>
+      isSupportedUploadImageContentType(file.type),
+    )
+    if (!files.length) return
+
+    event.preventDefault()
+    stageFiles(files)
+  }
+
+  window.addEventListener('paste', pasteImages)
+  return () => window.removeEventListener('paste', pasteImages)
+})
+
 const stagedItems = $derived.by<ViewerRenderable[]>(() =>
   imageCtx.getStagedImages().map(image => ({
     id: image.image.id,
@@ -204,7 +234,7 @@ const viewerStyle = $derived.by(() => {
 <div
   bind:this={viewerRoot}
   data-feature-card-gallery
-  class={`bg-base-200 pointer-events-auto relative w-full [touch-action:manipulation] px-(--feature-card-viewer-padding,0px) pt-(--feature-card-viewer-padding-top,0px) pb-(--feature-card-viewer-padding,0px) transition-[height,min-height,max-height,flex-basis] select-none motion-reduce:transition-none ${scrollable ? 'shrink-0 grow-0 basis-auto' : 'flex-[1_1_auto]'}`}
+  class={`${isContributionMode && !cardCtx.shareTarget && !stagedItems.length ? 'bg-(--theme-panel)' : 'bg-base-200'} pointer-events-auto relative w-full [touch-action:manipulation] px-(--feature-card-viewer-padding,0px) pt-(--feature-card-viewer-padding-top,0px) pb-(--feature-card-viewer-padding,0px) transition-[height,min-height,max-height,flex-basis] select-none motion-reduce:transition-none ${scrollable ? 'shrink-0 grow-0 basis-auto' : 'flex-[1_1_auto]'}`}
   style={`transition-duration: ${attributionContentHeight > 0 ? 0 : VIEWER_TRANSITION_MS}ms; transition-timing-function: ${VIEWER_TRANSITION_EASING}; ${viewerStyle ?? ''}${viewerStyle ? ' ' : ''}min-height: ${viewerBlockMinHeightPx}px;`}
   onclick={stopViewerEvent}
   onkeydown={stopViewerEvent}
@@ -240,12 +270,8 @@ const viewerStyle = $derived.by(() => {
       onActiveIdChange={id => {
         imageCtx.targetItem(id)
       }}
-      onUploadFiles={files => {
-        void imageCtx.handleStagedFilesSelect(Array.from(files), [])
-      }}
-      onCaptureFiles={files => {
-        void imageCtx.handleStagedFilesSelect(Array.from(files), [])
-      }}
+      onUploadFiles={stageFiles}
+      onCaptureFiles={stageFiles}
       onDeleteItem={item => {
         imageCtx.unstageImage(item.id)
       }}
