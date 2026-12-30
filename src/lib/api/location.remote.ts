@@ -455,6 +455,7 @@ export const getFeatureLocationDiscoveryDetails = guardedQuery(
  */
 export const linkFeatureLocation = guardedCommand(
   z.strictObject({
+    areaIds: z.array(z.string().min(1).max(200)).max(100).optional(),
     featureId: z.string().min(1),
     nameMode: z.enum(['independent', 'inherit']).optional(),
     locationId: z.string().min(1),
@@ -697,6 +698,7 @@ export const searchFeatureLocalLocations = guardedQuery(
  */
 export const relinkFeatureLocation = guardedCommand(
   z.strictObject({
+    areaIds: z.array(z.string().min(1).max(200)).max(100).optional(),
     featureId: z.string().min(1),
     nameMode: z.enum(['independent', 'inherit']).optional(),
     locationId: z.string().min(1),

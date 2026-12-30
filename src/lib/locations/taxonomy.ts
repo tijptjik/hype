@@ -21,7 +21,11 @@ export const GEOGRAPHIC_LOCATION_CLASSES = [
   'coastal_feature',
   'water_feature',
 ] as const
-export const OPERATIONAL_LOCATION_CLASSES = ['establishment', 'service_point'] as const
+export const OPERATIONAL_LOCATION_CLASSES = [
+  'establishment',
+  'service_point',
+  'area',
+] as const
 export const LocationTaxonomySchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('unknown'), class: z.null() }),
   z.strictObject({

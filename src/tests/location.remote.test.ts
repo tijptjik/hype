@@ -55,7 +55,8 @@ const mocks = vi.hoisted(() => ({
   readLocation: vi.fn(),
   readDetached: vi.fn(),
   context: {
-    db: {},
+    // Standalone Location reads probe venueArea membership before permission checks.
+    db: { get: vi.fn(async () => undefined) },
     user: { id: 'u', isAnonymous: false },
     userRoles: [] as UserRoleDisco[],
     event: {

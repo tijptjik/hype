@@ -103,7 +103,7 @@ export async function listLocationResources(
     eq(locationRevision.locationId, locationTable.id),
     sql`${locationRevision.version} = (SELECT max(r.version) FROM locationRevisionContent r WHERE r.locationId=${locationTable.id} AND (${locationTable.state}!='linked' OR r.origin='saanseoi'))`,
   )
-  const linked = sql`EXISTS(SELECT 1 FROM featureLocation fl JOIN feature f ON f.id=fl.featureId JOIN project p ON p.id=f.projectId WHERE fl.locationId=${locationTable.id} AND (${input.organisationId ?? null} IS NULL OR p.organisationId=${input.organisationId ?? null}))`
+  const linked = sql`EXISTS(SELECT 1 FROM featureLocation fl JOIN feature f ON f.id=fl.featureId JOIN project p ON p.id=f.projectId WHERE (fl.locationId=${locationTable.id} OR EXISTS(SELECT 1 FROM json_each(fl.acceptancePolicy,'$.areaIds') a WHERE a.value=${locationTable.id})) AND (${input.organisationId ?? null} IS NULL OR p.organisationId=${input.organisationId ?? null}))`
   // Expand the selected taxonomy branch into one JSON parameter, keeping the query bounded.
   const categoryNode = input.taxonomyCategory
     ? placeTaxonomyPath(input.taxonomyCategory).at(-1)
@@ -182,7 +182,7 @@ export async function listLocationResources(
           sql`EXISTS (SELECT 1 FROM featureLocation fl
                 JOIN feature f ON f.id=fl.featureId
                 JOIN project p ON p.id=f.projectId
-                WHERE fl.locationId=${locationTable.id} AND p.organisationId=${input.organisationId})`,
+                WHERE (fl.locationId=${locationTable.id} OR EXISTS(SELECT 1 FROM json_each(fl.acceptancePolicy,'$.areaIds') a WHERE a.value=${locationTable.id})) AND p.organisationId=${input.organisationId})`,
         )
       : undefined,
     input.kind ? eq(locationTable.kind, input.kind) : undefined,

@@ -42,7 +42,9 @@ import {
   type BuildingSource,
 } from '#lib/locations/buildingSource.js'
 // OWNERSHIP
-import { locationOwnerForProject } from './locationScope'
+import { areaAddress, commonLevel } from '#lib/locations/venueLevel.js'
+import { venueAreas } from '#lib/db/services/venueArea.js'
+import { locationOwnerForProject, readProjectLocationOwner } from './locationScope'
 // TYPES
 import type { Database } from '#lib/types.js'
 import type { ProjectLocationPolicy } from '#lib/locations/model.js'
@@ -161,6 +163,8 @@ export async function saveProjectLocationSettings(
 }
 
 export type AcceptedFeatureLocation = {
+  areaIds?: string[]
+  areaNames?: Record<string, string>[]
   fieldEditModes?: Partial<
     Record<
       | 'names'
@@ -351,11 +355,39 @@ export async function getAcceptedFeatureLocation(
         content: LocalLocationAddressSchema.parse(canonical.components),
       }
   }
+  // Use only the selected Areas for the effective floor, preserving the accepted venue evidence.
+  const areaIds: string[] = Array.isArray(acceptancePolicy?.areaIds)
+    ? acceptancePolicy.areaIds
+    : []
+  const targets = areaIds?.length
+    ? (
+        await venueAreas(
+          db,
+          [row.locationId],
+          await readProjectLocationOwner(db, projectId),
+        )
+      ).filter(a => areaIds?.includes(a.id))
+    : []
+  const areaNames = targets.map(a => a.names)
+  const position = effective.location
+  if (position && areaIds?.length)
+    position.address = areaAddress(
+      {
+        version: 1,
+        source: position.address,
+        coordinates: position.geometry.coordinates,
+        matchStatus: position.address.status,
+        overrides: {},
+      },
+      commonLevel(targets, areaIds),
+    ).source
   return {
     ...identity,
+    areaNames,
     ...(buildingSource.success ? { buildingSource: buildingSource.data } : {}),
     fieldEditModes:
       acceptancePolicy?.fieldEditModes as AcceptedFeatureLocation['fieldEditModes'],
+    areaIds,
     nameMode: acceptancePolicy?.nameMode === 'independent' ? 'independent' : 'inherit',
     sourceReference: locationSourceReference(row.ssId),
     state: row.state,

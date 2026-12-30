@@ -21,7 +21,8 @@ function setup() {
     CREATE VIEW locationCanonical AS SELECT id aliasId,id locationId FROM location;
     CREATE TABLE locationMembershipHead(id TEXT,relationshipId TEXT,childLocationId TEXT,parentLocationId TEXT,scopeOrganisationId TEXT,assertionState TEXT,membershipState TEXT);
     CREATE TABLE locationOccupancyHead(id TEXT,relationshipId TEXT,establishmentLocationId TEXT,containerLocationId TEXT,scopeOrganisationId TEXT,assertionState TEXT,occupancyState TEXT);
-    CREATE TABLE featureLocation(featureId TEXT PRIMARY KEY,locationId TEXT);
+    CREATE TABLE venueArea(areaId TEXT,placed INTEGER,occupancyId TEXT);
+    CREATE TABLE featureLocation(featureId TEXT PRIMARY KEY,locationId TEXT,acceptancePolicy TEXT);
     CREATE TABLE featureI18n(featureId TEXT,locale TEXT,title TEXT);
     CREATE TABLE projectI18n(projectId TEXT,locale TEXT,name TEXT,nameShort TEXT);
     CREATE TABLE layerI18n(layerId TEXT,locale TEXT,name TEXT,nameShort TEXT);
@@ -52,7 +53,9 @@ function setup() {
     sqlite
       .prepare('INSERT INTO feature VALUES(?,?,?,?,?,?)')
       .run(id, projectId, 'layer1', published, archived, draft)
-    sqlite.prepare('INSERT INTO featureLocation VALUES(?,?)').run(id, locationId)
+    sqlite
+      .prepare('INSERT INTO featureLocation(featureId,locationId) VALUES(?,?)')
+      .run(id, locationId)
     sqlite
       .prepare('INSERT INTO featureI18n VALUES(?,?,?)')
       .run(id, 'en', `Feature ${id}`)
@@ -65,6 +68,25 @@ const ownerRoles = [
 ] as UserRoleDisco[]
 
 describe('Location reverse Feature lookup', () => {
+  it('rolls up distinct Area targets once and excludes siblings and whole-venue links from each Area', async () => {
+    const { db, sqlite, add } = setup()
+    add('both', 'p1', 'venue')
+    add('whole', 'p1', 'venue')
+    add('hallOnly', 'p1', 'venue')
+    sqlite.exec(`UPDATE featureLocation SET acceptancePolicy='{"areaIds":["hall","gallery"]}' WHERE featureId='both';
+      UPDATE featureLocation SET acceptancePolicy='{"areaIds":["hall"]}' WHERE featureId='hallOnly'`)
+    const list = async (locationId: string) =>
+      (
+        await listLocationLinkedFeatures(db, {
+          locationId,
+          locale: 'en',
+          canRead: () => true,
+        })
+      ).data.map(row => row.id)
+    expect(await list('venue')).toEqual(['both', 'hallOnly', 'whole'])
+    expect(await list('hall')).toEqual(['both', 'hallOnly'])
+    expect(await list('gallery')).toEqual(['both'])
+  })
   it('paginates only accessible current links across hidden internal pages, including drafts and archives', async () => {
     const { db, add } = setup()
     for (let i = 0; i < 90; i++) add(`a-hidden-${String(i).padStart(3, '0')}`, 'p2')

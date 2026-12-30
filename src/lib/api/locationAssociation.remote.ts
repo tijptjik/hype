@@ -7,6 +7,7 @@ import { guardedQuery } from '#lib/api/server/guarded.js'
 // AUTHORIZATION
 import { requireLocationOrganisationManager } from '#lib/api/services/locationOwnership.js'
 // DB
+import { venueAreas } from '#lib/db/services/venueArea.js'
 import { probeProjectQuery } from '#lib/db/services/project.js'
 import { nearbyAssociationLocations } from '#lib/db/services/locationAssociationCandidates.js'
 // DOMAIN
@@ -55,12 +56,29 @@ export const searchTargetLocations = guardedQuery(
     const { listLocationResources } = await import(
       '#lib/db/services/locationDirectory.js'
     )
-    return listLocationResources(ctx.db, {
+    const found = await listLocationResources(ctx.db, {
       kind: input.kind,
       q: input.q,
       organisationId: project.organisationId,
       includeCount: false,
       linkedBuildingAddresses: input.kind === 'building',
     })
+    const children =
+      input.kind === 'establishment'
+        ? await venueAreas(
+            ctx.db,
+            found.data.map(r => r.id),
+            project.organisationId,
+          )
+        : []
+    return {
+      ...found,
+      data: found.data.map(row => ({
+        ...row,
+        areas: children
+          .filter(a => a.venueId === row.id && !a.expired)
+          .map(({ id, names, level }) => ({ id, names, level })),
+      })),
+    }
   },
 )

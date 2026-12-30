@@ -62,6 +62,7 @@ export const location = sqliteTable(
         'water_feature',
         'establishment',
         'service_point',
+        'area',
       ],
     }),
     // Only manual Locations are private. Ownerless unresolved Locations are canonical drafts.
@@ -92,7 +93,7 @@ export const location = sqliteTable(
     ),
     check(
       'location_class_check',
-      sql`(${table.entityKind}='operational' AND ${table.class} IS NOT NULL AND ${table.class} IN ('establishment','service_point')) OR (${table.entityKind}!='operational' AND ${table.class} IS NULL) OR (${table.entityKind}='built' AND ${table.class} IN ('premises','building','building_part','structure','thoroughfare')) OR (${table.entityKind}='geographic' AND ${table.class} IN ('landform','coastal_feature','water_feature'))`,
+      sql`(${table.entityKind}='operational' AND ${table.class} IS NOT NULL AND ${table.class} IN ('establishment','service_point','area')) OR (${table.entityKind}!='operational' AND ${table.class} IS NULL) OR (${table.entityKind}='built' AND ${table.class} IN ('premises','building','building_part','structure','thoroughfare')) OR (${table.entityKind}='geographic' AND ${table.class} IN ('landform','coastal_feature','water_feature'))`,
     ),
     check(
       'location_state_check',

@@ -96,6 +96,7 @@ export const LocationFactsSnapshotSchema = z.discriminatedUnion('kind', [
   LocationEntitySchema.options[15].extend(envelope),
   LocationEntitySchema.options[16].extend(envelope),
   LocationEntitySchema.options[17].extend(envelope),
+  LocationEntitySchema.options[18].extend(envelope),
 ])
 export type LocationFactsSnapshot = z.infer<typeof LocationFactsSnapshotSchema>
 
@@ -308,7 +309,8 @@ export function readLocationFacts(value: unknown): LocationFacts {
     entity.kind === 'landform' ||
     entity.kind === 'coastal_feature' ||
     entity.kind === 'water_feature' ||
-    entity.kind === 'service_point'
+    entity.kind === 'service_point' ||
+    entity.kind === 'area'
       ? { entity }
       : {}),
   })

@@ -50,6 +50,7 @@ export async function relinkFeatureLocation(
     featureId: string
     projectId: string
     locationId: string
+    areaIds?: string[]
     revisionId: string
     expectedFeatureModifiedAt: string
     expectedRevision: string
@@ -192,6 +193,7 @@ export async function relinkFeatureLocation(
       ? { acceptancePolicy: { nameMode: input.nameMode ?? current.nameMode } }
       : {}),
     acceptancePolicy: {
+      ...(input.areaIds ? { areaIds: input.areaIds } : {}),
       nameMode: input.nameMode ?? current.nameMode ?? 'independent',
       ...(independentPlacement ? { locationMode: 'independent' } : {}),
       ...(shared.revision

@@ -225,14 +225,17 @@ it('aggregates current occupants and direct part features once, enforces read ac
     CREATE TABLE layerI18n(layerId TEXT,locale TEXT,name TEXT,nameShort TEXT);
     DROP TABLE featureLocationMembership;
     DROP TABLE featureLocation;
-    CREATE TABLE featureLocation(featureId TEXT PRIMARY KEY,locationId TEXT);
+    CREATE TABLE venueArea(areaId TEXT,placed INTEGER,occupancyId TEXT);
+    CREATE TABLE featureLocation(featureId TEXT PRIMARY KEY,locationId TEXT,acceptancePolicy TEXT);
     INSERT INTO feature(id,projectId) VALUES ('direct','p'),('occupied','p'),('hidden','p');`)
   sqlite
-    .prepare('INSERT INTO featureLocation VALUES(?,?)')
+    .prepare('INSERT INTO featureLocation(featureId,locationId) VALUES(?,?)')
     .run('direct', room.locationId)
-  sqlite.prepare('INSERT INTO featureLocation VALUES(?,?)').run('occupied', 'tenant')
   sqlite
-    .prepare('INSERT INTO featureLocation VALUES(?,?)')
+    .prepare('INSERT INTO featureLocation(featureId,locationId) VALUES(?,?)')
+    .run('occupied', 'tenant')
+  sqlite
+    .prepare('INSERT INTO featureLocation(featureId,locationId) VALUES(?,?)')
     .run('hidden', floor.locationId)
   const list = () =>
     listLocationLinkedFeatures(db, {

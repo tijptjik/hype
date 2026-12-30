@@ -50,6 +50,7 @@ export async function linkInitialFeatureLocation(
     featureId: string
     projectId: string
     locationId: string
+    areaIds?: string[]
     revisionId: string
     expectedFeatureModifiedAt: string
     actorId: string
@@ -142,9 +143,10 @@ export async function linkInitialFeatureLocation(
   const write = prepareFeatureLocationAssociationWrite(db, {
     ...input,
     expectedRevision: null,
-    ...(input.nameMode || independentPlacement || shared.revision
+    ...(input.areaIds || input.nameMode || independentPlacement || shared.revision
       ? {
           acceptancePolicy: {
+            ...(input.areaIds ? { areaIds: input.areaIds } : {}),
             factsSharedRevision: shared.revision,
             locationSharedRevision: shared.revision,
             nameMode: input.nameMode ?? 'independent',

@@ -146,6 +146,12 @@ export async function assessLocationPlacement(db: Database, input: Target) {
     .get()
   if (!row) return null
   const { parent, binding } = row
+  // Area placements belong to their operator's original tenancy. Never move them with the venue.
+  if (
+    Array.isArray(binding.acceptancePolicy?.areaIds) &&
+    binding.acceptancePolicy.areaIds.length
+  )
+    return null
   const owner = await db.get<{ organisationId: string }>(
     sql`SELECT organisationId FROM project WHERE id=${input.projectId}`,
   )

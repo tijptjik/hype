@@ -145,7 +145,13 @@ export const getLocation = guardedQuery(
     const scope = await probeLocationIdentityScope(ctx.db, input.id)
     if (!scope) return null
     const identity = scope
-    if (isCanonicalLocationDraft(identity) && !ctx.user.superAdmin)
+    const areaParent =
+      isCanonicalLocationDraft(identity) || identity.state === 'manual'
+        ? await ctx.db.get<{ venueId: string }>(
+            sql`SELECT venueId FROM venueArea WHERE areaId=${input.id} AND (organisationId IS NULL OR organisationId=${identity.ownerOrganisationId})`,
+          )
+        : null
+    if (!areaParent && isCanonicalLocationDraft(identity) && !ctx.user.superAdmin)
       error(403, 'SUPER_ADMIN_REQUIRED')
     await requireDirectoryAccess(
       ctx,
@@ -198,6 +204,7 @@ export const getLocation = guardedQuery(
     return resource
       ? {
           ...resource,
+          areaVenueId: areaParent?.venueId,
           buildingInterior:
             resource.kind === 'building_part' && !resource.indoorSource?.href
               ? await buildingPartInterior(
@@ -269,6 +276,7 @@ export const getLocation = guardedQuery(
               : undefined,
           sharedRevision: head?.id ?? null,
           canEditAddress:
+            !areaParent &&
             (canEditShared || editingOrganisationId !== null) &&
             identity.state !== 'redirect',
         }
