@@ -1,4 +1,9 @@
 <script lang="ts">
+// COMPONENTS
+import RelationshipHelp from './RelationshipHelp.svelte'
+// ICONS
+import RelationshipsIcon from 'virtual:icons/lucide/network'
+
 // I18N
 import * as m from '#lib/paraglide/messages.js'
 import { canOperateIn } from '#lib/features/locationPolicy.js'
@@ -226,25 +231,28 @@ async function save(
 }
 </script>
 
-<section class="space-y-8" aria-label="Location relationships">
-  <div class="space-y-2">
-    <h3 class="text-base font-semibold">Location relationships</h3>
-    <p class="text-muted-foreground max-w-3xl text-sm">
-      Manage where this place belongs, where it operates, and how it changed over time.
-      Features linked to this place are listed separately in Features.
-    </p>
-    {#if canEdit}
-      <p class="text-muted-foreground text-xs">
-        Relationship actions save immediately and retain a version in history. Cancel
-        closes an unsaved editor; it does not undo recorded changes.
-      </p>
-    {/if}
-    <p class="text-muted-foreground text-xs">
-      {organisationId
-        ? 'Changes apply to this organisation’s view.'
-        : 'Changes apply to the shared Location record.'}
-      Previous versions are retained.
-    </p>
+<section class="divide-border/60 min-w-0 divide-y" aria-label="Location relationships">
+  <div class="flex flex-wrap items-center justify-between gap-x-4 pb-2">
+    <div class="flex items-center gap-1">
+      <h3 class="flex items-center gap-2 text-base font-semibold">
+        <RelationshipsIcon aria-hidden="true" class="size-5" />Relationships
+      </h3>
+      <RelationshipHelp label="Relationships">
+        <p>
+          Manage where this place belongs, where it operates and how it changed over
+          time. See Features for linked features.
+        </p>
+        <p>Previous versions are retained in each section’s history.</p>
+        {#if canEdit}
+          <p>Cancel closes an unsaved editor. It cannot undo a recorded change.</p>
+        {/if}
+      </RelationshipHelp>
+    </div>
+    <span class="text-muted-foreground text-xs"
+      >{organisationId ? 'Organisation view' : 'Shared location'}{#if canEdit}
+        · Saves immediately
+      {/if}</span
+    >
   </div>
   {#key locationId + ':' + organisationId + ':' + refreshVersion}
     {#each ['locationMembership', 'locationOccupancy', 'locationAddress'] as table}
@@ -326,10 +334,7 @@ async function save(
             canEdit &&
             ((table === 'locationOccupancy' && canOccupy) ||
               (table === 'locationMembership' && canContain))}
-            <fieldset
-              disabled={saving}
-              class="bg-muted/20 grid min-w-0 gap-6 rounded-xl p-5 md:grid-cols-2"
-            >
+            <fieldset disabled={saving} class="grid min-w-0 gap-4 py-3 md:grid-cols-2">
               <div class="min-w-0 md:col-span-2">
                 <RelationshipLocationPicker
                   label={canOccupy ? m.location_operates_in() : 'Containing complex'}
@@ -397,9 +402,6 @@ async function save(
                 bind:value={description}
                 class="md:col-span-2"
               />
-              <p class="text-muted-foreground text-xs md:col-span-2">
-                {m.location_operating_help()}
-              </p>
               <div class="flex flex-wrap gap-2 md:col-span-2">
                 <Button
                   text={saving ? 'Recording…' : 'Record relationship'}
