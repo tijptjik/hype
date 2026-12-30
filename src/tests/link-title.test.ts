@@ -90,3 +90,38 @@ it.each([resolve4, resolve6])(
     expect(fetcher).not.toHaveBeenCalled()
   },
 )
+it('uses only the origin for site names and ignores page titles', async () => {
+  const fetcher = vi.fn(
+    async (_url: URL) =>
+      new Response(
+        '<title>Article</title><meta content="Books &amp; Co" property="og:site_name">',
+        { headers: { 'content-type': 'text/html' } },
+      ),
+  )
+  vi.stubGlobal('fetch', fetcher)
+  expect(
+    (await fetchLinkTitle('https://example.org/post?private=1', true))?.title,
+  ).toBe('Books & Co')
+  expect(fetcher.mock.calls[0][0].href).toBe('https://example.org/')
+})
+it('only accepts WebSite identity for the fetched origin', async () => {
+  for (const host of ['example.org', 'other.org']) {
+    vi.stubGlobal(
+      'fetch',
+      async () =>
+        new Response(
+          '<title>Page</title><script type="application/ld+json">' +
+            JSON.stringify({
+              '@type': 'WebSite',
+              name: 'Example',
+              url: 'https://' + host,
+            }) +
+            '</script>',
+          { headers: { 'content-type': 'text/html' } },
+        ),
+    )
+    expect((await fetchLinkTitle('https://example.org', true))?.title).toBe(
+      host === 'example.org' ? 'Example' : undefined,
+    )
+  }
+})

@@ -174,15 +174,78 @@ function plainTitle(text: string): string {
     .slice(0, 256)
 }
 
+/** Read a bounded plain site name, never the page title.
+ * @param html Bounded document head. @param origin Validated final site origin.
+ * @returns Open Graph or matching WebSite name, otherwise empty.
+ */
+function siteName(html: string, origin: string): string {
+  const clean = (raw: unknown): string => {
+    if (typeof raw !== 'string' || raw.length > 512) return ''
+    const name = plainTitle(raw)
+      .replace(/[\p{Cc}\p{Cf}]/gu, '')
+      .trim()
+    return name.length <= 70 && !/[<>]|https?:\/\//i.test(name) ? name : ''
+  }
+  const head = html.split(/<\/head\s*>/i, 1)[0].replace(/<!--[\s\S]*?-->/g, '')
+  for (const [meta] of head.matchAll(/<meta\s[^>]{1,2048}>/gi)) {
+    const attributes = new Map(
+      Array.from(
+        meta.matchAll(/\s([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g),
+        m => [m[1].toLowerCase(), m[2] ?? m[3] ?? m[4]] as const,
+      ),
+    )
+    if (
+      (attributes.get('property') ?? attributes.get('name'))?.toLowerCase() !==
+      'og:site_name'
+    )
+      continue
+    const name = clean(attributes.get('content'))
+    if (name) return name
+  }
+  for (const [, body] of head.matchAll(
+    /<script\s[^>]{0,512}type\s*=\s*["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script\s*>/gi,
+  )) {
+    try {
+      const data = JSON.parse(body)
+      for (const node of Array.isArray(data)
+        ? data
+        : Array.isArray(data?.['@graph'])
+          ? data['@graph']
+          : [data]) {
+        if (node?.['@type'] !== 'WebSite' || typeof node.url !== 'string') continue
+        const url = new URL(node.url)
+        if (
+          url.origin !== origin ||
+          url.username ||
+          url.password ||
+          url.pathname !== '/'
+        )
+          continue
+        const name = clean(node.name)
+        if (name) return name
+      }
+    } catch {
+      /* Invalid structured data is optional. */
+    }
+  }
+  return ''
+}
+
 /** Retrieves only a public page's title; never forwards user credentials.
- * @param input Absolute page URL.
+ * @param input Absolute page URL. @param siteOnly Look up only site identity at the origin.
  * @returns Plain title and detected label locale, or null for pages without a title.
  * @remarks Redirects are revalidated; response size, redirects and duration are bounded.
  */
 export async function fetchLinkTitle(
   input: string,
+  siteOnly = false,
 ): Promise<{ title: string; locale: 'en' | 'zhHant' | 'zhHans' } | null> {
   let url = new URL(input)
+  if (siteOnly) {
+    if (url.username || url.password || !['http:', 'https:'].includes(url.protocol))
+      return null
+    url = new URL(url.origin)
+  }
   const signal = AbortSignal.timeout(6000)
   for (let redirects = 0; redirects <= 3; redirects++) {
     const address = await validateDestination(url, signal)
@@ -217,9 +280,9 @@ export async function fetchLinkTitle(
     } finally {
       await reader.cancel()
     }
-    const title = plainTitle(
-      /<title\b[^>]*>([\s\S]*?)<\/title\s*>/i.exec(html)?.[1] ?? '',
-    )
+    const title = siteOnly
+      ? siteName(html, url.origin)
+      : plainTitle(/<title\b[^>]*>([\s\S]*?)<\/title\s*>/i.exec(html)?.[1] ?? '')
     const lang = /<html\b[^>]*\blang\s*=\s*["']([^"']+)/i.exec(html)?.[1] ?? ''
     return title
       ? {
