@@ -272,14 +272,15 @@ it('does not reuse a previous pin when the camera is unavailable', async () => {
 })
 
 it('recovers from an unresolved tile wait without a nearest address fallback', async () => {
-  vi.useFakeTimers()
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   try {
     const view = render(GeoLocationModal, {
       getMapCenter: () => [114.16, 22.28],
       getBuildingAt: () => new Promise<null>(() => {}),
     })
-    await fireEvent.click(view.getByText('new_feature__select_location'))
+    view.getByText('new_feature__select_location').click()
     await vi.advanceTimersByTimeAsync(10001)
+    vi.useRealTimers()
     expect(view.getByText('new_feature__address_lookup_failed')).toBeTruthy()
     expect((view.getByRole('textbox') as HTMLInputElement).disabled).toBe(false)
     expect(mocks.lookup).not.toHaveBeenCalled()
