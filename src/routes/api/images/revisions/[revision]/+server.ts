@@ -129,7 +129,7 @@ export const GET: RequestHandler = async ({ params, locals, url, request }) => {
       images,
     )
   } catch (cause) {
-    // Recorder gallery elements can display the verified original if the local Worker
+    // Recorder and local task gallery elements can display the verified original if the local Worker
     // is offline or the transformer's full-resolution decode exhausts Worker memory.
     const localUnavailable =
       dev && pin.storageNamespace === 'local' && isHttpError(cause, 503)
@@ -138,6 +138,7 @@ export const GET: RequestHandler = async ({ params, locals, url, request }) => {
     if (
       (localUnavailable || exceededMemory) &&
       (pin.storageKey.includes('/recorder/') ||
+        (localUnavailable && pin.storageKey.startsWith('h/tasks/')) ||
         (dev &&
           pin.storageNamespace === 'local' &&
           pin.storageKey.startsWith('h/cgczhk/eln/local/'))) &&
