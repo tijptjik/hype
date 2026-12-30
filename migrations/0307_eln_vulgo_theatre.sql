@@ -11,4 +11,4 @@ UPDATE personAppearance SET version=version+1,
 FROM source WHERE projectId='vGBvWfSZNELM' AND edition='layer-vli8hfmD-XEZ'
  AND featureId='elnBook00007' AND role='performer' AND personId IS NULL
  AND json_extract(overrides,'$.name.en')='Vulgo' AND json_extract(overrides,'$.bio')='{}'
- AND source.bio LIKE 'VULGO Theatre Attila Gönczy%Aurelian Academy%2023%';
+ AND source.bio LIKE 'VULGO Theatre Attila Gönczy%' AND source.bio LIKE '%Aurelian Academy%2023%';
