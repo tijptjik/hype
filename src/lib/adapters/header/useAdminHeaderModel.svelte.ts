@@ -877,12 +877,14 @@ export function useAdminHeaderModel(
       : isHistoryView ||
         isEmbeddedIndex ||
         (visibility.showViewActions ?? defaultVisibility.showViewActions),
+    // Task details use the core facet for review, but never own an editable form.
     showFormActions:
-      isFormView ||
-      (!isReadOnlyView &&
-        !isHistory &&
-        !isEmbeddedIndex &&
-        (visibility.showFormActions ?? defaultVisibility.showFormActions)),
+      !isTaskHeader &&
+      (isFormView ||
+        (!isReadOnlyView &&
+          !isHistory &&
+          !isEmbeddedIndex &&
+          (visibility.showFormActions ?? defaultVisibility.showFormActions))),
     showAvatar: visibility.showAvatar ?? defaultVisibility.showAvatar,
     showLayoutToggle:
       visibility.showLayoutToggle ??
