@@ -16,6 +16,7 @@ export function language(raw: string | null): Language {
 }
 
 const translations = {
+  'Translated by': ['譯者', '译者'],
   'Event directory': ['活動目錄', '活动目录'],
   'No public events': ['暫無公開活動', '暂无公开活动'],
   'View programme': ['查看節目', '查看节目'],

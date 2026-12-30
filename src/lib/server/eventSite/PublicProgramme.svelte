@@ -5,6 +5,7 @@ import { untrack } from 'svelte'
 import SiteHeader from './SiteHeader.svelte'
 import { labels } from './language'
 // FEATURES
+import { creditName } from '../../people/honorific'
 import { countryFlagCodes } from '../../features/countryFlags'
 // TYPES
 import type { programme } from './programme'
@@ -25,7 +26,7 @@ const countryName = (name: string, original?: string): string => {
     : name
 }
 const localized = (values?: Record<string, string>) =>
-  values?.[locale]?.trim() || values?.en
+  values?.[locale]?.trim() ?? values?.en
 const admission = e.admission === 'Free admission' ? t('Free admission') : e.admission
 const formatDate = (raw: string): string =>
   new Intl.DateTimeFormat(locale === 'en' ? 'en-GB' : locale, {
@@ -177,6 +178,15 @@ const text = [
         {#if selected.synopsis}
           <p>{selected.synopsis}</p>
         {/if}
+        {#if selected.people.translator?.rows.length}
+          <p>
+            {t('Translated by')}
+            {selected.people.translator.rows
+              .map(v => creditName(v, locale))
+              .filter(Boolean)
+              .join(', ')}
+          </p>
+        {/if}
         {#if selected.authorBio}
           <details>
             <summary>{t('About the author')}</summary>
@@ -195,15 +205,12 @@ const text = [
             {t('Read by')} {selected.reader}
           </h3>
         {/if}
-        {#if selected.performer && localized(selected.performer.name)}
-          <h3>{t('Performed by')} {localized(selected.performer.name)}</h3>
+        {#if selected.performer && creditName(selected.performer, locale)}
+          <h3>{t('Performed by')} {creditName(selected.performer, locale)}</h3>
           <p>{localized(selected.performer.bio) || ''}</p>
         {/if}
         {#each [selected.writer, selected.readerCredit, selected.performer] as credit}
-          {#if credit && localized(credit.name)}
-            {#if localized(credit.title)}
-              <p>{localized(credit.name)} · {localized(credit.title)}</p>
-            {/if}
+          {#if credit && creditName(credit, locale)}
             {#if credit.portrait && credit !== selected.readerCredit}
               <img
                 src={(prefix
@@ -211,13 +218,13 @@ const text = [
                   : 'https://hype.hk/api/images/revisions/') +
                   encodeURIComponent(credit.portrait) +
                   '?t=c_fill,h_256,w_256'}
-                alt={t('Portrait of') + ' ' + localized(credit.name)}
+                alt={t('Portrait of') + ' ' + creditName(credit, locale)}
               >
             {/if}
-            {#each credit.socials as social (social.key)}
+            {#each credit.socials as social, index (index)}
               <p>
                 <a href={social.url} rel="noopener noreferrer"
-                  >{localized(credit.name)} ·
+                  >{creditName(credit, locale)} ·
                   {social.key === 'professionalProfile'
                     ? t('Professional profile')
                     : social.key}
@@ -251,7 +258,16 @@ const text = [
           <h3>{books ? t('Reading times') : t('Times')}</h3>
           <div class="times">
             {#each selected.times as time}
-              <time>{time}</time>
+              {@const reading = selected.readings.find(row => row.time === time)}
+              {@const names = (
+                reading?.people.performer ?? reading?.people.reader
+              )?.rows
+                .map(person => creditName(person, locale))
+                .filter(Boolean)
+                .join(', ')}
+              <time
+                >{time}{names && names !== selected.reader ? ' · ' + names : ''}</time
+              >
             {/each}
           </div>
         {/if}

@@ -1,5 +1,11 @@
+import { creditName } from '../../people/honorific'
 // DOMAIN
-import { profile, appearance, resolveAppearance } from '../../people/model'
+import {
+  profile,
+  appearance,
+  resolveAppearance,
+  peopleValues,
+} from '../../people/model'
 import { displayLinkValue, listItems } from '../../properties/value'
 // NAVIGATION
 import { getAdminMapHref } from '../../navigation/adminMapLink'
@@ -40,6 +46,7 @@ type Row = {
   venueAddress: string | null
   linked: number
   fields: string
+  readings: string
   times: string
 }
 
@@ -79,15 +86,15 @@ const editions = `SELECT e.id,p.id project,NULL layer,
 
 // Claimed occurrences suppress the original start even when the replacement is hidden.
 const listings = `WITH members AS (
- SELECT f.id,NULL time FROM feature f WHERE f.layerId=?1 AND ?1 IS NOT NULL
+ SELECT f.id,NULL time,NULL eventId FROM feature f WHERE f.layerId=?1 AND ?1 IS NOT NULL
  UNION ALL
- SELECT st.featureId,json_extract(j.value,'$.start') FROM programmeStop st
+ SELECT st.featureId,json_extract(j.value,'$.start'),NULL FROM programmeStop st
  JOIN eventSchedule s ON s.id=st.scheduleId JOIN json_each(s.content,'$.starts') j
  WHERE st.programmeId=?2 AND NOT coalesce(json_extract(j.value,'$.cancelled'),0)
  AND NOT EXISTS(SELECT 1 FROM event r WHERE r.scheduleId=s.id
  AND r.serviceDay=json_extract(j.value,'$.day') AND r.slotKey=json_extract(j.value,'$.key'))
  UNION ALL
- SELECT ef.featureId,r.start FROM event r JOIN eventPublic pub ON pub.id=r.id
+ SELECT ef.featureId,r.start,r.id FROM event r JOIN eventPublic pub ON pub.id=r.id
  JOIN eventFeature ef ON ef.eventId=r.id
  WHERE ((r.scheduleId IS NULL AND (r.parentId=?2 OR r.id=?2)) OR EXISTS(
  SELECT 1 FROM programmeStop st WHERE st.scheduleId=r.scheduleId AND st.programmeId=?2 AND st.featureId=ef.featureId))
@@ -96,6 +103,7 @@ const listings = `WITH members AS (
  CASE WHEN f.nameTemplate IS NULL THEN local.title ELSE local.baseName END translatedTitle,
  coalesce(nullif(local.displayAddress,''),i.displayAddress) address,fl.featureId IS NOT NULL linked,
  coalesce(nullif(fn.name,''),factsText.name) venueName,coalesce(nullif(pa.displayAddress,''),placeText.displayAddress) venueAddress,json_group_array(DISTINCT m.time) times,
+ json_group_array(json_object('id',m.eventId,'start',m.time)) readings,
  (SELECT ir.id FROM featureRevisionImage pin
  JOIN featureRevision r ON r.id=pin.featureRevisionId AND r.featureId=f.id
  JOIN featureImage fi ON fi.featureId=f.id AND fi.imageId=pin.imageId AND fi.isPublished
@@ -201,7 +209,18 @@ export async function programme(
   const template = siteTemplate(edition.project, edition.id, edition.micrositeTemplate)
   // Check schema capability for databases awaiting the additive People migration.
   const blockedPhotos = new Set<string>()
-  const credits = new Map<string, ReturnType<typeof resolveAppearance>>()
+  type Credit = NonNullable<ReturnType<typeof resolveAppearance>>
+  const groups = new Map<string, Map<string, Credit[]>>()
+  /** Keep explicit empty and unpublished lineups scoped to the assigned resource.
+   * @param featureId Feature or empty for standalone event credits
+   * @param eventId Reading or empty for edition defaults
+   * @returns Ordered role assignments
+   */
+  function group(featureId: string, eventId = ''): Map<string, Credit[]> {
+    const key = JSON.stringify([featureId, eventId])
+    if (!groups.has(key)) groups.set(key, new Map())
+    return groups.get(key)!
+  }
   if (
     await db
       .prepare(
@@ -221,14 +240,20 @@ export async function programme(
       )
       .first()
     // Never select the private address or the additional gallery from the profile.
+    const modern = await db
+      .prepare(
+        "SELECT 1 FROM sqlite_master WHERE type='view' AND name='currentAppearance'",
+      )
+      .first()
     const rows = await db
-      .prepare(`SELECT a.featureId,a.role,a.overrides,a.personId IS NULL unlinked,
-      json_remove(p.profile,'$.email','$.images') profile,
+      .prepare(`SELECT a.edition,a.eventId,a.position,a.featureId,a.role,a.overrides,a.personId IS NULL unlinked,
+      json_remove(p.profile,'$.email','$.images','$.review') profile,
       ${
         portraitGrants
           ? `EXISTS(SELECT 1 FROM personImagePublication pub JOIN imageRevision ir ON ir.id=pub.imageRevisionId
-       JOIN image im ON im.id=ir.imageId AND NOT im.isArchived WHERE pub.personId=p.id AND pub.projectId=p.projectId
-       AND pub.imageRevisionId=json_extract(p.profile,'$.portrait'))`
+       JOIN image im ON im.id=ir.imageId AND NOT im.isArchived WHERE pub.personId=p.id AND pub.projectId=CASE
+       WHEN json_extract(a.overrides,'$.portrait') IS NOT NULL THEN a.projectId ELSE p.projectId END
+       AND pub.imageRevisionId=coalesce(json_extract(a.overrides,'$.portrait'),json_extract(p.profile,'$.portrait')))`
           : '0'
       } portraitApproved,
       (SELECT json_group_array(pin.imageRevisionId) FROM featureRevisionImage pin
@@ -239,18 +264,28 @@ export async function programme(
        JOIN organisation org ON org.id=f.organisationId AND org.isPublished AND NOT org.isArchived
        JOIN json_each(r.content,'$.gallery.entries') j ON j.key=im.id
        WHERE pin.featureRevisionId=f.currentRevisionId AND json_extract(j.value,'$.imageRevisionId')=ir.id AND json_extract(j.value,'$.isPublished')=1) images
-      FROM personAppearance a JOIN feature f ON f.id=a.featureId AND f.projectId=a.projectId
-      LEFT JOIN person p ON p.id=a.personId AND p.projectId=a.projectId
+      FROM ${modern ? 'currentAppearance' : "(SELECT *,'' eventId,0 position FROM personAppearance)"} a LEFT JOIN feature f ON f.id=a.featureId AND f.projectId=a.projectId
+      LEFT JOIN person p ON p.id=a.personId
       WHERE a.projectId=?1 AND (a.edition=?2 OR (a.edition='layer-'||?3 AND f.layerId=?3 AND EXISTS (
        SELECT 1 FROM programmeLayer pl WHERE pl.programmeId=?2 AND pl.layerId=?3)))
-       AND f.isPublished AND NOT f.isDraft AND NOT f.isArchived
-       ORDER BY a.edition=?2`)
+       AND ((f.isPublished AND NOT f.isDraft AND NOT f.isArchived) OR (a.featureId='' AND a.eventId!=''))
+       ${
+         modern
+           ? `AND (a.featureId='' OR EXISTS(SELECT 1 FROM layerPeopleField l WHERE l.projectId=a.projectId AND l.layerId=f.layerId AND l.role=a.role))
+       AND (a.eventId='' OR EXISTS(SELECT 1 FROM eventPublic pub JOIN event e ON e.id=pub.id
+         WHERE e.id=a.eventId AND e.projectId=a.projectId AND coalesce(e.parentId,e.id)=?2
+         AND (a.featureId='' OR EXISTS(SELECT 1 FROM eventFeature ef WHERE ef.eventId=e.id AND ef.featureId=a.featureId))))`
+           : ''
+       }
+       ORDER BY a.edition=?2,a.position`)
       .bind(
         edition.project,
         edition.id || 'layer-' + edition.layer,
         archive?.layer ?? null,
       )
       .all<{
+        eventId: string
+        position: number | null
         featureId: string
         role: string
         portraitApproved: number
@@ -285,12 +320,17 @@ export async function programme(
         !(
           row.portraitApproved &&
           source.success &&
-          source.data.portrait === resolved.portrait
+          override.success &&
+          (override.data.portrait ?? source.data.portrait) === resolved.portrait
         ) &&
         !JSON.parse(row.images).includes(resolved.portrait)
       )
         resolved.portrait = ''
+      const roles = group(row.featureId, row.eventId)
+      if (!row.position) roles.set(row.role, [])
+      if (resolved) roles.get(row.role)?.push(resolved)
       if (
+        !row.eventId &&
         (row.role === 'reader' || row.role === 'performer') &&
         (!resolved ||
           !override.success ||
@@ -298,7 +338,6 @@ export async function programme(
           resolved.portrait)
       )
         blockedPhotos.add(row.featureId)
-      credits.set(row.featureId + '/' + row.role, resolved)
     }
   }
   const stops = (
@@ -318,11 +357,14 @@ export async function programme(
     const originalTitle = fields.bookTitle?.[0] || row.title || 'Listing'
     const originalCountry = fields.country?.[0]
     const title = p.bookTitle || row.translatedTitle || originalTitle
-    const writer = credits.get(row.id + '/author')
-    const reading =
-      edition.project === 'vGBvWfSZNELM' && credits.has(row.id + '/performer')
-    const reader = credits.get(row.id + (reading ? '/performer' : '/reader'))
-    const performer = reading ? undefined : credits.get(row.id + '/performer')
+    const roles = group(row.id)
+    const people = peopleValues(roles)
+    const first = (role: string) =>
+      roles.has(role) ? (roles.get(role)?.[0] ?? null) : undefined
+    const writer = first('author')
+    const reading = edition.project === 'vGBvWfSZNELM' && roles.has('performer')
+    const reader = first(reading ? 'performer' : 'reader')
+    const performer = reading ? undefined : first('performer')
     const sources = displayLinkValue({ cardinality: 'many' }, p.editionSources, [
       locale,
       'en',
@@ -381,26 +423,45 @@ export async function programme(
       publicationDate: p.publicationDate,
       host: p.host,
       sources: sources.kind === 'links' ? sources.links : [],
+      people,
+      readings: (JSON.parse(row.readings) as { id: string | null; start: string }[])
+        .filter(r => r.start)
+        .map(r => ({
+          ...r,
+          time:
+            r.start.slice(0, 10) === edition.start.slice(0, 10)
+              ? r.start.slice(11, 16)
+              : r.start.replace('T', ' '),
+          people: r.id
+            ? peopleValues(
+                new Map([...roles, ...group('', r.id), ...group(row.id, r.id)]),
+              )
+            : people,
+        })),
       writer,
       readerCredit: reader,
       performer,
       author:
         writer === undefined
           ? p.author
-          : writer?.name[locale]?.trim() || writer?.name.en,
+          : people.author.rows
+              .map(v => creditName(v, locale))
+              .filter(Boolean)
+              .join(', '),
       authorBio:
-        writer === undefined
-          ? p.authorBio
-          : writer?.bio[locale]?.trim() || writer?.bio.en,
+        writer === undefined ? p.authorBio : (writer?.bio[locale] ?? writer?.bio.en),
       synopsis: p.synopsis,
       reader:
         reader === undefined
           ? p.readerName || p.performer
-          : reader?.name[locale]?.trim() || reader?.name.en,
+          : people[reading ? 'performer' : 'reader'].rows
+              .map(v => creditName(v, locale))
+              .filter(Boolean)
+              .join(', '),
       bio:
         reader === undefined
           ? p.readerBio || p.performerBio
-          : reader?.bio[locale]?.trim() || reader?.bio.en,
+          : (reader?.bio[locale] ?? reader?.bio.en),
       // The archive retains its published address snapshot while awaiting a binding.
       venue:
         edition.project !== 'vGBvWfSZNELM' || fallback
@@ -434,6 +495,7 @@ export async function programme(
     edition,
     template,
     base,
+    people: peopleValues(group('', edition.id)),
     years: annual.map(e => e.year),
     code,
     stops,
