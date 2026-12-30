@@ -131,7 +131,7 @@ test('linked establishment shows address and mobility before brands and communic
   }
   const modes = async () => JSON.parse(await page.locator('[data-modes]').textContent())
   const before = await modes()
-  const contacts = page.locator('[data-linked-field=phoneNumber]')
+  const contacts = page.locator('[data-linked-field=websites]')
   await expect(contacts).toHaveAttribute('data-linked-mode', 'community')
   for (const filter of [shared, shared, overrides, overrides]) {
     await filter.click()
@@ -175,7 +175,7 @@ test('linked establishment shows address and mobility before brands and communic
   await page.setViewportSize({ width: 390, height: 1000 })
   for (const field of ['phoneNumber', 'websites']) {
     const group = page.locator('[data-contact=' + field + ']')
-    await expect(group.locator('h4 button')).toHaveText('New')
+    await expect(group.locator('h4 button:not([data-destination])')).toHaveText('New')
     const x = await group.locator('button[data-value-action]').boundingBox()
     const item = await group
       .locator('button.tabular-nums,span[title]')

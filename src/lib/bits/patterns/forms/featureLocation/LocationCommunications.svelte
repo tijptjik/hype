@@ -48,12 +48,9 @@ let {
 const editor = getLinkedFields()
 const uid = $props.id()
 const contactFields = ['phoneNumber', 'emails', 'websites', 'socials'] as const
-// Legacy mixed assignments remain intact until the whole section is explicitly changed.
+// Keep independent destinations for each edited contact list.
 const visible = $derived(
   !editor?.available() || contactFields.some(field => editor.visible(field)),
-)
-const changed = $derived(
-  contactFields.filter(key => editor?.dirty(key) && !editor.profile?.pending(key)),
 )
 /** Empty overrides still need an accessible reset action. */
 function show(field: ContactField): boolean {
@@ -281,7 +278,7 @@ $effect(() => {
             contactKey(row.source, field === 'phoneNumber') !==
               contactKey(row.text, field === 'phoneNumber')),
       )}
-      cleared={row.cleared}
+      cleared={row.cleared && !row.source}
       onAction={action => act(field, index, action)}
     />
   {/if}
@@ -326,6 +323,17 @@ $effect(() => {
       <PlusIcon class="size-3.5" aria-hidden="true" />{m.location_contact_new()}
     </button>
   {/if}
+  {#if isEditing}
+    <LinkedFieldToggle
+      {field}
+      label={{
+        phoneNumber: m.location_field_phone(),
+        emails: m.location_emails(),
+        websites: m.location_websites(),
+        socials: m.location_socials(),
+      }[field]}
+    />
+  {/if}
   {#if isEditing && editor?.available() && editor.profile?.owned(field)}
     {#if editor.transfer}
       <LocationTransfer {field} />
@@ -360,11 +368,6 @@ $effect(() => {
           aria-hidden="true"
         />{m.location_communications()}
       </h3>
-      <LinkedFieldToggle
-        field="phoneNumber"
-        fields={changed}
-        label={m.location_communications()}
-      />
     </div>
   {:else}
     <h2 class="flex min-h-10 items-center text-lg font-semibold">
