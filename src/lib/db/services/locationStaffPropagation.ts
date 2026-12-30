@@ -17,12 +17,10 @@ import {
   adoptionPolicy,
   linkPolicy,
   incomingOverrides,
-  customizedSections,
 } from '#lib/locations/linkPolicy.js'
 import { locationRulesForOrigin } from '#lib/locations/model.js'
 import { evaluateLocationAdoption } from '#lib/locations/policy.js'
 import { addressContent, unitContent } from '#lib/locations/adoption.js'
-import { fillsMissingLocationValue } from '#lib/locations/missingValue.js'
 import { equalLocationValue } from '#lib/locations/baseline.js'
 import {
   readCurrentFeatureRevision,
@@ -149,7 +147,6 @@ export async function prepareStaffLocationPropagation(
     const custom = linkPolicy(binding.acceptancePolicy?.linkRules)
     const policy = adoptionPolicy(settings.policy, custom)
     const rules = locationRulesForOrigin(policy, 'community')
-    const held = customizedSections(overrides, position.facts.location)
     const projected = projectIncoming(
       { ...previous.facts, location: position.facts.location },
       input.facts,
@@ -223,17 +220,7 @@ export async function prepareStaffLocationPropagation(
               )
             )
               return true
-            // Missing-value consent never defeats a deliberate suppression or a relocation.
-            const missing = fillsMissingLocationValue(previous, next)
-            if (
-              rules.acceptMissing &&
-              missing &&
-              field !== 'location' &&
-              (!overrides[field as keyof typeof overrides] ||
-                (overrides[field as keyof typeof overrides] as { mode?: string })
-                  ?.mode === 'inherit')
-            )
-              return true
+            // Review applies to additions as well as replacements.
             if (
               [
                 'phoneNumber',
@@ -280,21 +267,6 @@ export async function prepareStaffLocationPropagation(
                       unitContent(after.address),
                     ),
                     establishmentChanged: false,
-                    locked: held,
-                    missing: {
-                      address:
-                        !held.includes('address') &&
-                        fillsMissingLocationValue(
-                          addressContent(before.location.address),
-                          addressContent(after.address),
-                        ),
-                      unit:
-                        !held.includes('unit') &&
-                        fillsMissingLocationValue(
-                          unitContent(before.location.address),
-                          unitContent(after.address),
-                        ),
-                    },
                   },
                   policy,
                 ).location === 'adopt'

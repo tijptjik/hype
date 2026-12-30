@@ -33,7 +33,14 @@ const choices = z
     // Strip retired choices before counting overrides, including explicit false.
     acceptUnresolved: z.boolean().optional(),
   })
-  .transform(({ acceptUnresolved: _legacy, ...active }) => active)
+  .transform(
+    ({
+      acceptUnresolved: _legacy,
+      acceptMissing: _missing,
+      relocation: _move,
+      ...active
+    }) => active,
+  )
 export const LinkPolicySchema = z.strictObject({
   community: choices.optional(),
   saanseoi: choices.optional(),
@@ -47,7 +54,7 @@ export type LinkPolicy = z.infer<typeof LinkPolicySchema>
 export type LinkChoices = z.infer<typeof choices>
 export type LinkOrigin = keyof LinkPolicy
 
-/** Remove empty columns without losing explicit false or choices equal to the parent.
+/** Remove empty columns without losing choices equal to the parent.
  * @param input Stored or submitted rules. @returns Validated sparse choices.
  */
 export function linkPolicy(input: unknown): LinkPolicy {
@@ -76,8 +83,6 @@ export function adoptionPolicy(
       establishment: choice.establishment ?? base.establishment,
       communications: choice.communications ?? base.communications ?? 'follow',
       coordinates: choice.coordinates ?? base.coordinates,
-      relocation: choice.relocation ?? base.relocation,
-      acceptMissing: choice.acceptMissing ?? base.acceptMissing,
     }
   }
   return {

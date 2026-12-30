@@ -2,27 +2,52 @@ import { expect, test } from '@playwright/test'
 
 test.use({ hasTouch: true })
 
+// Check the overlapping pixels, since an obscured portal still passes toBeVisible.
+async function checkTooltipStack(tip) {
+  await expect
+    .poll(() =>
+      tip.evaluate(node => {
+        const panel = document
+          .querySelector('[data-sync-policy-content]')
+          ?.getBoundingClientRect()
+        if (!panel) return false
+        const rect = node.getBoundingClientRect()
+        const left = Math.max(rect.left, panel.left)
+        const right = Math.min(rect.right, panel.right)
+        const top = Math.max(rect.top, panel.top)
+        const bottom = Math.min(rect.bottom, panel.bottom)
+        return (
+          right > left &&
+          bottom > top &&
+          node.contains(
+            document.elementFromPoint((left + right) / 2, (top + bottom) / 2),
+          )
+        )
+      }),
+    )
+    .toBe(true)
+}
+
 async function checkPolicyLayout(panel) {
   await expect(
     panel.getByRole('heading', { name: 'When the linked record changes' }),
   ).toBeVisible()
   await expect(panel.locator('h3')).toHaveCSS('text-align', 'center')
-  await expect(panel.locator('[data-policy-label=special]').first()).toHaveText(
-    'Fill empty sections',
-  )
-  if ((await panel.boundingBox()).width >= 600) {
-    for (const label of await panel.locator('[data-policy-label=special]').all()) {
-      const text = await label.boundingBox()
-      const help = await label.locator('..').getByRole('button').boundingBox()
-      expect(help.y).toBeLessThan(text.y + text.height)
-      expect(help.x).toBeGreaterThanOrEqual(text.x + text.width - 1)
-    }
-  }
+  await expect(
+    panel.locator('[data-sync-policy-group=special], [data-policy-help]'),
+  ).toHaveCount(0)
+  await expect(panel.locator('[data-policy-label]')).toHaveCount(5)
   const actions = panel.locator('[data-policy-actions] dt')
-  await expect(actions).toHaveText(['Update', 'Replace', 'Review', 'Ignore'])
+  await expect(actions).toHaveText(['Replace', 'Update', 'Review', 'Ignore'])
   await expect(actions.locator('svg')).toHaveCount(4)
   const descriptions = panel.locator('[data-policy-actions] dd')
   await expect(descriptions).toHaveCount(4)
+  await expect(descriptions.first()).toHaveText(
+    'Apply changes and clear affected overrides.',
+  )
+  await expect(descriptions.first().locator('strong')).toHaveText(
+    'and clear affected overrides',
+  )
   await expect(descriptions.last()).toHaveText('Skip changes without queuing them.')
   const bodySize = await panel
     .locator('[data-policy-label]')
@@ -40,7 +65,7 @@ async function checkPolicyLayout(panel) {
     expect(explanation.height).toBeGreaterThan(1)
     previousTop = action.y
   }
-  for (const group of ['sections', 'special']) {
+  for (const group of ['sections']) {
     const heading = panel.locator(`[data-sync-policy-group=${group}]`)
     const label = panel.locator(`[data-policy-label=${group}]`).first()
     await expect(heading).toHaveCSS('padding-left', '8px')
@@ -82,13 +107,16 @@ test('Bookazine policy inspection keeps the saved Feature untouched', async ({
   expect((await panel.boundingBox()).y).toBeGreaterThanOrEqual(box.y + box.height - 1)
   expect(await panel.evaluate(node => node.scrollTop)).toBe(0)
   await checkPolicyLayout(panel)
-  await panel
+  const header = panel
     .locator('[data-policy-columns]')
-    .getByRole('button', { name: 'SaanSeoi' })
-    .hover()
+    .getByRole('button', { name: 'SaanSeoi', exact: true })
+  await header.scrollIntoViewIfNeeded()
+  await panel.locator('h2').hover()
+  await header.hover()
   await expect(page.getByRole('tooltip')).toContainText(
     'Place details imported from SaanSeoi',
   )
+  await checkTooltipStack(page.getByRole('tooltip'))
   await panel.locator('h2').hover()
   await expect(page.getByRole('tooltip')).toBeHidden()
   await panel.getByRole('button', { name: 'Edit', exact: true }).click()
@@ -161,8 +189,9 @@ test('390px link editor isolates source choices, saves sparse rules and resets t
     route.fulfill({
       contentType: 'text/javascript',
       body: `
+ import { DEFAULT_PROJECT_LOCATION_POLICY } from '/src/lib/locations/model.ts'
  let custom={}
- export async function getFeatureLocationSyncPolicy(){return {canEdit:true,link:{custom,version:'v1',customized:['address']},source:document.body.dataset.source || 'default',policy:{version:1,coordinates:{mode:'withinDistance',maxMetres:25},address:'review',unit:'review',establishment:'review',relocation:'fixed',sameSources:true}}}
+ export async function getFeatureLocationSyncPolicy(){return {canEdit:true,link:{custom:document.body.dataset.defaults ? {} : custom,version:'v1',customized:['address']},source:document.body.dataset.source || 'default',policy:document.body.dataset.defaults ? DEFAULT_PROJECT_LOCATION_POLICY : {version:1,coordinates:{mode:'withinDistance',maxMetres:25},address:'review',unit:'review',establishment:'review',relocation:'fixed',sameSources:true}}}
  export async function setFeatureLocationSyncPolicy(input){custom=input.custom;document.body.dataset.saved=JSON.stringify(input)}
  `,
     }),
@@ -185,37 +214,32 @@ test('390px link editor isolates source choices, saves sparse rules and resets t
   const source = headers.getByRole('button', { name: 'SaanSeoi' })
   const community = headers.getByRole('button', { name: 'Community' })
   const tip = page.getByRole('tooltip')
-  await source.press('Enter')
+  await page.keyboard.press('Tab')
+  await source.focus()
+  await expect(source).toBeFocused()
   await expect(tip).toContainText('Place details imported from SaanSeoi')
+  await checkTooltipStack(tip)
   await page.keyboard.press('Escape')
   await expect(tip).toBeHidden()
   await community.tap()
   await expect(tip).toContainText('Edits and corrections')
+  await checkTooltipStack(tip)
   await community.tap()
   await expect(tip).toBeHidden()
-  await expect(source).toHaveText('SaanSeoi imports')
+  await expect(source).toHaveText('SaanSeoi')
+  await expect(community).toHaveText('Community')
   await expect(source.locator('span')).toHaveCSS('mask-image', /saanseoi\.svg/)
   await expect(
     panel.getByRole('button', { name: 'Help · Future update policy' }),
   ).toHaveCount(0)
-  const help = panel.locator('[data-policy-help]')
-  await expect(help).toHaveCount(2)
-  await expect(panel.getByText('Accept a newly matched address')).toHaveCount(0)
-  for (const button of await help.all()) {
-    const text = page.locator(`[id="${await button.getAttribute('aria-controls')}"]`)
-    await expect(text).toBeHidden()
-    await button.press('Enter')
-    await expect(text).toBeVisible()
-    await button.press('Space')
-    await expect(text).toBeHidden()
-  }
+  await expect(
+    panel.getByText(
+      /Fill empty sections|Business or venue moves|Accept a newly matched address/,
+    ),
+  ).toHaveCount(0)
   await checkPolicyLayout(panel)
   await edit.click()
   await checkPolicyLayout(panel)
-  await help.first().tap()
-  await expect(panel.getByText(/Other update rules still apply/)).toBeVisible()
-  await help.first().tap()
-  await expect(panel.getByText(/Other update rules still apply/)).toBeHidden()
   const address = panel.locator(
     '[data-policy-cell=community-address] [data-policy-action]',
   )
@@ -231,13 +255,14 @@ test('390px link editor isolates source choices, saves sparse rules and resets t
   const options = page.getByRole('option')
   await expect(options).toHaveText([
     /Default\s*Review/,
-    'Update',
     'Replace',
+    'Update',
     'Review',
     'Ignore',
   ])
   for (const item of await options.all())
     await expect(item.locator('svg').first()).toBeVisible()
+  await page.keyboard.press('ArrowDown')
   await page.keyboard.press('ArrowDown')
   await page.keyboard.press('Enter')
   await expect(address).toHaveAttribute('data-policy-action', 'follow')
@@ -249,31 +274,14 @@ test('390px link editor isolates source choices, saves sparse rules and resets t
   await expect(options.first()).toHaveText(/Default\s*Update ≤ 25 m/)
   await page.getByRole('option', { name: 'Update within limit' }).tap()
   await expect(panel.getByRole('spinbutton')).toHaveValue('25')
-  await expect(panel.getByRole('switch')).toHaveCount(2)
-  for (const origin of ['community', 'saanseoi']) {
-    const cell = panel.locator(`[data-policy-cell=${origin}-acceptMissing]`)
-    const toggle = cell.getByRole('switch')
-    const reset = cell.getByRole('button')
-    await expect(cell).toHaveText('No')
-    await expect(reset).toHaveCount(0)
-    await toggle.click()
-    await expect(cell).toHaveText('Yes')
-    await expect(reset).toBeVisible()
-    await toggle.press('Space')
-    await expect(cell).toHaveText('No')
-    await expect(reset).toBeVisible()
-    await reset.click()
-    await expect(reset).toHaveCount(0)
-    await expect(toggle).not.toBeChecked()
-    if (origin === 'community') await toggle.click()
-  }
+  await expect(panel.getByRole('switch')).toHaveCount(0)
   await panel.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(panel).toBeHidden()
   expect(JSON.parse(await page.locator('body').getAttribute('data-saved'))).toEqual({
     featureId: 'fixture',
     version: 'v1',
     custom: {
-      community: { address: 'replace', acceptMissing: true },
+      community: { address: 'replace' },
       saanseoi: { coordinates: { mode: 'withinDistance', maxMetres: 25 } },
     },
   })
@@ -290,7 +298,7 @@ test('390px link editor isolates source choices, saves sparse rules and resets t
   await expect(panel).toBeHidden()
   expect(
     JSON.parse(await page.locator('body').getAttribute('data-saved')).custom.community,
-  ).toEqual({ acceptMissing: true })
+  ).toBeUndefined()
 
   await page.setViewportSize({ width: 1440, height: 1000 })
   for (const [source, label] of [
@@ -309,5 +317,34 @@ test('390px link editor isolates source choices, saves sparse rules and resets t
     expect(badge.y).toBeLessThan(box.y + box.height)
     await page.keyboard.press('Escape')
     await expect(panel).toBeHidden()
+  }
+  await page.evaluate(() => {
+    document.body.dataset.defaults = 'true'
+    delete document.body.dataset.source
+  })
+  await trigger.click()
+  await edit.click()
+  for (const key of [
+    'establishment',
+    'address',
+    'unit',
+    'coordinates',
+    'communications',
+  ]) {
+    for (const origin of ['saanseoi', 'community']) {
+      const expected =
+        origin === 'saanseoi'
+          ? key === 'communications'
+            ? 'Update'
+            : 'Review'
+          : key === 'communications'
+            ? 'Replace'
+            : 'Update'
+      const picker = panel.locator(
+        `[data-policy-cell=${origin}-${key}] [data-policy-action]`,
+      )
+      await expect(picker).toHaveAttribute('data-policy-action', 'default')
+      await expect(picker).toHaveText(new RegExp('Default\\s*' + expected))
+    }
   }
 })

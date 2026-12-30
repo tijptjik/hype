@@ -382,24 +382,15 @@ export async function assessLocationPlacement(db: Database, input: Target) {
   )
   // Canonical updates may change the unit independently, and a move can exceed the link's distance limit.
   const rules = locationRulesForOrigin(settings.policy, changeOrigin)
-  let placementRule = kind === 'relocation' ? rules.relocation : rules.address
+  // Occupancy itself counts as an address change, even within the same building.
+  let placementRule = rules.address
   if ((placementRule === 'follow' || placementRule === 'replace') && content?.success) {
     const previous = oldAddress.canonical?.content ?? oldAddress.source.authored
     const unitChanged =
       !equalLocationValue(previous?.unit ?? null, content.data.unit ?? null) ||
       !equalLocationValue(previous?.unitI18n ?? {}, content.data.unitI18n ?? {})
     if (unitChanged && rules.unit === 'fixed') placementRule = 'fixed'
-    else if (
-      unitChanged &&
-      rules.unit === 'review' &&
-      !(
-        rules.acceptMissing &&
-        !previous?.unit &&
-        !oldAddress.unitDetails &&
-        !Object.keys(beforeOverrides).length
-      )
-    )
-      placementRule = 'review'
+    else if (unitChanged && rules.unit === 'review') placementRule = 'review'
     if (
       placementRule !== 'fixed' &&
       kind === 'address' &&
@@ -427,20 +418,20 @@ export async function assessLocationPlacement(db: Database, input: Target) {
           coordinates: geometry.coordinates as [number, number],
         },
       }
-      if (
-        evaluateLocationAdoption(
-          {
-            origin: changeOrigin,
-            before,
-            after,
-            addressChanged: false,
-            unitChanged: false,
-            establishmentChanged: false,
-          },
-          settings.policy,
-        ).location === 'review'
+      const marker = evaluateLocationAdoption(
+        {
+          origin: changeOrigin,
+          before,
+          after,
+          addressChanged: false,
+          unitChanged: false,
+          establishmentChanged: false,
+        },
+        settings.policy,
       )
-        placementRule = 'review'
+      if (marker.distanceMetres > 0 && rules.coordinates.mode === 'fixed')
+        placementRule = 'fixed'
+      else if (marker.location === 'review') placementRule = 'review'
     }
   }
   const placement: PlacementEvidence = {

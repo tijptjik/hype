@@ -332,6 +332,23 @@ it.each(['fixed', 'review'] as const)(
   },
 )
 
+it('holds a new website under Review even with legacy empty-field consent', async () => {
+  const f = await setup()
+  f.sqlite.exec(
+    "UPDATE project SET locationPolicy=json_set(locationPolicy,'$.communications','review','$.acceptMissing',json('true'))",
+  )
+  const prepared = await prepareStaffLocationPropagation(f.db, {
+    ...f.input,
+    fields: ['websites'],
+    facts: { ...facts, websites: ['https://example.org'] },
+  })
+  expect(
+    await executeRevisionBatch(f.db, prepared.guard, prepared.statements),
+  ).not.toBeNull()
+  expect(f.sqlite.prepare('SELECT status FROM locationRefreshItem').get()?.status).toBe(
+    'pending',
+  )
+})
 it('keeps a changed marker pinned and the refresh pending under explicit community review', async () => {
   const f = await setup()
   f.sqlite.exec(

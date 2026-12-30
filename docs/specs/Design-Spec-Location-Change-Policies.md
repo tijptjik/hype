@@ -62,8 +62,9 @@ retaining the separate configuration. Link choices take precedence over Project,
 Organisation and Hype defaults. Resetting a choice restores inheritance. Resetting a
 local value restores the shared value independently of future policy decisions.
 
-Hype uses Update for all SaanSeoi imports and Community edits, including moves, except
-Community Communications, which uses Replace. Existing explicit policies take priority.
+SaanSeoi defaults to Review for identity, street address, floor and unit, and map
+location. Communications use Update. Community edits use Update except for
+Communications, which use Replace. Existing explicit policies take priority.
 
 - Update (`follow`) adopts incoming values and preserves local overrides.
 - Replace (`replace`) releases only overrides for values changed by that source.
@@ -71,14 +72,18 @@ Community Communications, which uses Replace. Existing explicit policies take pr
 - Review (`review`) holds changes for a decision. Decisions are revision-fenced.
 
 Legacy policies retain their stored choices. No existing explicit choice is converted to
-Replace. Marker rules can limit automatic updates by distance. The optional “Fill empty
-sections” rule applies only to missing values for that source. It preserves nonempty
-values and explicit suppressions. Relocations, dependencies, business identity and
-marker changes still require their usual checks.
+Replace. Marker rules can limit automatic updates by distance. Review also holds
+additions to empty fields, including a block added to an existing street. A tenancy
+change always uses Street address for its source, even within one building.
+Hype-authored occupancy assertions are Community edits even when they cite imported
+addresses. Changed units, floors and markers use their own rules and distance limits.
+Review holds the whole move. Ignore prevents partial application. Occupancy
+verification, conflicts, timing, directions, local overrides and dependency checks still
+apply. Legacy relocation choices do not override Street address.
 
 A first address match follows the ordinary address, floor, unit and marker rules. Older
-policies may contain `acceptUnresolved`. Readers ignore that setting, including when it
-is true on an Organisation, Project or individual link.
+policies may contain `acceptUnresolved` or `acceptMissing`. Readers ignore both flags on
+Organisation, Project and individual link policies.
 
 The Admin Docs diagram is defined in `src/lib/docs/locationChangePolicies.ts` and
 rendered by `LocationChangePolicyDocs.svelte`. It describes this approved target flow.

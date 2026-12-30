@@ -14,6 +14,7 @@ import {
   type FeatureLocationOverrides,
   type LocationFacts,
 } from '#lib/locations/model.js'
+import { addressContent } from '#lib/locations/adoption.js'
 import { evaluateLocationAdoption } from '#lib/locations/policy.js'
 import { emptyFeatureAddress } from '#lib/addresses/featureAddress.js'
 import { createLocalLocationAddress } from '#lib/addresses/localLocationAddress.js'
@@ -48,26 +49,23 @@ const edits: FeatureLocationOverrides = {
 
 it('inherits changes live, even when parent sources are unified', () => {
   const custom = linkPolicy({
-    community: { address: 'follow', acceptMissing: false },
+    community: { address: 'follow' },
     saanseoi: {},
   })
-  expect(custom).toEqual({ community: { address: 'follow', acceptMissing: false } })
+  expect(custom).toEqual({ community: { address: 'follow' } })
   const parent = {
     ...DEFAULT_PROJECT_LOCATION_POLICY,
     address: 'review' as const,
     unit: 'review' as const,
     sameSources: true,
-    acceptMissing: true,
   }
   const effective = adoptionPolicy(parent, custom)
   expect(locationRulesForOrigin(effective, 'community')).toMatchObject({
     address: 'follow',
     unit: 'review',
-    acceptMissing: false,
   })
   expect(locationRulesForOrigin(effective, 'saanseoi')).toMatchObject({
     address: 'review',
-    acceptMissing: true,
   })
   expect(adoptionPolicy({ ...parent, unit: 'follow' }, custom).community?.unit).toBe(
     'follow',
@@ -166,16 +164,40 @@ it('keeps ignored source values separate from overrides in a mixed revision', ()
 })
 
 it('drops retired link rules without creating phantom custom policies', () => {
-  expect(linkPolicy({ community: { acceptUnresolved: true } })).toEqual({})
+  expect(
+    linkPolicy({
+      community: { acceptUnresolved: true, acceptMissing: true, relocation: 'follow' },
+    }),
+  ).toEqual({})
   expect(
     linkPolicy({
       saanseoi: { acceptUnresolved: false, acceptMissing: false },
       community: { acceptUnresolved: true, address: 'review' },
     }),
-  ).toEqual({ saanseoi: { acceptMissing: false }, community: { address: 'review' } })
+  ).toEqual({ community: { address: 'review' } })
 })
 
-it('does not use the empty section exception to release protected values', () => {
+it('reviews a block added to the same street despite legacy empty-field consent', () => {
+  const before = prior.location
+  const after = structuredClone(before)
+  Object.assign(after.address.authored!.i18n.en, { blockRef: '03', blockType: 'Block' })
+  const addressChanged =
+    JSON.stringify(addressContent(before.address)) !==
+    JSON.stringify(addressContent(after.address))
+  expect(
+    evaluateLocationAdoption(
+      {
+        before,
+        after,
+        addressChanged,
+        unitChanged: false,
+        establishmentChanged: false,
+      },
+      { ...DEFAULT_PROJECT_LOCATION_POLICY, acceptMissing: true },
+    ).reasons,
+  ).toEqual(['address'])
+})
+it('combines distance, address and unit review reasons', () => {
   const evidence = {
     origin: 'community' as const,
     before: prior.location,
@@ -186,7 +208,6 @@ it('does not use the empty section exception to release protected values', () =>
     addressChanged: true,
     unitChanged: true,
     establishmentChanged: false,
-    missing: { address: true, unit: true },
   }
   const policy = adoptionPolicy(DEFAULT_PROJECT_LOCATION_POLICY, {
     community: {
@@ -195,8 +216,9 @@ it('does not use the empty section exception to release protected values', () =>
       coordinates: { mode: 'withinDistance', maxMetres: 10 },
     },
   })
-  expect(
-    evaluateLocationAdoption({ ...evidence, locked: ['address'] }, policy).reasons,
-  ).toEqual(['coordinates', 'address'])
-  expect(evaluateLocationAdoption(evidence, policy).reasons).toEqual(['coordinates'])
+  expect(evaluateLocationAdoption(evidence, policy).reasons).toEqual([
+    'coordinates',
+    'address',
+    'unit',
+  ])
 })

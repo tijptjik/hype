@@ -107,7 +107,7 @@ describe('source revision adoption evidence', () => {
         coordinates: { mode: 'withinDistance', maxMetres: 10 },
       }).locationRevisionId,
     ).toBe('new')
-    expect(plan(next).locationRevisionId).toBe('new')
+    expect(plan(next).locationRevisionId).toBe('old')
   })
   it('holds name/category identity changes and preserves explicit overrides when adopted', () => {
     const next = source('new', 2)

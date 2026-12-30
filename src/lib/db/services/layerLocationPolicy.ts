@@ -63,7 +63,7 @@ export async function getLayerRelocationSettings(
   return {
     ...row,
     policy,
-    projectPolicy: parent.relocation,
+    projectPolicy: parent.address,
     effectivePolicy: resolveRelocationPolicy(parent, policy),
   }
 }

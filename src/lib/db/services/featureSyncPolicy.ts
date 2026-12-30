@@ -14,7 +14,7 @@ import {
 import { feature } from '../schema/feature'
 import { project, projectI18n } from '../schema/project'
 import { organisation, organisationI18n } from '../schema/organisation'
-import { layer, layerI18n } from '../schema/layer'
+import { layer } from '../schema/layer'
 // DOMAIN
 import {
   DEFAULT_PROJECT_LOCATION_POLICY,
@@ -22,10 +22,10 @@ import {
 } from '#lib/locations/model.js'
 // TYPES
 import type { Database } from '#lib/types.js'
-import type { ProjectLocationPolicy, RelocationPolicy } from '#lib/locations/model.js'
+import type { ProjectLocationPolicy } from '#lib/locations/model.js'
 
 export type PolicyDefinition = {
-  kind: 'project' | 'organisation' | 'layer'
+  kind: 'project' | 'organisation'
   id: string
   i18n: Record<string, { name: string; nameGen: boolean; isAutomaticOnly: boolean }>
 }
@@ -34,9 +34,7 @@ export type FeatureSyncPolicy = {
   policy: ProjectLocationPolicy
   source: 'project' | 'organisation' | 'default'
   sourceId: string | null
-  layerRelocation: RelocationPolicy | null
   definition: PolicyDefinition | null
-  layerDefinition: PolicyDefinition
 }
 
 /** Read the adoption policy inherited by an already authorized Feature.
@@ -44,8 +42,6 @@ export type FeatureSyncPolicy = {
  * @param featureId Authorized Feature identity.
  * @param projectId Project from the authorization probe.
  * @returns Effective update rules and their origin, or null for a missing Feature.
- * @remarks Layer relocation settings are reported separately: the current placement
- * processor uses the source-specific Project/Organisation relocation rule.
  */
 export async function getFeatureSyncPolicy(
   db: Database,
@@ -58,8 +54,6 @@ export async function getFeatureSyncPolicy(
       projectPolicy: project.locationPolicy,
       organisationSettings: organisation.settings,
       organisationId: organisation.id,
-      layerRelocation: layer.relocationPolicy,
-      layerId: layer.id,
     })
     .from(feature)
     .innerJoin(project, eq(project.id, feature.projectId))
@@ -74,41 +68,29 @@ export async function getFeatureSyncPolicy(
   const inherited = row.organisationSettings?.locationPolicy
   const source = row.projectPolicy ? 'project' : inherited ? 'organisation' : 'default'
   // Read only names for the authorized Feature's persisted policy ancestors.
-  const [sourceNames, layerNames] = await Promise.all([
-    source === 'project'
+  const sourceNames = await (source === 'project'
+    ? db
+        .select({
+          locale: projectI18n.locale,
+          name: projectI18n.name,
+          nameGen: projectI18n.nameGen,
+          isAutomaticOnly: projectI18n.isAutomaticOnly,
+        })
+        .from(projectI18n)
+        .where(eq(projectI18n.projectId, projectId))
+        .all()
+    : source === 'organisation'
       ? db
           .select({
-            locale: projectI18n.locale,
-            name: projectI18n.name,
-            nameGen: projectI18n.nameGen,
-            isAutomaticOnly: projectI18n.isAutomaticOnly,
+            locale: organisationI18n.locale,
+            name: organisationI18n.name,
+            nameGen: organisationI18n.nameGen,
+            isAutomaticOnly: organisationI18n.isAutomaticOnly,
           })
-          .from(projectI18n)
-          .where(eq(projectI18n.projectId, projectId))
+          .from(organisationI18n)
+          .where(eq(organisationI18n.organisationId, row.organisationId))
           .all()
-      : source === 'organisation'
-        ? db
-            .select({
-              locale: organisationI18n.locale,
-              name: organisationI18n.name,
-              nameGen: organisationI18n.nameGen,
-              isAutomaticOnly: organisationI18n.isAutomaticOnly,
-            })
-            .from(organisationI18n)
-            .where(eq(organisationI18n.organisationId, row.organisationId))
-            .all()
-        : Promise.resolve([]),
-    db
-      .select({
-        locale: layerI18n.locale,
-        name: layerI18n.name,
-        nameGen: layerI18n.nameGen,
-        isAutomaticOnly: layerI18n.isAutomaticOnly,
-      })
-      .from(layerI18n)
-      .where(eq(layerI18n.layerId, row.layerId))
-      .all(),
-  ])
+      : Promise.resolve([]))
   return {
     policy: ProjectLocationPolicySchema.parse(
       row.projectPolicy ?? inherited ?? DEFAULT_PROJECT_LOCATION_POLICY,
@@ -124,13 +106,7 @@ export async function getFeatureSyncPolicy(
               sourceNames.map(({ locale, ...name }) => [locale, name]),
             ),
           },
-    layerDefinition: {
-      kind: 'layer',
-      id: row.layerId,
-      i18n: Object.fromEntries(layerNames.map(({ locale, ...name }) => [locale, name])),
-    },
     sourceId: row.projectPolicy ? projectId : inherited ? row.organisationId : null,
-    layerRelocation: row.layerRelocation,
   }
 }
 

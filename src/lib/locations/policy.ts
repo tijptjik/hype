@@ -15,10 +15,6 @@ export type LocationChangeEvidence = {
   establishmentChanged: boolean
   communicationsChanged?: boolean
   origin?: 'saanseoi' | 'community'
-  locked?: readonly string[]
-  missing?: Partial<
-    Record<'establishment' | 'communications' | 'address' | 'unit', boolean>
-  >
 }
 
 export type LocationAdoptionDecision = {
@@ -76,11 +72,6 @@ export function evaluateLocationAdoption(
     ProjectLocationPolicySchema.parse(input),
     evidence.origin ?? 'saanseoi',
   )
-  const exempt = (
-    field: 'address' | 'unit' | 'establishment' | 'communications',
-  ): boolean =>
-    !evidence.locked?.includes(field) &&
-    Boolean(policy.acceptMissing && evidence.missing?.[field])
   const distanceMetres = displacement(evidence.before, evidence.after)
   const reasons: LocationAdoptionDecision['reasons'] = []
   // Independent controls combine conservatively: any review holds the location group.
@@ -92,21 +83,11 @@ export function evaluateLocationAdoption(
   ) {
     reasons.push('coordinates')
   }
-  if (evidence.addressChanged && policy.address === 'review' && !exempt('address'))
-    reasons.push('address')
-  if (evidence.unitChanged && policy.unit === 'review' && !exempt('unit'))
-    reasons.push('unit')
-  if (
-    evidence.establishmentChanged &&
-    policy.establishment === 'review' &&
-    !exempt('establishment')
-  )
+  if (evidence.addressChanged && policy.address === 'review') reasons.push('address')
+  if (evidence.unitChanged && policy.unit === 'review') reasons.push('unit')
+  if (evidence.establishmentChanged && policy.establishment === 'review')
     reasons.push('establishment')
-  if (
-    evidence.communicationsChanged &&
-    policy.communications === 'review' &&
-    !exempt('communications')
-  )
+  if (evidence.communicationsChanged && policy.communications === 'review')
     reasons.push('communications')
   return {
     facts:

@@ -10,7 +10,6 @@ import { Select } from '#lib/bits/core/index.js'
 import BuildingIcon from 'virtual:icons/proicons/building-multiple'
 import BrandIcon from 'virtual:icons/proicons/tag'
 import MapPinIcon from 'virtual:icons/proicons/location'
-import ShopIcon from 'virtual:icons/lucide/store'
 import ContactIcon from 'virtual:icons/lucide/contact'
 // DOMAIN
 import {
@@ -84,8 +83,8 @@ $effect(() => {
 })
 
 const reviewItems = $derived([
-  { value: 'follow', label: m.link_policy_update() },
   { value: 'replace', label: m.link_policy_replace() },
+  { value: 'follow', label: m.link_policy_update() },
   { value: 'review', label: m.link_policy_review() },
   { value: 'fixed', label: m.link_policy_ignore() },
 ])
@@ -162,47 +161,10 @@ const coordinateItems = $derived([
         Same policy for community changes
       </label>
     </div>
-    <div class="flex flex-wrap gap-6 text-sm">
-      {#each policy.sameSources ? ['saanseoi'] : ['saanseoi', 'community'] as origin}
-        <fieldset class="flex flex-col gap-2">
-          <legend class="mb-2 font-medium">
-            {policy.sameSources
-              ? 'Exceptions'
-              : origin === 'community'
-                ? 'Community exceptions'
-                : 'SaanSeoi exceptions'}
-          </legend>
-          <label class="flex items-center gap-2">
-            <input
-              type="checkbox"
-              disabled={!isEditing || saving}
-              checked={(origin === 'community'
-                ? (policy.community ?? DEFAULT_COMMUNITY_LOCATION_RULES)
-                : policy
-              ).acceptMissing ?? false}
-              onchange={event => {
-                if (origin === 'community') {
-                  policy.community ??= structuredClone(DEFAULT_COMMUNITY_LOCATION_RULES)
-                  policy.community.acceptMissing = event.currentTarget.checked
-                } else policy.acceptMissing = event.currentTarget.checked
-                stagePolicy()
-              }}
-            >
-            {m.location_sync_policy_missing()}
-          </label>
-        </fieldset>
-      {/each}
-    </div>
     <div
       class="grid auto-rows-fr grid-cols-[repeat(auto-fit,minmax(min(100%,20rem),1fr))] gap-8"
     >
       {#each [
-        {
-          key: 'relocation',
-          title: m.location_policy_relocation(),
-          description: m.location_policy_relocation_help(),
-          icon: ShopIcon,
-        },
         {
           key: 'coordinates',
           title: m.location_policy_coordinates(),
@@ -315,7 +277,6 @@ const coordinateItems = $derived([
                       | 'address'
                       | 'unit'
                       | 'establishment'
-                      | 'relocation'
                       | 'communications'
                   ] ?? 'follow')}
               items={setting.key === 'coordinates' ? coordinateItems : reviewItems}
@@ -324,15 +285,12 @@ const coordinateItems = $derived([
               onValueChange={value => {
                 if (setting.key === 'coordinates') {
                   coordinateMode = value as typeof coordinateMode
-                } else if (setting.key === 'relocation') {
-                  policy.relocation = value as ProjectLocationPolicy['address']
                 } else {
                   policy[
                     setting.key as
                       | 'address'
                       | 'unit'
                       | 'establishment'
-                      | 'relocation'
                       | 'communications'
                   ] = value as ProjectLocationPolicy['address']
                 }
@@ -354,7 +312,6 @@ const coordinateItems = $derived([
                       | 'address'
                       | 'unit'
                       | 'establishment'
-                      | 'relocation'
                       | 'communications'
                   ] ?? 'follow')}
               items={setting.key === 'coordinates' ? coordinateItems : reviewItems}
@@ -369,8 +326,6 @@ const coordinateItems = $derived([
                     value === 'withinDistance'
                       ? { mode: 'withinDistance', maxMetres: 50 }
                       : { mode: value as ProjectLocationPolicy['address'] }
-                else if (setting.key === 'relocation')
-                  next.relocation = value as ProjectLocationPolicy['address']
                 else
                   next[
                     setting.key as

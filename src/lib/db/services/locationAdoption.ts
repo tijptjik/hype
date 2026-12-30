@@ -16,7 +16,6 @@ import {
   adoptionPolicy,
   linkPolicy,
   incomingOverrides,
-  customizedSections,
 } from '#lib/locations/linkPolicy.js'
 import { planLocationAdoption } from '#lib/locations/adoption.js'
 // SERVICES
@@ -212,7 +211,6 @@ export async function previewFeatureLocationAdoption(
   const plan = planLocationAdoption({
     heldGroups: protectedGroups,
     origin,
-    locked: customizedSections(association.overrides, location.facts.location),
     facts,
     location,
     candidate,

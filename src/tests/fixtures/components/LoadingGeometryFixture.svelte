@@ -12,7 +12,6 @@ import ScopedFeatureIndexSkeleton from '#lib/bits/patterns/resource/adminFeature
 import ResourceIndex from '#lib/bits/patterns/resource/resourceIndex/ResourceIndex.svelte'
 import IndexCard from '#lib/bits/patterns/cards/indexCard/IndexCard.svelte'
 import MapAddressConflict from '#lib/bits/patterns/forms/formFeatureAddress/MapAddressConflict.svelte'
-import RelocationPolicySection from '#lib/bits/patterns/forms/locationUpdatePolicy/RelocationPolicySection.svelte'
 import IntentChoiceCard from '#lib/bits/patterns/forms/featureIntent/IntentChoiceCard.svelte'
 import MessagingAccountCard from '#lib/bits/patterns/messaging/MessagingAccountCard.svelte'
 // ENUMS
@@ -104,14 +103,7 @@ function next(): void {
   {/if}
 </div>
 {#snippet content()}
-  {#if kind === 'policy'}
-    <RelocationPolicySection
-      value="review"
-      isEditing
-      saving={stage === 0}
-      onValueChange={() => {}}
-    />
-  {:else if kind === 'account'}
+  {#if kind === 'account'}
     <div class="flex flex-wrap gap-4">
       {#each ['whatsapp', 'telegram'] as platform}
         <MessagingAccountCard

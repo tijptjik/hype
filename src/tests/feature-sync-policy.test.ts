@@ -41,23 +41,25 @@ it('projects effective policy through persisted ancestry without crossing projec
     expect(await getFeatureSyncPolicy(db, 'f', 'p')).toMatchObject({
       source: 'default',
       policy: DEFAULT_PROJECT_LOCATION_POLICY,
-      layerRelocation: 'fixed',
       definition: null,
-      layerDefinition: {
-        kind: 'layer',
-        id: 'l',
-        i18n: { en: { name: 'Closed bookstores' } },
-      },
     })
     const defaults = await getFeatureSyncPolicy(db, 'f', 'p')
     if (!defaults) throw new Error('Missing default policy')
     expect(locationRulesForOrigin(defaults.policy, 'community')).toMatchObject({
-      acceptMissing: true,
-      relocation: 'follow',
+      establishment: 'follow',
+      address: 'follow',
+      unit: 'follow',
+      coordinates: { mode: 'follow' },
+      communications: 'replace',
     })
-    expect(
-      locationRulesForOrigin(defaults.policy, 'saanseoi').acceptMissing,
-    ).toBeUndefined()
+    expect(locationRulesForOrigin(defaults.policy, 'saanseoi')).toMatchObject({
+      establishment: 'review',
+      address: 'review',
+      unit: 'review',
+      coordinates: { mode: 'review' },
+      communications: 'follow',
+    })
+    expect(defaults.policy).not.toHaveProperty('acceptMissing')
     expect(locationRulesForOrigin(defaults.policy, 'community')).not.toHaveProperty(
       'acceptUnresolved',
     )
@@ -65,12 +67,10 @@ it('projects effective policy through persisted ancestry without crossing projec
       ...DEFAULT_PROJECT_LOCATION_POLICY,
       address: 'follow',
       community: {
-        acceptMissing: false,
         coordinates: { mode: 'review' },
         address: 'review',
         unit: 'review',
         establishment: 'review',
-        relocation: 'review',
         communications: 'review',
       },
     }
@@ -94,7 +94,7 @@ it('projects effective policy through persisted ancestry without crossing projec
       locationRulesForOrigin(organisation.policy, 'community').communications,
     ).toBe('review')
     expect(locationRulesForOrigin(organisation.policy, 'community')).toMatchObject({
-      acceptMissing: false,
+      communications: 'review',
     })
     sqlite
       .prepare('UPDATE project SET locationPolicy=?')

@@ -55,7 +55,7 @@ const evidence = {
 
 describe('project-controlled Location adoption', () => {
   test('different projects independently hold or accept the same correction', () => {
-    expect(evaluateLocationAdoption(evidence).location).toBe('adopt')
+    expect(evaluateLocationAdoption(evidence).location).toBe('review')
     const result = evaluateLocationAdoption(evidence, {
       ...DEFAULT_PROJECT_LOCATION_POLICY,
       coordinates: { mode: 'withinDistance', maxMetres: 15 },

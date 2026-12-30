@@ -6,7 +6,6 @@ import { locationRulesForOrigin, ProjectLocationPolicySchema } from './model'
 import { incomingOverrides, projectIncoming } from './linkPolicy'
 import { SHARED_CONTACT_FIELDS } from './sharedCorrection'
 import { CURATION_IDENTITY_FIELDS } from './curationIdentity'
-import { fillsMissingLocationValue } from './missingValue'
 import { equalLocationValue } from './baseline'
 import { evaluateLocationAdoption } from './policy'
 import { resolveFeatureLocation } from './resolve'
@@ -173,7 +172,6 @@ export function planLocationAdoption(input: {
   overrides: FeatureLocationOverrides
   policy: unknown
   heldGroups?: ReadonlySet<'facts' | 'location'>
-  locked?: readonly string[]
   candidateOverrides?: FeatureLocationOverrides
 }): LocationAdoptionPlan {
   const { facts, location, candidate } = input
@@ -248,55 +246,7 @@ export function planLocationAdoption(input: {
   )
     blockers.push('source-phone-omissions')
   const comparison: LocationChangeEvidence = {
-    locked: input.locked,
     origin: input.origin ?? (candidate.origin === 'local' ? 'community' : 'saanseoi'),
-    missing: {
-      establishment:
-        (['names', 'brands', ...CURATION_IDENTITY_FIELDS] as const).every(field => {
-          return (
-            equalLocationValue(effectiveBefore[field], effectiveCandidate[field]) ||
-            (!overrides[field] &&
-              fillsMissingLocationValue(
-                effectiveBefore[field],
-                effectiveCandidate[field],
-              ))
-          )
-        }) &&
-        equalLocationValue(oldFacts.entity, next.entity) &&
-        equalLocationValue(effectiveBefore.footprint, effectiveCandidate.footprint),
-      communications: SHARED_CONTACT_FIELDS.every(field => {
-        return (
-          equalLocationValue(effectiveBefore[field], effectiveCandidate[field]) ||
-          (!overrides[field] &&
-            fillsMissingLocationValue(
-              effectiveBefore[field],
-              effectiveCandidate[field],
-            ))
-        )
-      }),
-      unit:
-        (input.locked
-          ? !input.locked.includes('unit')
-          : !overrides.location ||
-            overrides.location.mode === 'inherit' ||
-            (overrides.location.mode === 'override' &&
-              overrides.location.scope === 'geometry')) &&
-        fillsMissingLocationValue(
-          unitContent(comparedBefore.address),
-          unitContent(comparedAfter.address),
-        ),
-      address:
-        (input.locked
-          ? !input.locked.includes('address')
-          : !overrides.location ||
-            overrides.location.mode === 'inherit' ||
-            (overrides.location.mode === 'override' &&
-              overrides.location.scope === 'geometry')) &&
-        fillsMissingLocationValue(
-          addressContent(comparedBefore.address),
-          addressContent(comparedAfter.address),
-        ),
-    },
     communicationsChanged: SHARED_CONTACT_FIELDS.some(
       field =>
         !equalLocationValue(

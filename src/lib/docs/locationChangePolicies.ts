@@ -23,10 +23,8 @@ export const locationChangeFlow = `flowchart TD
   U[New SaanSeoi evidence] --> E[Apply source-specific field policy]
   D --> E
   E -->|Ignore| S[Retain accepted evidence]
-  E -->|Review| Q{Eligible to fill an empty section?}
+  E -->|Review| W[Review; current values stay visible]
   E -->|Update or Replace| V{Evidence valid and dependencies complete?}
-  Q -->|Yes| V
-  Q -->|No| W[Review; current values stay visible]
   V -->|No| W
   V -->|Yes| R[Update preserves overrides. Replace clears affected overrides]
   W -->|Accept| V

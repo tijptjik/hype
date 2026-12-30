@@ -132,7 +132,7 @@ const facts = {
 }
 
 describe('project Location settings persistence', () => {
-  it('defaults to review and rejects stale initial and subsequent saves', async () => {
+  it('uses Hype defaults and rejects stale initial and subsequent saves', async () => {
     const { db } = setup()
     expect(await getProjectLocationSettings(db, 'p')).toEqual({
       policy: DEFAULT_PROJECT_LOCATION_POLICY,
@@ -3681,7 +3681,7 @@ describe('persisted Location adoption preview', () => {
 })
 
 describe('atomic source group application', () => {
-  async function fixture(automaticLocation = false) {
+  async function fixture(automaticLocation = false, ignoreContacts = false) {
     const { db, sqlite, binding } = setup()
     const { getTableColumns } = await import('drizzle-orm')
     const { feature, featureI18n } = await import('#lib/db/schema/feature.js')
@@ -3778,7 +3778,22 @@ describe('atomic source group application', () => {
       },
     }
     const next = await persistSaanSeoiPlace(db, nextSource)
-    if (automaticLocation)
+    if (ignoreContacts)
+      sqlite.prepare("UPDATE project SET locationPolicy=? WHERE id='p'").run(
+        JSON.stringify({
+          ...DEFAULT_PROJECT_LOCATION_POLICY,
+          coordinates: { mode: 'follow' },
+          communications: 'fixed',
+        }),
+      )
+    else if (!automaticLocation)
+      sqlite.prepare("UPDATE project SET locationPolicy=? WHERE id='p'").run(
+        JSON.stringify({
+          ...DEFAULT_PROJECT_LOCATION_POLICY,
+          coordinates: { mode: 'review' },
+        }),
+      )
+    if (automaticLocation && !ignoreContacts)
       await saveProjectLocationSettings(
         db,
         'p',
@@ -3809,6 +3824,22 @@ describe('atomic source group application', () => {
     }
     return { db, sqlite, binding, input, first, next, nextSource }
   }
+
+  it('keeps an ignored inherited phone after a mixed adoption and reload', async () => {
+    const { db, input, first, next } = await fixture(true, true)
+    const result = await adoptRefreshedLocationForFeature(db, {
+      featureId: input.featureId,
+      projectId: input.projectId,
+      locationId: first.locationId,
+      candidateRevisionId: next.revisionId,
+      guard: sql`1`,
+    })
+    expect(result).toMatchObject({ status: 'processed', geometryChanged: true })
+    const accepted = await getAcceptedFeatureLocation(db, 'f', 'p')
+    expect(accepted?.effective.phoneNumber).toEqual(facts.phoneNumber)
+    expect(accepted?.effective.location?.geometry.coordinates[0]).toBeCloseTo(114.18)
+    expect(accepted?.factsRevisionId).toBe(next.revisionId)
+  })
 
   it('records policy-approved adoption and its source decision in one Feature revision transaction', async () => {
     const f = await fixture(true)
@@ -6203,9 +6234,16 @@ describe('Organisation-wide Location corrections', () => {
         ],
       },
     }
-    sqlite
-      .prepare("UPDATE project SET locationPolicy=? WHERE id='other'")
-      .run(JSON.stringify({ ...DEFAULT_PROJECT_LOCATION_POLICY, sameSources: true }))
+    sqlite.prepare("UPDATE project SET locationPolicy=? WHERE id='other'").run(
+      JSON.stringify({
+        ...DEFAULT_PROJECT_LOCATION_POLICY,
+        establishment: 'review',
+        coordinates: { mode: 'review' },
+        address: 'review',
+        unit: 'review',
+        sameSources: true,
+      }),
+    )
     await link('g', 'other')
     const correction = await updateLocalLocationAddress(db, {
       allowSharedBaseline: true,
@@ -6353,9 +6391,16 @@ describe('Organisation-wide Location corrections', () => {
   it('reuses corrections across Projects and lets Project policy hold or adopt revisions', async () => {
     const { db, sqlite, local, link } = await fixture()
     await link('f', 'p')
-    sqlite
-      .prepare("UPDATE project SET locationPolicy=? WHERE id='other'")
-      .run(JSON.stringify({ ...DEFAULT_PROJECT_LOCATION_POLICY, sameSources: true }))
+    sqlite.prepare("UPDATE project SET locationPolicy=? WHERE id='other'").run(
+      JSON.stringify({
+        ...DEFAULT_PROJECT_LOCATION_POLICY,
+        establishment: 'review',
+        coordinates: { mode: 'review' },
+        address: 'review',
+        unit: 'review',
+        sameSources: true,
+      }),
+    )
     await link('g', 'other')
     const correction = await updateLocalLocationAddress(db, {
       allowSharedBaseline: true,

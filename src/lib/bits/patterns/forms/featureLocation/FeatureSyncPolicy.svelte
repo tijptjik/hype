@@ -33,7 +33,6 @@ import ReviewIcon from 'virtual:icons/lucide/clipboard-check'
 import KeepIcon from 'virtual:icons/lucide/ban'
 import ReplaceIcon from 'virtual:icons/lucide/replace'
 import DistanceIcon from 'virtual:icons/lucide/ruler'
-import DisabledIcon from 'virtual:icons/lucide/minus'
 // DOMAIN
 import { locationRulesForOrigin } from '#lib/locations/model.js'
 import { resolveContentField } from '#lib/i18n/automatic.js'
@@ -58,8 +57,7 @@ let {
   onSourceUpdate?: () => Promise<void>
 } = $props()
 let open = $state(false)
-const uid = $props.id()
-let helpKey = $state<keyof LinkChoices>()
+let sourceHelp = $state<LinkOrigin>()
 let editing = $state(false)
 let saving = $state(false)
 let failure = $state('')
@@ -76,7 +74,7 @@ const origins = ['saanseoi', 'community'] as const
 /** Keep the top of the panel below the trigger even on a narrow screen. */
 async function toggle(next: boolean): Promise<void> {
   if (saving) return
-  helpKey = undefined
+  sourceHelp = undefined
   open = next
   editing = false
   failure = ''
@@ -96,7 +94,7 @@ async function toggle(next: boolean): Promise<void> {
   await tick()
   panel?.scrollTo?.(0, 0)
 }
-/** Omitted cells continue to follow the live ancestor, including explicit false defaults. */
+/** Omitted cells continue to follow the live ancestor. */
 function setCell(
   origin: LinkOrigin,
   key: keyof LinkChoices,
@@ -204,8 +202,8 @@ function ruleIcon(
           : AcceptIcon
 }
 const actions = $derived([
+  { rule: 'replace', help: m.link_policy_replace_help({ effect: '|' }) },
   { rule: 'follow', help: m.link_policy_update_help() },
-  { rule: 'replace', help: m.link_policy_replace_help() },
   { rule: 'review', help: m.link_policy_review_help() },
   { rule: 'fixed', help: m.link_policy_ignore_help() },
 ] as const)
@@ -216,23 +214,12 @@ const rows = $derived([
   { key: 'unit', label: m.location_policy_unit() },
   { key: 'coordinates', label: m.location_policy_coordinates() },
   { key: 'communications', label: m.location_communications() },
-  {
-    key: 'acceptMissing',
-    label: m.location_sync_policy_missing(),
-    help: m.location_sync_policy_missing_help(),
-  },
-  {
-    key: 'relocation',
-    label: m.location_policy_relocation(),
-    help: m.location_policy_relocation_help(),
-  },
 ] as const)
-/** Describe switches and distance thresholds as well as ordinary rules. */
+/** Describe distance thresholds as well as ordinary rules. */
 function describeChoice(
   key: keyof LinkChoices,
   choice: LinkChoices[keyof LinkChoices],
 ): string {
-  if (key === 'acceptMissing') return choice ? m.yes() : m.no()
   if (typeof choice === 'object')
     return choice.mode === 'withinDistance'
       ? m.location_sync_policy_distance({ metres: choice.maxMetres })
@@ -369,7 +356,16 @@ function describeChoice(
                       />
                       {describeRule(action.rule)}
                     </dt>
-                    <dd class="min-w-0">{action.help}</dd>
+                    <dd class="min-w-0">
+                      {#if action.rule === 'replace'}
+                        {@const parts = action.help.split('|')}
+                        {parts[0]}<strong
+                          >{m.link_policy_replace_effect()}</strong
+                        >{parts[1]}
+                      {:else}
+                        {action.help}
+                      {/if}
+                    </dd>
                   {/each}
                 </dl>
               </div>
@@ -393,13 +389,29 @@ function describeChoice(
                 {#each origins as origin (origin)}
                   {@const upstream = origin === 'saanseoi'}
                   {@const sourceName = upstream
-                    ? m.link_policy_imports()
-                    : m.link_policy_edits()}
+                    ? 'SaanSeoi'
+                    : m.location_visibility_shared()}
                   <div class="@min-[35rem]:first:col-start-2">
                     <SimpleTooltip
-                      triggerProps={{ role: 'button', 'aria-label': sourceName }}
+                      open={sourceHelp === origin}
+                      onOpenChange={visible => {
+                        if (visible) sourceHelp = origin
+                        else if (sourceHelp === origin) sourceHelp = undefined
+                      }}
+                      triggerProps={{
+                        role: 'button',
+                        'aria-label': sourceName,
+                        openDelay: 300,
+                        onfocus: event => {
+                          if (event.currentTarget.matches(':focus-visible'))
+                            sourceHelp = origin
+                        },
+                        onblur: () => {
+                          if (sourceHelp === origin) sourceHelp = undefined
+                        },
+                      }}
                       triggerClass="inline-flex min-h-8 cursor-help items-center justify-center gap-1.5 rounded-md hover:text-primary focus-visible:outline-primary focus-visible:outline-2"
-                      contentClass="max-w-64 text-left text-sm"
+                      contentClass="z-[130]! max-w-64 text-left text-sm"
                     >
                       {#snippet trigger()}
                         {#if upstream}
@@ -420,14 +432,12 @@ function describeChoice(
                 {/each}
               </div>
               {#each rows as row, index (row.key)}
-                {#if index === 0 || index === 5}
+                {#if index === 0}
                   <h4
                     class="bg-muted/40 px-2 py-1.5 text-xs font-semibold"
-                    data-sync-policy-group={index === 0 ? 'sections' : 'special'}
+                    data-sync-policy-group="sections"
                   >
-                    {index === 0
-                      ? m.location_sync_policy_sections()
-                      : m.location_sync_policy_special()}
+                    {m.location_sync_policy_sections()}
                   </h4>
                 {/if}
                 <div
@@ -446,35 +456,7 @@ function describeChoice(
                   <div
                     class="col-span-2 pl-2 text-left font-medium @min-[35rem]:col-span-1"
                   >
-                    <span data-policy-label={index < 5 ? 'sections' : 'special'}
-                      >{row.label}</span
-                    >
-                    {#if 'help' in row}
-                      {@const helpId = uid + '-' + row.key}
-                      <button
-                        type="button"
-                        class="text-muted-foreground hover:text-primary focus-visible:outline-primary inline-grid size-6 place-items-center rounded-full align-middle focus-visible:outline-2"
-                        data-policy-help={row.key}
-                        aria-label={m.these_helpful_moose_bend() + ' · ' + row.label}
-                        aria-expanded={helpKey === row.key}
-                        aria-controls={helpId}
-                        onclick={() =>
-                          (helpKey = helpKey === row.key ? undefined : row.key)}
-                      >
-                        <span
-                          aria-hidden="true"
-                          class="grid size-4 place-items-center rounded-full border border-current text-xs leading-none"
-                          >?</span
-                        >
-                      </button>
-                      <p
-                        id={helpId}
-                        hidden={helpKey !== row.key}
-                        class="text-muted-foreground mt-1 text-xs font-normal"
-                      >
-                        {row.help}
-                      </p>
-                    {/if}
+                    <span data-policy-label="sections">{row.label}</span>
                     {#if value.link?.customized.includes(row.key)}
                       <span class="text-primary block text-xs" data-link-local={row.key}
                         >{m.link_policy_held()}</span
@@ -488,12 +470,7 @@ function describeChoice(
                     {@const effective = choice ?? base}
                     {@const mode =
                       typeof effective === 'object' ? effective.mode : effective}
-                    {@const Icon =
-                      key === 'acceptMissing'
-                        ? mode
-                          ? AcceptIcon
-                          : DisabledIcon
-                        : ruleIcon(typeof mode === 'string' ? mode : undefined)}
+                    {@const Icon = ruleIcon(mode)}
                     {@const label =
                       (origin === 'community'
                         ? m.location_visibility_shared()
@@ -509,118 +486,97 @@ function describeChoice(
                     >
                       <div class="flex min-w-0 items-center justify-center gap-1.5">
                         {#if editing}
-                          {#if key === 'acceptMissing'}
-                            <span class="min-w-0 text-xs">
-                              {describeChoice(key, effective)}
-                            </span>
-                            <button
-                              type="button"
-                              role="switch"
-                              aria-label={label}
-                              aria-checked={Boolean(effective)}
-                              disabled={saving}
-                              class="bg-muted aria-checked:bg-primary relative h-6 w-11 shrink-0 rounded-full"
-                              onclick={() => setCell(origin, key, !effective)}
-                            >
+                          {@const inherited = describeChoice(key, base)}
+                          {@const items = [
+                            {
+                              value: 'default',
+                              label: `${m.link_policy_inherit()} ${inherited}`,
+                            },
+                            ...actions.map(({ rule }) => ({
+                              value: rule,
+                              label: describeRule(rule),
+                            })),
+                            ...(key === 'coordinates'
+                              ? [
+                                  {
+                                    value: 'withinDistance',
+                                    label: m.link_policy_limit(),
+                                  },
+                                ]
+                              : []),
+                          ]}
+                          {@const selected =
+                            choice === undefined ? 'default' : String(mode)}
+                          <Select
+                            {items}
+                            value={selected}
+                            disabled={saving}
+                            triggerAttrs={{
+                              'aria-label': label,
+                              'data-policy-action': selected,
+                            }}
+                            triggerClass="min-w-0 flex-1 h-auto! min-h-10 px-1.5! py-1.5 text-xs! hover:border-primary/50! [&>span]:pl-0! [&>span]:whitespace-normal!"
+                            contentClass="bits-theme z-[130]! w-64 max-w-[calc(100vw-2rem)] [&_[role=option]]:h-auto! [&_[role=option]]:min-h-10 [&_[role=option]]:py-2"
+                            onValueChange={next => {
+                              if (next === 'default') setCell(origin, key, undefined)
+                              else if (
+                                next === 'withinDistance' &&
+                                key === 'coordinates'
+                              )
+                                setCell(origin, key, {
+                                  mode: 'withinDistance',
+                                  maxMetres:
+                                    typeof base === 'object' &&
+                                    base.mode === 'withinDistance'
+                                      ? base.maxMetres
+                                      : 50,
+                                })
+                              else if (
+                                next === 'follow' ||
+                                next === 'replace' ||
+                                next === 'review' ||
+                                next === 'fixed'
+                              )
+                                setCell(
+                                  origin,
+                                  key,
+                                  key === 'coordinates' ? { mode: next } : next,
+                                )
+                            }}
+                          >
+                            {#snippet itemLabel(option)}
+                              {@const inheritedOption = option === 'default'}
+                              {@const baseMode =
+                                typeof base === 'object' ? base.mode : base}
+                              {@const ActionIcon = ruleIcon(
+                                inheritedOption
+                                  ? typeof baseMode === 'string'
+                                    ? baseMode
+                                    : undefined
+                                  : option,
+                              )}
                               <span
-                                class="absolute top-1 left-1 size-4 rounded-full bg-white shadow transition-transform"
-                                class:translate-x-5={Boolean(effective)}
-                              ></span>
-                            </button>
-                          {:else}
-                            {@const inherited = describeChoice(key, base)}
-                            {@const items = [
-                              {
-                                value: 'default',
-                                label: `${m.link_policy_inherit()} ${inherited}`,
-                              },
-                              ...actions.map(({ rule }) => ({
-                                value: rule,
-                                label: describeRule(rule),
-                              })),
-                              ...(key === 'coordinates'
-                                ? [
-                                    {
-                                      value: 'withinDistance',
-                                      label: m.link_policy_limit(),
-                                    },
-                                  ]
-                                : []),
-                            ]}
-                            {@const selected =
-                              choice === undefined ? 'default' : String(mode)}
-                            <Select
-                              {items}
-                              value={selected}
-                              disabled={saving}
-                              triggerAttrs={{
-                                'aria-label': label,
-                                'data-policy-action': selected,
-                              }}
-                              triggerClass="min-w-0 flex-1 h-auto! min-h-10 px-1.5! py-1.5 text-xs! hover:border-primary/50! [&>span]:pl-0! [&>span]:whitespace-normal!"
-                              contentClass="bits-theme z-[130]! w-64 max-w-[calc(100vw-2rem)] [&_[role=option]]:h-auto! [&_[role=option]]:min-h-10 [&_[role=option]]:py-2"
-                              onValueChange={next => {
-                                if (next === 'default') setCell(origin, key, undefined)
-                                else if (
-                                  next === 'withinDistance' &&
-                                  key === 'coordinates'
-                                )
-                                  setCell(origin, key, {
-                                    mode: 'withinDistance',
-                                    maxMetres:
-                                      typeof base === 'object' &&
-                                      base.mode === 'withinDistance'
-                                        ? base.maxMetres
-                                        : 50,
-                                  })
-                                else if (
-                                  next === 'follow' ||
-                                  next === 'replace' ||
-                                  next === 'review' ||
-                                  next === 'fixed'
-                                )
-                                  setCell(
-                                    origin,
-                                    key,
-                                    key === 'coordinates' ? { mode: next } : next,
-                                  )
-                              }}
-                            >
-                              {#snippet itemLabel(option)}
-                                {@const inheritedOption = option === 'default'}
-                                {@const baseMode =
-                                  typeof base === 'object' ? base.mode : base}
-                                {@const ActionIcon = ruleIcon(
-                                  inheritedOption
-                                    ? typeof baseMode === 'string'
-                                      ? baseMode
-                                      : undefined
-                                    : option,
-                                )}
-                                <span
-                                  class="flex flex-wrap items-center gap-x-1 gap-y-0.5 text-left leading-tight"
-                                >
-                                  {#if inheritedOption}
-                                    <span class="text-muted-foreground"
-                                      >{m.link_policy_inherit()}</span
-                                    >
-                                  {/if}
-                                  <span
-                                    class="inline-flex min-w-0 items-center gap-1 font-medium whitespace-normal"
+                                class="flex flex-wrap items-center gap-x-1 gap-y-0.5 text-left leading-tight"
+                              >
+                                {#if inheritedOption}
+                                  <span class="text-muted-foreground"
+                                    >{m.link_policy_inherit()}</span
                                   >
-                                    <ActionIcon
-                                      class="text-primary size-3.5 shrink-0"
-                                      aria-hidden="true"
-                                    />
-                                    {inheritedOption
-                                      ? inherited
-                                      : items.find(item => item.value === option)
-                                          ?.label}
-                                  </span>
+                                {/if}
+                                <span
+                                  class="inline-flex min-w-0 items-center gap-1 font-medium whitespace-normal"
+                                >
+                                  <ActionIcon
+                                    class="text-primary size-3.5 shrink-0"
+                                    aria-hidden="true"
+                                  />
+                                  {inheritedOption
+                                    ? inherited
+                                    : items.find(item => item.value === option)?.label}
                                 </span>
-                              {/snippet}
-                            </Select>
-                          {/if}
+                              </span>
+                            {/snippet}
+                          </Select>
                         {:else}
                           <Icon class="size-4 shrink-0" aria-hidden="true" /><span
                             >{describeChoice(key, effective)}</span

@@ -70,10 +70,10 @@ import {
     Project policy overrides Organisation defaults. Data policies have no Layer
     override. SaanSeoi and community changes have separate rules; “Same policy for
     community changes” uses the SaanSeoi rules for both sources while preserving the
-    separate choices. A link can override either column. Hype defaults to Update for
-    SaanSeoi imports. Update preserves local overrides. Replace clears only overrides
-    for changed values. Resetting a policy restores inheritance. Resetting a local value
-    restores the shared value.
+    separate choices. A link can override either column. Hype reviews SaanSeoi imports
+    by default except for communications, which use Update. Update preserves local
+    overrides. Replace clears only overrides for changed values. Resetting a policy
+    restores inheritance. Resetting a local value restores the shared value.
   </p>
   <div class="my-6 overflow-x-auto">
     <table class="w-full text-left text-sm">
@@ -94,9 +94,9 @@ import {
             'Names, group, brand, format, branch, identifiers and existing taxonomy',
             'Update',
           ],
-          ['Address', 'Street address, building, floor and unit', 'Update'],
+          ['Street address', 'Street, building and tenancy changes', 'Update'],
+          ['Floor & unit', 'Floor and unit details', 'Update'],
           ['Map position', 'Marker coordinates', 'Update'],
-          ['Relocation', 'Business or venue move', 'Update'],
           ['Communications', 'Phone numbers, emails, websites and socials', 'Replace'],
         ] as row}
           <tr class="border-border border-b">
@@ -109,11 +109,12 @@ import {
     </table>
   </div>
   <p class="my-4 max-w-3xl">
-    “Fill empty sections” can supply missing content while preserving existing values
-    and explicit suppressions. A first address match follows the usual address, floor,
-    unit and marker rules. Filling an empty section still requires complete evidence and
-    cannot authorize a relocation or bypass marker review. Ignore keeps the current
-    value without queuing a review. Review keeps it visible until a decision is made.
+    Moves follow Street address even within one building. A floor, unit or marker change
+    requiring review holds the entire move. Distance limits still apply. Review also
+    applies to new details such as a block added to an existing street. A first address
+    match follows the usual address, floor, unit and marker rules. Ignore keeps the
+    current value without queuing a review. Review keeps it visible until a decision is
+    made.
   </p>
   <h3 class="mt-6 text-lg font-semibold">Separate flow: edits and acceptance</h3>
   <p class="my-4 max-w-3xl">

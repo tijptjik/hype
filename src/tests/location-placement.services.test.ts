@@ -50,6 +50,7 @@ async function setup(
   policy: 'follow' | 'fixed' | 'review' = 'review',
   hints = false,
   brands: import('#lib/locations/model.js').LocationBrand[] = [],
+  sameBuilding = false,
 ) {
   const s = setupLifecycleDatabase(true)
   s.sqlite.exec(
@@ -74,8 +75,9 @@ async function setup(
       ...DEFAULT_PROJECT_LOCATION_POLICY,
       // These placement tests deliberately apply one policy to both change sources.
       sameSources: true,
-      relocation: policy,
-      address: 'follow',
+      coordinates: { mode: 'follow' },
+      unit: 'follow',
+      address: policy,
     }),
   )
   s.sqlite.exec(
@@ -122,6 +124,7 @@ async function setup(
     ...emptyFeatureAddress(),
     ...(hints ? { accessHints: { en: 'Old entrance', 'zh-hant': '舊入口' } } : {}),
   }
+  if (sameBuilding) oldAddress.source.authored = structuredClone(content)
   s.sqlite
     .prepare(
       "UPDATE feature SET layerId='layer',organisationId='p',geometry=?,addressMeta=? WHERE id='f'",
@@ -505,7 +508,7 @@ describe('occupancy and canonical address acceptance', () => {
       }),
     ).toBeNull()
     s.sqlite.exec(
-      "UPDATE project SET locationPolicy=json_set(locationPolicy,'$.relocation','review'),locationPolicyRevision=locationPolicyRevision+1 WHERE id='p'",
+      "UPDATE project SET locationPolicy=json_set(locationPolicy,'$.address','review'),locationPolicyRevision=locationPolicyRevision+1 WHERE id='p'",
     )
     const p = await proposeLocationPlacement(s.db, {
       featureId: 'f',
@@ -514,6 +517,86 @@ describe('occupancy and canonical address acceptance', () => {
     })
     expect(p?.evidence.placement?.policy).toBe('review')
   })
+  it('skips a move atomically when a changed marker is ignored on this link', async () => {
+    const s = await setup('follow')
+    s.sqlite
+      .prepare("UPDATE featureLocation SET version='ignored-pin',acceptancePolicy=?")
+      .run(
+        JSON.stringify({
+          linkRules: {
+            community: { coordinates: { mode: 'fixed' }, relocation: 'follow' },
+          },
+        }),
+      )
+    expect(
+      await proposeLocationPlacement(s.db, {
+        featureId: 'f',
+        projectId: 'p',
+        occupancyRevisionId: 'move',
+      }),
+    ).toBeNull()
+    expect(
+      s.sqlite.prepare('SELECT occupancyRevisionId FROM featureLocation').get()
+        ?.occupancyRevisionId,
+    ).toBeNull()
+  })
+  it.each(['address', 'unit', 'marker', 'distance'] as const)(
+    'holds the whole same-building move for %s review',
+    async section => {
+      const s = await setup('follow', false, [], true)
+      const community = {
+        address: section === 'address' ? 'review' : 'follow',
+        unit: section === 'unit' ? 'review' : 'follow',
+        establishment: 'follow',
+        coordinates:
+          section === 'distance'
+            ? { mode: 'withinDistance', maxMetres: 5 }
+            : { mode: section === 'marker' ? 'review' : 'follow' },
+        acceptMissing: true,
+        relocation: 'follow',
+      }
+      s.sqlite.prepare('UPDATE project SET locationPolicy=?').run(
+        JSON.stringify({
+          ...DEFAULT_PROJECT_LOCATION_POLICY,
+          address: 'fixed',
+          community,
+        }),
+      )
+      if (section === 'unit')
+        s.sqlite.exec(
+          `UPDATE feature SET addressMeta=json_set(addressMeta,'$.address.source.authored.unit',json('{"unitType":"S","unitRef":"2","floorType":"X","floorRef":"","unitPortion":null}'))`,
+        )
+      if (section === 'address')
+        s.sqlite.exec(
+          "UPDATE feature SET geometry=json_set(geometry,'$.coordinates',json('[114.1,22.1]'))",
+        )
+      const before = s.sqlite.prepare('SELECT geometry,addressMeta FROM feature').get()
+      const p = required(
+        await proposeLocationPlacement(s.db, {
+          featureId: 'f',
+          projectId: 'p',
+          occupancyRevisionId: 'move',
+        }),
+      )
+      expect(p.evidence.placement?.policy).toBe('review')
+      expect(p.evidence.plan.decision.location).toBe('review')
+      expect(
+        (
+          await reconcileLocationPlacements(s.db, {
+            locationId: 'shop',
+            actorId: 'worker',
+          })
+        ).applied,
+      ).toBe(0)
+      expect(
+        s.sqlite.prepare('SELECT geometry,addressMeta FROM feature').get(),
+      ).toEqual(before)
+      expect(
+        s.sqlite.prepare('SELECT occupancyRevisionId FROM featureLocation').get()
+          ?.occupancyRevisionId,
+      ).toBeNull()
+    },
+  )
   it('follows new community moves but leaves previously assessed reviews pending', async () => {
     const s = await setup()
     const pending = required(
@@ -587,7 +670,7 @@ describe('occupancy and canonical address acceptance', () => {
     )
     s.sqlite
       .prepare('UPDATE project SET locationPolicy=?,locationPolicyRevision=1')
-      .run(JSON.stringify({ ...DEFAULT_PROJECT_LOCATION_POLICY, relocation: 'follow' }))
+      .run(JSON.stringify({ ...DEFAULT_PROJECT_LOCATION_POLICY, address: 'follow' }))
     expect(
       (
         await reconcileLocationPlacements(s.db, {

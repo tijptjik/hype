@@ -83,8 +83,6 @@ import {
   publishLayer,
 } from '#lib/api/layer.remote.js'
 import { getProjects } from '#lib/api/project.remote.js'
-import { getLayerRelocationPolicy } from '#lib/api/layerLocationPolicy.remote.js'
-import LayerRelocationPolicyPanel from '#lib/bits/patterns/forms/locationUpdatePolicy/LayerRelocationPolicyPanel.svelte'
 import PolicySelect from '#lib/bits/patterns/forms/locationUpdatePolicy/PolicySelect.svelte'
 import { getProjectProperties } from '#lib/api/property.remote.js'
 import {
@@ -530,9 +528,6 @@ const configuredLayerForm = configureForm<LayerRemoteFormInput>(() => ({
 
       const refreshed = await refreshLayer()
       commitSettledLayerState(refreshed)
-      if (success && data.data?.relocationUpdatePolicy && refreshed?.data?.id) {
-        await getLayerRelocationPolicy({ layerId: refreshed.data.id }).refresh()
-      }
       if (refreshed?.data) {
         formCtx.form.fields.set(toLayerFormInput(refreshed.data))
       }
@@ -562,36 +557,6 @@ const defaultVisibleInputAttrs = $derived(
 function onDefaultVisibleChange(value: boolean): void {
   updateFormData(formDataUpdater, data => {
     data.isDefaultVisible = value
-    return data
-  })
-  revalidateAfterProgrammaticChange()
-}
-
-const stagedRelocationPolicy = $derived.by(() => {
-  const value = formCtx.form.fields.value().data?.relocationUpdatePolicy
-  return typeof value === 'string' ? value : undefined
-})
-
-/**
- * Register the optional relocation draft on the existing Layer remote form.
- * @returns Native hidden input attributes for the JSON transport.
- */
-function hiddenRelocationPolicyAttrs(): Record<string, unknown> {
-  const { as } = formCtx.form.fields.data.relocationUpdatePolicy as unknown as {
-    as(type: 'hidden', value: string): Record<string, unknown>
-  }
-  return as('hidden', stagedRelocationPolicy ?? '')
-}
-
-/**
- * Stage the Layer override without persisting independently of other form edits.
- * @param value Revision-fenced policy JSON, or undefined to remove the draft.
- * @returns Nothing; the normal Layer save/cancel flow owns persistence.
- */
-function onRelocationPolicyChange(value: string | undefined): void {
-  updateFormData(formDataUpdater, data => {
-    if (value === undefined) delete data.relocationUpdatePolicy
-    else data.relocationUpdatePolicy = value
     return data
   })
   revalidateAfterProgrammaticChange()
@@ -1821,17 +1786,6 @@ $effect(() => {
             {/each}
           </div>
         </section>
-        {#if committedLayer?.data?.id}
-          {#key committedLayer.data.id}
-            <LayerRelocationPolicyPanel
-              layerId={committedLayer.data.id}
-              staged={stagedRelocationPolicy}
-              isEditing={isEditing && canEditLayerFields}
-              saving={formCtx.submitting}
-              onChange={onRelocationPolicyChange}
-            />
-          {/key}
-        {/if}
       </FormSurface>
     </Main.Facet>
     {#each ['allowFeatureDescriptions', 'locationBasedFeatureNames'] as key}
@@ -1844,9 +1798,6 @@ $effect(() => {
         >
       {/if}
     {/each}
-    {#if stagedRelocationPolicy}
-      <input {...hiddenRelocationPolicyAttrs()}>
-    {/if}
   </Main.Form>
   <Main.Facet
     isVisible={activeFacet === 'features'}

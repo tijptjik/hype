@@ -127,9 +127,9 @@ export const LocationChangeRulesSchema = z.strictObject({
   unit: LocationActionSchema,
   establishment: LocationActionSchema,
   communications: LocationActionSchema.optional(),
-  relocation: LocationActionSchema.default('follow'),
+  relocation: LocationActionSchema.optional(),
+  // Legacy records may contain either flag. Neither matching nor missing values exempt changes from review.
   acceptMissing: z.boolean().optional(),
-  // Legacy records may contain this flag. Matching never exempts a change from review.
   acceptUnresolved: z.boolean().optional(),
 })
 export type LocationChangeRules = z.infer<typeof LocationChangeRulesSchema>
@@ -142,10 +142,22 @@ export const ProjectLocationPolicySchema = LocationChangeRulesSchema.extend({
   discoveryRadiusMetres: z.number().int().min(50).max(1000).optional(),
   sameSources: z.boolean().optional(),
   community: LocationChangeRulesSchema.optional(),
-}).transform(({ acceptUnresolved: _legacy, community, ...policy }) => {
-  if (community) delete community.acceptUnresolved
-  return { ...policy, ...(community && { community }) }
-})
+}).transform(
+  ({
+    acceptUnresolved: _legacy,
+    acceptMissing: _missing,
+    relocation: _move,
+    community,
+    ...policy
+  }) => {
+    if (community) {
+      delete community.acceptUnresolved
+      delete community.acceptMissing
+      delete community.relocation
+    }
+    return { ...policy, ...(community && { community }) }
+  },
+)
 
 export type ProjectLocationPolicy = z.infer<typeof ProjectLocationPolicySchema>
 
@@ -156,26 +168,23 @@ export const DEFAULT_COMMUNITY_LOCATION_RULES: LocationChangeRules = {
   unit: 'follow',
   establishment: 'follow',
   communications: 'replace',
-  relocation: 'follow',
-  acceptMissing: true,
 }
 
-/** Unconfigured projects update inherited SaanSeoi values and retain local overrides. */
+/** SaanSeoi imports require review except for communications. */
 export const DEFAULT_PROJECT_LOCATION_POLICY: ProjectLocationPolicy = {
   version: 1,
-  coordinates: { mode: 'follow' },
-  address: 'follow',
-  unit: 'follow',
-  establishment: 'follow',
+  coordinates: { mode: 'review' },
+  address: 'review',
+  unit: 'review',
+  establishment: 'review',
   communications: 'follow',
-  relocation: 'follow',
 }
 
 /**
- * Resolve a Layer override before the Project's validated relocation default.
+ * Read historical Layer preferences for compatibility. Placement uses source address rules.
  * @param projectPolicy Persisted Project policy; null/absence uses Hype defaults.
  * @param layerPolicy Nullable Layer override; null/absence means inherit.
- * @returns The effective move rule.
+ * @returns Legacy Layer projection.
  * @remarks Resolving consent never applies a move or reopens a rejected candidate.
  */
 export function resolveRelocationPolicy(
@@ -186,7 +195,7 @@ export function resolveRelocationPolicy(
     projectPolicy ?? DEFAULT_PROJECT_LOCATION_POLICY,
   )
   return layerPolicy == null
-    ? policy.relocation
+    ? policy.address
     : RelocationPolicySchema.parse(layerPolicy)
 }
 

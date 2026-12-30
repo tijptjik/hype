@@ -50,7 +50,7 @@ try {
         exact: true,
       })
       await tooltip.locator('[data-sync-policy-source]').waitFor({ timeout: 30000 })
-      assert.equal(await tooltip.locator('[data-sync-policy-choice] svg').count(), 14)
+      assert.equal(await tooltip.locator('[data-sync-policy-choice] svg').count(), 10)
       assert.deepEqual(
         await tooltip.locator('[data-policy-label=sections]').allTextContents(),
         [
@@ -63,7 +63,7 @@ try {
       )
       assert.deepEqual(
         await tooltip.locator('[data-policy-label=special]').allTextContents(),
-        ['Fill empty sections', 'Business or venue moves'],
+        [],
       )
       assert.equal(
         await tooltip.locator('[data-sync-policy-layer-definition]').count(),
@@ -78,7 +78,7 @@ try {
       )
       assert.equal(
         await tooltip.getByText('Fill empty sections', { exact: true }).count(),
-        1,
+        0,
       )
       assert.equal(
         await tooltip
@@ -86,12 +86,6 @@ try {
           .count(),
         0,
       )
-      const help = tooltip.locator('[data-policy-help=acceptMissing]')
-      const explanation = tooltip.getByText(/Other update rules still apply/)
-      assert.equal(await explanation.isVisible(), false)
-      await help.click()
-      assert.equal(await explanation.isVisible(), true)
-      await help.click()
       assert.equal(
         await page.locator('.bits-dialog__overlay, .bits-dialog__content').count(),
         0,
@@ -161,25 +155,11 @@ try {
   }
   await page.getByRole('button', { name: 'Future update policy', exact: true }).click()
   await page.locator('[data-sync-policy-source]').waitFor()
-  const layerLink = page.locator('[data-sync-policy-layer-definition]')
-  if (await layerLink.count()) {
-    assert((await layerLink.textContent())?.trim())
-    assert.match(
-      (await layerLink.getAttribute('href')) ?? '',
-      /^\/admin\/layers\/[^/]+#advanced$/,
-    )
-    await layerLink.click()
-    await page
-      .getByRole('heading', { name: 'Business or venue moves', exact: true })
-      .waitFor({ timeout: 60000 })
-    assert.equal(new URL(page.url()).hash, '#advanced')
-    console.log('Layer definition link opens its relocation settings')
-  }
   // Admin deliberately blocks phone viewports; verify the same component in isolation.
   await page.route('**/src/lib/api/location.remote.ts*', route =>
     route.fulfill({
       contentType: 'text/javascript',
-      body: `export async function setFeatureLocationSyncPolicy(){throw Error("Read-only fixture")} export async function getFeatureLocationSyncPolicy(){return {source:'organisation',definition:{kind:'organisation',id:'o',i18n:{en:{name:'Cultural Foundation',nameGen:false,isAutomaticOnly:false}}},layerRelocation:null,policy:{version:1,coordinates:{mode:'withinDistance',maxMetres:25},address:'review',unit:'review',establishment:'review',relocation:'fixed',communications:'follow',sameSources:false,community:{acceptMissing:false,acceptUnresolved:false,coordinates:{mode:'withinDistance',maxMetres:25},address:'review',unit:'review',establishment:'review',relocation:'fixed',communications:'review'}}}}`,
+      body: `export async function setFeatureLocationSyncPolicy(){throw Error("Read-only fixture")} export async function getFeatureLocationSyncPolicy(){return {source:'organisation',definition:{kind:'organisation',id:'o',i18n:{en:{name:'Cultural Foundation',nameGen:false,isAutomaticOnly:false}}},layerRelocation:null,policy:{version:1,coordinates:{mode:'withinDistance',maxMetres:25},address:'review',unit:'review',establishment:'review',relocation:'fixed',communications:'follow',sameSources:false,community:{coordinates:{mode:'withinDistance',maxMetres:25},address:'review',unit:'review',establishment:'review',relocation:'fixed',communications:'review'}}}}`,
     }),
   )
   await page.route('**/__feature-sync-policy.html', route =>
@@ -211,7 +191,7 @@ try {
     await narrow.locator('[data-sync-policy-definition]').getAttribute('href'),
     '/admin/organisations/o#advanced',
   )
-  assert.equal(await narrow.locator('[data-sync-policy-choice] svg').count(), 14)
+  assert.equal(await narrow.locator('[data-sync-policy-choice] svg').count(), 10)
   assert.equal(await narrow.locator('[data-sync-policy-shared=false]').count(), 1)
   assert.equal(await narrow.locator('[data-sync-policy-shared=true]').count(), 6)
   assert.equal(

@@ -5,7 +5,6 @@ import {
   locationRulesForOrigin,
 } from '../lib/locations/model'
 import { evaluateLocationAdoption } from '../lib/locations/policy'
-import { fillsMissingLocationValue } from '../lib/locations/missingValue'
 import {
   createLocationFactsSnapshot,
   readLocationFacts,
@@ -53,17 +52,22 @@ describe('community Location policy', () => {
       location: 'adopt',
     })
     expect(
-      locationRulesForOrigin(DEFAULT_PROJECT_LOCATION_POLICY, 'community').relocation,
+      locationRulesForOrigin(DEFAULT_PROJECT_LOCATION_POLICY, 'community').address,
     ).toBe('follow')
     const upstream = evaluateLocationAdoption({ ...changed, origin: 'saanseoi' })
-    expect(upstream.reasons).toEqual([])
+    expect(upstream.reasons).toEqual([
+      'coordinates',
+      'address',
+      'unit',
+      'establishment',
+    ])
     expect(
       locationRulesForOrigin(DEFAULT_PROJECT_LOCATION_POLICY, 'community')
         .communications,
     ).toBe('replace')
     const tied = { ...DEFAULT_PROJECT_LOCATION_POLICY, sameSources: true }
     expect(evaluateLocationAdoption(changed, tied)).toEqual(upstream)
-    expect(locationRulesForOrigin(tied, 'community').relocation).toBe('follow')
+    expect(locationRulesForOrigin(tied, 'community').address).toBe('review')
   })
   test('allows independent communications review without holding geometry', () => {
     const { version: _, ...community } = DEFAULT_PROJECT_LOCATION_POLICY
@@ -92,6 +96,8 @@ describe('community Location policy', () => {
     const parsed = ProjectLocationPolicySchema.parse(input)
     expect(parsed).not.toHaveProperty('acceptUnresolved')
     expect(parsed.community).not.toHaveProperty('acceptUnresolved')
+    expect(parsed).not.toHaveProperty('acceptMissing')
+    expect(parsed.community).not.toHaveProperty('acceptMissing')
     for (const origin of ['community', 'saanseoi'] as const) {
       const match = {
         ...evidence,
@@ -107,9 +113,6 @@ describe('community Location policy', () => {
         'address',
         'unit',
       ])
-      expect(
-        evaluateLocationAdoption({ ...match, missing: { unit: true } }, input).reasons,
-      ).toEqual(['address'])
       const follow = { ...legacy, address: 'follow', unit: 'follow' }
       expect(
         evaluateLocationAdoption(match, { ...input, ...follow, community: follow })
@@ -117,28 +120,16 @@ describe('community Location policy', () => {
       ).toBe('adopt')
     }
   })
-  test('empty exception requires evidence and explicit consent', () => {
+  test('legacy empty-section consent cannot bypass review', () => {
     const { version: _, ...community } = DEFAULT_PROJECT_LOCATION_POLICY
     const policy = {
       ...DEFAULT_PROJECT_LOCATION_POLICY,
       community: { ...community, establishment: 'review', acceptMissing: true },
     }
     expect(
-      evaluateLocationAdoption(
-        { ...evidence, establishmentChanged: true, missing: { establishment: true } },
-        policy,
-      ).facts,
-    ).toBe('adopt')
-    expect(
       evaluateLocationAdoption({ ...evidence, establishmentChanged: true }, policy)
         .facts,
     ).toBe('review')
-    expect(fillsMissingLocationValue({ en: 'Shop' }, { en: 'Other', zh: '店' })).toBe(
-      false,
-    )
-    expect(fillsMissingLocationValue({ en: 'Shop' }, { en: 'Shop', zh: '店' })).toBe(
-      true,
-    )
   })
   test('branch survives immutable storage and independent overrides', () => {
     const facts = {
