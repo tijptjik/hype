@@ -353,3 +353,22 @@ The assessment view lists active sessions and their assessable records. Keep wri
 true, Reject writes false, and Clear restores the unassessed value. The decision belongs
 to the recorded Feature and saves an attributed revision. Assessment grants no session
 configuration, capture, archive or publication rights.
+
+## Global People profiles
+
+People have stable IDs independent of sign-in accounts. The contributing project
+supplies the custodian organisation at creation. Moving a project or reusing a profile
+does not transfer custody. Migration 0330 retains the original project as provenance.
+
+Organisation editors control **Permit others to edit our contributed people** in
+Advanced settings. The permission defaults to on. Editors of any active project can then
+edit shared profiles. When off, edit access is limited to the custodian's organisation
+owners, maintainers and owners of its active projects, and platform administrators. A
+scoped hub administrator alone cannot override that restriction. The server rechecks the
+policy and profile version in the write transaction.
+
+Project editors can reference published profiles even when profile editing is
+restricted. Unpublished profiles stay within the contributing project. Appearance roles,
+overrides, history and gallery permissions stay with the assigning project. Sharing a
+profile grants no access to the contributor's private email, unpublished portrait files
+or other project data.

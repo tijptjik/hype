@@ -14,6 +14,7 @@ import { ChatAppearanceSchema } from '#lib/messaging/appearance.js'
 /** Organisation-only settings use the normal form's authorization and revision guard. */
 export const OrganisationSettingsPatchSchema = ContentLocaleSettingsPatchSchema.extend({
   translationPromptOnce: z.boolean().optional(),
+  permitPeopleEdit: z.boolean().optional(),
   messagingAppearance: ChatAppearanceSchema.optional(),
   locationPolicy: ProjectLocationPolicySchema.nullable().optional(),
 })
@@ -58,6 +59,8 @@ export function toOrganisationSettingsForm(
   settings?: ContentLocaleSettings,
 ): OrganisationSettingsPatch {
   const patch: OrganisationSettingsPatch = toContentLocaleSettingsForm(settings)
+  if (typeof settings?.permitPeopleEdit === 'boolean')
+    patch.permitPeopleEdit = settings.permitPeopleEdit
   if (typeof settings?.translationPromptOnce === 'boolean')
     patch.translationPromptOnce = settings.translationPromptOnce
   const appearance = ChatAppearanceSchema.safeParse(settings?.messagingAppearance)
@@ -76,9 +79,15 @@ export function applyOrganisationSettingsPatch(
   current: ContentLocaleSettings | null | undefined,
   patch?: OrganisationSettingsPatch,
 ): ContentLocaleSettings {
-  const { messagingAppearance, locationPolicy, translationPromptOnce, ...locales } =
-    OrganisationSettingsPatchSchema.parse(patch ?? {})
+  const {
+    messagingAppearance,
+    locationPolicy,
+    translationPromptOnce,
+    permitPeopleEdit,
+    ...locales
+  } = OrganisationSettingsPatchSchema.parse(patch ?? {})
   const next = applyContentLocaleSettingsPatch(current, locales)
+  if (permitPeopleEdit !== undefined) next.permitPeopleEdit = permitPeopleEdit
   if (messagingAppearance !== undefined) next.messagingAppearance = messagingAppearance
   if (locationPolicy === null) delete next.locationPolicy
   else if (locationPolicy !== undefined)
