@@ -3311,7 +3311,7 @@ $effect(() => {
     >
       <FormSurface class={`${resourceTabsStyles} flex min-h-0 flex-1 flex-col`}>
         <!-- Empty fields fill the facet; populated fields retain trailing scroll clearance. -->
-        {#if isFieldsFacet && project?.data.id}
+        {#if isFieldsFacet && project?.data?.id}
           <PeopleFields projectId={project.data.id} />
         {/if}
         <FormFieldsSection

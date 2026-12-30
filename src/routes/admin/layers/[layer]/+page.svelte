@@ -1677,7 +1677,7 @@ $effect(() => {
       attrs={{ 'data-facet-id': 'fields' }}
     >
       <FormSurface>
-        {#if isFieldsFacet && layer?.data.id && layer.data.projectId}
+        {#if isFieldsFacet && layer?.data?.id && layer.data.projectId}
           <PeopleFields projectId={layer.data.projectId} layerId={layer.data.id} />
         {/if}
         <div class="grid grid-cols-1 lg:grid-cols-2">
