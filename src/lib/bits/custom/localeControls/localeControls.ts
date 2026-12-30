@@ -94,3 +94,18 @@ export function shortLocaleLabel(tag: string): string {
   if (normalized === 'ko') return '韓'
   return normalized.charAt(0).toUpperCase() + normalized.slice(1)
 }
+
+/** Order visible name translations without changing the user's stored picker order.
+ * @param tags Selected or visible language tags.
+ * @param current Current UI language, as a canonical content tag.
+ * @returns Current language first when present, preserving the remaining order.
+ */
+export function nameLocales<T extends string>(
+  tags: readonly T[],
+  current: string,
+): T[] {
+  return [
+    ...tags.filter(tag => tag === current),
+    ...tags.filter(tag => tag !== current),
+  ]
+}

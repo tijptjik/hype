@@ -14,7 +14,7 @@ let {
   header,
   locales,
   stored = [],
-  shortLabels = false,
+  integratedToolbar = false,
   editing,
   children,
 }: {
@@ -22,7 +22,7 @@ let {
   header?: Snippet<[Snippet]>
   locales: string[]
   stored?: string[]
-  shortLabels?: boolean
+  integratedToolbar?: boolean
   editing: boolean
   children: Snippet<[string[], boolean, string[]]>
 } = $props()
@@ -38,10 +38,14 @@ const shown = $derived(
 )
 </script>
 {#snippet controls()}
-  {#if !header || expanded}
+  {#if integratedToolbar || !header || expanded}
     <LocaleToolbar
-      alwaysExpanded={!!header}
-      {shortLabels}
+      alwaysExpanded={!!header && !integratedToolbar}
+      horizontal={integratedToolbar}
+      shortLabels={integratedToolbar}
+      class={integratedToolbar
+        ? 'max-w-full [&_[data-control-label]]:hidden @min-[520px]:[&_[data-control-label]]:inline'
+        : ''}
       selectedLocales={selected}
       visibleLocales={visible ?? selected}
       options={contentLocaleOptions(getLocaleKey())}

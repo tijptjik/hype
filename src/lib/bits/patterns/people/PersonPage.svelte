@@ -21,7 +21,6 @@ import { getAdminCtx } from '#lib/context/admin.svelte.js'
 import * as Main from '#lib/bits/custom/main/index.js'
 import FormSurface from '../forms/formSurface/FormSurface.svelte'
 import { FormFeatureSectionHeader } from '../forms/formFeatureSectionHeader/index.js'
-import FeatureLanguageToggle from '../forms/formFeatureFields/FeatureLanguageToggle.svelte'
 import { FEATURE_EDITOR_CONTENT_PAD_CLASS } from '../../../../routes/admin/features/[feature]/page.styles'
 
 import FieldLocales from '../forms/contentLocaleDefaults/FieldLocales.svelte'
@@ -269,32 +268,34 @@ async function save(): Promise<void> {
           {#if notice}
             <output class="block px-6 py-3 text-sm">{notice}</output>
           {/if}
-          <fieldset disabled={busy || processing} class="min-w-0">
+          <fieldset disabled={busy || processing} class="@container min-w-0">
             <FieldLocales
               locales={available}
               {stored}
-              shortLabels
+              integratedToolbar
               editing={editingProfile}
               bind:expanded
             >
               {#snippet header(controls)}
                 <FormFeatureSectionHeader
                   title="Profile"
-                  class="h-auto! [&>div:last-child]:max-w-[48vw]!"
+                  class="h-auto! grid-cols-[auto_auto_minmax(0,1fr)]! [&>div:last-child]:max-w-full!"
                 >
                   {#snippet left()}
                     <Person class="text-primary size-6" />
                   {/snippet}
                   {#snippet right()}
-                    <div class="flex min-w-0 flex-wrap items-center justify-end gap-2">
-                      {@render controls()}<FeatureLanguageToggle bind:expanded />
+                    <div
+                      class="flex w-full min-w-0 flex-col items-end justify-end gap-2 @min-[800px]:flex-row @min-[800px]:items-center"
+                    >
+                      {@render controls()}
                       {#if entry && contributor}
                         {@const PolicyIcon = entry.openEdit ? Unlock : Lock}
                         {@const explanation = entry.openEdit
                           ? m.people_edit_open()
                           : m.people_edit_restricted()}
                         <div
-                          class="border-border flex min-w-0 items-center gap-1 border-l pl-2"
+                          class="border-border flex min-w-0 shrink-0 items-center gap-1 border-l pl-2 @min-[800px]:max-w-1/2"
                         >
                           <span
                             class="text-muted-foreground min-w-0 text-right text-xs break-words whitespace-normal"

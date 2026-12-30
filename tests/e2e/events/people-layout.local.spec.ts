@@ -242,7 +242,7 @@ test('contributor policy, real cover and a name-only feature credit', async ({
   const chips = profile.locator('[data-locale-toolbar] [data-locale]')
   const labels = ['EN', '繁中', '简中']
   await expect(chips).toHaveText(labels)
-  const names = profile.locator('[data-appearance-field=name]')
+  const names = profile.locator('[data-appearance-field=name]:not([inert] *)')
   await expect(names).toHaveCount(2)
   await chips.first().click()
   await expect(chips.first()).toHaveAttribute('aria-pressed', 'false')

@@ -4,6 +4,7 @@ import UploadIcon from 'virtual:icons/lucide/image-plus'
 import HideIcon from 'virtual:icons/lucide/eye-off'
 // BITS
 import ProviderOriginalDot from '../forms/localLocationAddress/ProviderOriginalDot.svelte'
+import LocaleRow from '#lib/bits/custom/localeControls/LocaleRow.svelte'
 import AppearanceText from './AppearanceText.svelte'
 import AppearanceLabel from './AppearanceLabel.svelte'
 import AppearanceSocials from './AppearanceSocials.svelte'
@@ -38,6 +39,9 @@ let {
 } = $props()
 
 const primary = $derived(shared ? selectedLocales[0] : locales[0])
+const rows = $derived(
+  appearanceRows(person, patch, shared ? selectedLocales : locales, primary),
+)
 const labels = { name: 'Title and name', bio: 'Biography' }
 let root: HTMLDivElement
 const actionClass =
@@ -239,45 +243,52 @@ function paste(event: ClipboardEvent): void {
         />
       </div>
     {/if}
-    <div class="min-w-0 space-y-2">
-      {#each appearanceRows(person, patch, locales, primary) as row}
-        {@const language = shortLocaleLabel(row.locale)}
-        {@const label = labels[row.field] + (row.secondary ? ' · ' + language : '')}
-        <!-- Keep feature locale gutters aligned with Synopsis. Shared profiles use the portrait gap. -->
-        <div
-          class={[
-            'flex min-w-0 items-baseline text-sm leading-6',
-            !shared && 'pl-[15px]',
-          ]}
+    <div class="min-w-0">
+      {#each rows as row, index (row.field + ':' + row.locale)}
+        <LocaleRow
+          visible={locales.includes(row.locale)}
+          spaced={rows
+            .slice(0, index)
+            .some(previous => locales.includes(previous.locale))}
         >
-          {#if row.secondary}
-            <span
-              data-field-locale
-              class="text-muted-foreground w-12 shrink-0 pr-2 text-center font-mono text-xs leading-[22px]"
-              >{language}</span
-            >
-          {/if}
+          {@const language = shortLocaleLabel(row.locale)}
+          {@const label = labels[row.field] + (row.secondary ? ' · ' + language : '')}
+          <!-- Keep feature locale gutters aligned with Synopsis. Shared profiles use the portrait gap. -->
           <div
             class={[
-              'min-w-0 flex-1 py-1 break-words',
-              !shared && 'border border-transparent px-2',
+              'flex min-w-0 items-baseline text-sm leading-6',
+              !shared && 'pl-[15px]',
             ]}
-            data-appearance-value={row.locale}
-            data-appearance-field={row.field}
-            lang={row.locale}
           >
-            <p class={['whitespace-pre-wrap', row.field === 'name' && 'font-medium']}>
-              {row.value || labels[row.field] + ' hidden'}{#if row.changed}
-                <ProviderOriginalDot
-                  shared
-                  profile
-                  field={label}
-                  original={row.original}
-                />
-              {/if}
-            </p>
+            {#if row.secondary}
+              <span
+                data-field-locale
+                class="text-muted-foreground w-12 shrink-0 pr-2 text-center font-mono text-xs leading-[22px]"
+                >{language}</span
+              >
+            {/if}
+            <div
+              class={[
+                'min-w-0 flex-1 py-1 break-words',
+                !shared && 'border border-transparent px-2',
+              ]}
+              data-appearance-value={row.locale}
+              data-appearance-field={row.field}
+              lang={row.locale}
+            >
+              <p class={['whitespace-pre-wrap', row.field === 'name' && 'font-medium']}>
+                {row.value || labels[row.field] + ' hidden'}{#if row.changed}
+                  <ProviderOriginalDot
+                    shared
+                    profile
+                    field={label}
+                    original={row.original}
+                  />
+                {/if}
+              </p>
+            </div>
           </div>
-        </div>
+        </LocaleRow>
       {/each}
     </div>
     <AppearanceSocials {shared} {person} bind:patch {editing} />
