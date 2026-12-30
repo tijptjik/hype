@@ -65,12 +65,15 @@ def associate(db, rows, actor, namespace, verified):
         digest = row["digest"]
         key = verified[digest]
         require(key and key.endswith(digest), "Missing verification")
-        pid, raw, version, overrides = db.execute(
-            """SELECT p.id,p.profile,p.version,a.overrides FROM personAppearance a
-        JOIN person p ON p.projectId=a.projectId AND p.id=a.personId
+        pid, raw, version, overrides, origin = db.execute(
+            """SELECT p.id,p.profile,p.version,a.overrides,p.projectId FROM personAppearance a
+        JOIN person p ON p.id=a.personId
         WHERE a.projectId=? AND a.featureId=? AND a.role=?""",
             (PROJECT, row["featureId"], row["role"]),
         ).fetchone()
+        # A global credit does not authorize this project import to change its source.
+        if origin != PROJECT:
+            continue
         profile = json.loads(raw)
         names = json.loads(overrides).get("name", profile["name"])
         require(names and names.get("en") == row["name"], row["featureId"])
