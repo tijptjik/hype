@@ -14,7 +14,7 @@ test('task headers keep Info and review controls while Feature headers retain Ed
   expect(session.user.id).toBe('hype-local-agent-admin')
   for (const id of ['183b1edb-afec-4645-b978-c376154bd8cb', 'rEb4DujKLHXk']) {
     await page.goto(`/admin/tasks/${id}`, { waitUntil: 'domcontentloaded' })
-    await expect(button('Info')).toBeVisible({ timeout: 35000 })
+    await expect(button('Open task information')).toBeVisible({ timeout: 35000 })
     await expect(button('Edit')).toHaveCount(0)
     if (id === 'rEb4DujKLHXk') {
       for (const name of ['Reject', 'Resolve duplicate', 'Accept'])
