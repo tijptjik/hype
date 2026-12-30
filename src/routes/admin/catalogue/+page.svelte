@@ -1,4 +1,12 @@
 <script lang="ts">
+// COMPONENTS
+import {
+  pastedLogo,
+  prepareBrandLogo,
+} from '#lib/bits/patterns/forms/identityCatalogue/brandLogo.js'
+import BrandOptions from '#lib/bits/patterns/forms/identityCatalogue/BrandOptions.svelte'
+import LogoDevPicker from '#lib/bits/patterns/forms/identityCatalogue/LogoDevPicker.svelte'
+import { selectedCatalogueLogo } from '#lib/locations/identityCatalogue.js'
 import CatalogueFilterBar from '#lib/bits/patterns/resource/catalogueQuality/CatalogueFilterBar.svelte'
 import {
   qualityFiltersFromUrl,
@@ -54,7 +62,6 @@ import {
   listIdentityCatalogueOrigins,
   getIdentityCatalogue,
   publishIdentityCatalogue,
-  uploadIdentityCatalogueLogo,
 } from '#lib/api/identityCatalogue.remote.js'
 // COMPONENTS
 import CatalogueProfileSkeleton from '#lib/bits/patterns/forms/identityCatalogue/CatalogueProfileSkeleton.svelte'
@@ -73,8 +80,7 @@ import {
   shortLocaleLabel,
 } from '#lib/bits/custom/localeControls/localeControls.js'
 import { contentLocaleOptions } from '#lib/bits/patterns/forms/contentLocaleDefaults/contentLocaleOptions.js'
-import { placeTaxonomy, type PlaceTaxonomyNode } from '#lib/locations/placeTaxonomy.js'
-import { placeCategoryLabel } from '#lib/locations/placeSearchFilters.js'
+
 import { getLocaleKey, m } from '#lib/i18n.js'
 import CatalogueArtworkEditor from '#lib/bits/patterns/forms/identityCatalogue/CatalogueArtworkEditor.svelte'
 import { getThemeModel } from '#lib/themes/theme.svelte.js'
@@ -298,13 +304,6 @@ $effect(() => {
     cancelled = true
   }
 })
-/** Flatten the existing classification tree for the shared category picker.
- * @param nodes Taxonomy subtree. @returns Exact taxonomy keys.
- */
-function categoryKeys(nodes: PlaceTaxonomyNode[]): string[] {
-  return nodes.flatMap(node => [node.name, ...categoryKeys(node.children ?? [])])
-}
-const categoryOptions = categoryKeys(placeTaxonomy)
 let records = $state<IdentityCatalogueRecord[]>([])
 let selected = $state<IdentityCatalogueRecord | null>(null)
 let groupBrands = $state<IdentityCatalogueRecord[]>([])
@@ -359,10 +358,12 @@ $effect(() => {
   }
 })
 let content = $state<IdentityCatalogueContent | null>(null)
-let busy = $state(false),
+let variantBusy = $state(false)
+let saving = $state(false),
   failed = $state(false),
   saved = $state(false),
   refresh = $state(0)
+const busy = $derived(saving || variantBusy)
 const organisationId = $derived(page.url.searchParams.get('organisation') ?? undefined)
 let baseline = $state('')
 let wikidataId = $state<string | undefined>()
@@ -759,6 +760,7 @@ function edit(record: IdentityCatalogueRecord | null): void {
           categories: record.categories,
           discovery: record.discovery,
           groupId: record.groupId,
+          formats: record.formats,
         }),
       )
     : {
@@ -791,7 +793,7 @@ function reset(): void {
  */
 async function toggleArchive(): Promise<void> {
   if (!selected || busy || (isEditing && dirty) || !admin.view.isSuperAdmin()) return
-  busy = true
+  saving = true
   try {
     const record = await archiveIdentityCatalogue({
       id: selected.id,
@@ -814,17 +816,25 @@ async function toggleArchive(): Promise<void> {
   } catch {
     toast.error(m.catalogue_archive_failed())
   } finally {
-    busy = false
+    saving = false
   }
 }
 
 /** Save an inspected catalogue revision. @returns Completion with visible success/error. */
 async function save(): Promise<void> {
   if (!content || busy || !valid || !dirty || !canEdit) return
-  busy = true
+  saving = true
   failed = false
   saveFailure = ''
   try {
+    // Catalogue-only format edits must not publish new revisions to linked outlets.
+    const formatOnly =
+      selected &&
+      kind === 'brand' &&
+      wikidataId === selected.wikidataId &&
+      JSON.stringify({ ...content, formats: undefined }) ===
+        JSON.stringify({ ...JSON.parse(baseline), formats: undefined }) &&
+      JSON.stringify(content.formats) !== JSON.stringify(selected.formats)
     const record = await publishIdentityCatalogue({
       id: selected?.id ?? crypto.randomUUID(),
       kind: selected?.kind ?? kind,
@@ -861,10 +871,11 @@ async function save(): Promise<void> {
       categories: record.categories,
       discovery: record.discovery,
       groupId: record.groupId,
+      formats: record.formats,
     })
     baseline = JSON.stringify(content)
     header.setEditing(false)
-    await publishLinks(record.id)
+    if (!formatOnly) await publishLinks(record.id)
     // Finish pending links before navigation reloads the record, then refresh the new route.
     if (page.url.searchParams.has('new') || (record.code ?? undefined) !== routeCode)
       await goto(catalogueHref(record), { replaceState: true })
@@ -878,7 +889,7 @@ async function save(): Promise<void> {
     if (cause instanceof Error && cause.message.startsWith('This Wikidata'))
       saveFailure = cause.message
   } finally {
-    busy = false
+    saving = false
   }
 }
 /** Decode a chosen image and upload a bounded PNG, leaving attachment explicit until Save.
@@ -890,77 +901,20 @@ async function upload(
   sourceLogo?: NonNullable<WikidataBrand['logo']>,
 ): Promise<void> {
   if ((!file && !sourceLogo) || !content || busy) return
-  busy = true
+  saving = true
   failed = false
   try {
-    if (sourceLogo) {
-      const response = await fetch(sourceLogo.url, {
-        signal: AbortSignal.timeout(15000),
-        referrerPolicy: 'no-referrer',
-      })
-      if (!response.ok) throw new Error('LOGO_UNAVAILABLE')
-      file = new File([await response.blob()], 'wikimedia-logo.png')
-    }
-    if (!file) return
-    if (file.size > 8 * 1024 * 1024) throw Error('Logo too large')
-    const bitmap = await createImageBitmap(file)
-    if (Math.min(bitmap.width, bitmap.height) < 512) {
-      bitmap.close()
-      throw Error('Use an original image at least 512 pixels wide and tall')
-    }
-    const sourceWidth = bitmap.width,
-      sourceHeight = bitmap.height
-    const canvas = document.createElement('canvas'),
-      scale = 512 / Math.max(bitmap.width, bitmap.height)
-    canvas.width = canvas.height = 512
-    const context = canvas.getContext('2d')
-    if (!context) throw Error('Image conversion unavailable')
-    context.fillStyle = '#ffffff'
-    context.fillRect(0, 0, 512, 512)
-    context.drawImage(
-      bitmap,
-      (512 - bitmap.width * scale) / 2,
-      (512 - bitmap.height * scale) / 2,
-      bitmap.width * scale,
-      bitmap.height * scale,
-    )
-    bitmap.close()
-    const result = await uploadIdentityCatalogueLogo({
-      data: canvas.toDataURL('image/png').split(',')[1],
-      organisationId,
-    })
-    content = {
-      ...content,
-      logo: result.logo,
-      logoAttribution: sourceLogo && {
-        sourceUrl: sourceLogo.sourceUrl,
-        license: sourceLogo.license,
-        attribution: sourceLogo.attribution,
-      },
-      artwork: {
-        ...content.artwork,
-        logo: {
-          src: result.logo,
-          background: '#ffffff',
-          status: 'approved',
-          format: 'png',
-          sourceWidth,
-          sourceHeight,
-          ...(sourceLogo
-            ? {
-                sourceUrl: sourceLogo.sourceUrl,
-                attribution: sourceLogo.attribution,
-                license: sourceLogo.license,
-              }
-            : {}),
-        },
-      },
-    }
+    saveFailure = ''
+    const draft = content
+    const logo = await prepareBrandLogo(file, sourceLogo, organisationId)
+    if (content !== draft) return
+    content = { ...content, ...logo, artwork: { ...content.artwork, ...logo.artwork } }
     saved = false
-  } catch {
+  } catch (error) {
     failed = true
+    if (error instanceof Error) saveFailure = error.message
   } finally {
-    busy = false
+    saving = false
   }
 }
 
@@ -991,7 +945,7 @@ async function publishLinks(id: string): Promise<void> {
  */
 async function importBrands(): Promise<void> {
   if (busy) return
-  busy = true
+  saving = true
   failed = false
   let after: string | null = null,
     linked = 0,
@@ -1024,7 +978,7 @@ async function importBrands(): Promise<void> {
   } catch {
     failed = true
   } finally {
-    busy = false
+    saving = false
   }
 }
 /** Build a code-based detail URL, retaining an ID fallback for uncoded entries.
@@ -1054,6 +1008,13 @@ function openRecord(record: IdentityCatalogueRecord | null): void {
 }
 </script>
 
+<svelte:window
+  onpaste={event => {
+    if (!isEditing || busy || !content || document.querySelector('dialog[open]')) return
+    const file = pastedLogo(event)
+    if (file) void upload(file)
+  }}
+/>
 {#snippet localeControl()}
   <LocaleToolbar
     horizontal
@@ -1166,9 +1127,78 @@ function openRecord(record: IdentityCatalogueRecord | null): void {
               data-catalogue-card
             >
               <div
-                class="grid min-w-0 grid-cols-[12rem_minmax(0,1fr)]"
+                class="grid min-w-0 md:grid-cols-[minmax(0,1fr)_minmax(17rem,40%)]"
                 data-catalogue-columns
               >
+                <section class="grid min-w-0 content-start" aria-label="Names">
+                  <SectionHeader title={m.field_name()} icon={Languages} />
+                  <div class="px-6 py-4">
+                    <div class="grid gap-2">
+                      {#each shownLocales as locale (locale)}
+                        {@const reviewKey = `${selected?.id ?? kind}:name:${locale}`}
+                        <div
+                          transition:slide={{
+                            duration: prefersReducedMotion.current ? 0 : 180,
+                          }}
+                        >
+                          <div
+                            data-missing-translation={(translationReview.started &&
+                              !content.i18n[locale]?.name?.trim()) ||
+                              undefined}
+                          >
+                            {#if translationReview.current(reviewKey)}
+                              <TranslationSuggestion
+                                value={translationReview.proposals[reviewKey].value}
+                                label={multilingual
+                                  ? `Name · ${locale}`
+                                  : m.field_name()}
+                                prefix={shortLocaleLabel(locale)}
+                                onChange={text => {
+                                  translationReview.proposals[reviewKey].value = text
+                                }}
+                                onAccept={edited =>
+                                  translationReview.accept(reviewKey, edited)}
+                                onReject={() => translationReview.reject(reviewKey)}
+                              />
+                            {:else}
+                              <FormI18nInlineRow
+                                value={content.i18n[locale].name}
+                                label={multilingual
+                                  ? `Name · ${locale}`
+                                  : m.field_name()}
+                                prefix={multilingual ? shortLocaleLabel(locale) : ''}
+                                editable={isEditing && !busy}
+                                required={false}
+                                issues={undefined}
+                                showVerification={false}
+                                attrs={{
+                                  id: `catalogue-name-${locale}`,
+                                  oninput: (event: Event) => {
+                                    if (content)
+                                      content.i18n[locale].name = (
+                                        event.currentTarget as HTMLInputElement
+                                      ).value
+                                  },
+                                }}
+                                onStart={() => {
+                                  namesBeforeEdit[locale] =
+                                    content?.i18n[locale].name ?? ''
+                                }}
+                                onCancel={() => {
+                                  if (content)
+                                    content.i18n[locale].name = namesBeforeEdit[locale]
+                                }}
+                                onClear={() => {
+                                  if (content) content.i18n[locale].name = ''
+                                }}
+                              />
+                            {/if}
+                          </div>
+                        </div>
+                      {/each}
+                    </div>
+                  </div>
+                </section>
                 <section class="grid min-w-0 content-start" aria-label="Brand image">
                   <SectionHeader
                     title={kind === 'brand' ? 'Brand' : 'Group'}
@@ -1186,6 +1216,36 @@ function openRecord(record: IdentityCatalogueRecord | null): void {
                         >{content.logoAttribution.license || 'Wikimedia Commons'}
                         · {content.logoAttribution.attribution || 'Source'}</a
                       >
+                    {/if}
+                    {#if content.artwork?.logo?.sourceUrl === 'https://logo.dev'}
+                      <a
+                        href="https://logo.dev"
+                        class="text-muted-foreground text-xs underline"
+                        target="_blank"
+                        rel="noreferrer"
+                        >Logos provided by Logo.dev</a
+                      >
+                    {/if}
+                    {#if kind === 'brand' && isEditing}
+                      {#key selected?.id}
+                        <LogoDevPicker
+                          name={Object.values(content.i18n).find(row => row.name.trim())
+                            ?.name ?? ''}
+                          {organisationId}
+                          disabled={busy}
+                          onSelect={(path, domain) => {
+                            if (!content) return
+                            const picked = selectedCatalogueLogo(path, domain)
+                            content = {
+                              ...content,
+                              logo: path,
+                              logoAttribution: undefined,
+                              artwork: { ...content.artwork, ...picked.artwork },
+                            }
+                            saved = false
+                          }}
+                        />
+                      {/key}
                     {/if}
                     <div class="relative size-28" data-catalogue-logo-picker>
                       <Dropzone
@@ -1255,81 +1315,29 @@ function openRecord(record: IdentityCatalogueRecord | null): void {
                         </div>
                       {/if}
                     </div>
-                  </div>
-                </section>
-                <section class="grid min-w-0 content-start" aria-label="Names">
-                  <SectionHeader title="Names" icon={Languages} />
-                  <div class="px-6 py-4">
-                    <div class="grid gap-2">
-                      {#each shownLocales as locale (locale)}
-                        {@const reviewKey = `${selected?.id ?? kind}:name:${locale}`}
-                        <div
-                          transition:slide={{
-                            duration: prefersReducedMotion.current ? 0 : 180,
-                          }}
-                        >
-                          <div
-                            data-missing-translation={(translationReview.started &&
-                              !content.i18n[locale]?.name?.trim()) ||
-                              undefined}
-                          >
-                            {#if translationReview.current(reviewKey)}
-                              <TranslationSuggestion
-                                value={translationReview.proposals[reviewKey].value}
-                                label={`Name · ${locale}`}
-                                prefix={shortLocaleLabel(locale)}
-                                onChange={text => {
-                                  translationReview.proposals[reviewKey].value = text
-                                }}
-                                onAccept={edited =>
-                                  translationReview.accept(reviewKey, edited)}
-                                onReject={() => translationReview.reject(reviewKey)}
-                              />
-                            {:else}
-                              <FormI18nInlineRow
-                                value={content.i18n[locale].name}
-                                label={`Name · ${locale}`}
-                                prefix={locale === shownLocales[0]
-                                  ? ''
-                                  : shortLocaleLabel(locale)}
-                                editable={isEditing && !busy}
-                                required={false}
-                                issues={undefined}
-                                showVerification={false}
-                                attrs={{
-                                  id: `catalogue-name-${locale}`,
-                                  oninput: (event: Event) => {
-                                    if (content)
-                                      content.i18n[locale].name = (
-                                        event.currentTarget as HTMLInputElement
-                                      ).value
-                                  },
-                                }}
-                                onStart={() => {
-                                  namesBeforeEdit[locale] =
-                                    content?.i18n[locale].name ?? ''
-                                }}
-                                onCancel={() => {
-                                  if (content)
-                                    content.i18n[locale].name = namesBeforeEdit[locale]
-                                }}
-                                onClear={() => {
-                                  if (content) content.i18n[locale].name = ''
-                                }}
-                              />
-                            {/if}
-                          </div>
-                        </div>
-                      {/each}
-                    </div>
+                    {#if isEditing}
+                      <div>
+                        <Button
+                          text="Upload logo"
+                          iconComponent={PhotoIcon}
+                          style="soft"
+                          size="sm"
+                          disabled={busy}
+                          onClick={() => logoInput?.click()}
+                        />
+                        <p class="text-muted-foreground mt-1 text-xs">
+                          Or paste an image · 512 × 512 minimum
+                        </p>
+                      </div>
+                    {/if}
                   </div>
                 </section>
                 <section
-                  class="col-span-2 grid min-w-0 content-start"
+                  class="border-border grid min-w-0 content-start border-t md:col-start-2 md:row-span-2 md:row-start-1 md:border-t-0 md:border-l"
                   aria-label="Identity"
                 >
                   <SectionHeader title="Identity" icon={ListTree} />
-                  <div class="grid grid-cols-2 items-start gap-x-8 gap-y-6 px-6 py-5">
+                  <div class="grid min-w-0 items-start gap-5 px-6 py-5">
                     <TextInput
                       id="catalogue-code"
                       label="Code"
@@ -1543,66 +1551,18 @@ function openRecord(record: IdentityCatalogueRecord | null): void {
                       {/if}
                     </div>
                     {#if kind === 'brand'}
-                      <div class="grid gap-2">
-                        <h4 class="text-muted-foreground text-xs font-medium">
-                          Categories
-                        </h4>
-                        {#if isEditing}
-                          <SearchSelect
-                            label="Add category"
-                            plain
-                            resetOnSelect
-                            items={categoryOptions
-                              .filter(key => !content?.categories?.includes(key))
-                              .map(key => ({
-                                value: key,
-                                label: placeCategoryLabel(key),
-                              }))}
-                            disabled={busy}
-                            onSelect={value => {
-                              if (value && content)
-                                content.categories = [
-                                  ...new Set([...(content.categories ?? []), value]),
-                                ]
-                            }}
-                          />
-                        {/if}
-                        <fieldset
-                          class="mt-4 flex flex-wrap gap-2 px-4"
-                          aria-label="Categories"
-                        >
-                          {#each content.categories ?? [] as key (key)}
-                            {#if isEditing}
-                              <Button
-                                text={`${placeCategoryLabel(key)} ×`}
-                                style="soft"
-                                size="sm"
-                                disabled={busy}
-                                onClick={() => {
-                                  if (content)
-                                    content.categories = content.categories?.filter(
-                                      value => value !== key,
-                                    )
-                                }}
-                              />
-                            {:else}
-                              <span
-                                class="border-border bg-muted/30 rounded-full border px-3 py-1 text-sm"
-                                >{placeCategoryLabel(key)}</span
-                              >
-                            {/if}
-                          {:else}
-                            {#if !isEditing}
-                              <span class="text-muted-foreground text-sm">None</span>
-                            {/if}
-                          {/each}
-                        </fieldset>
-                      </div>
+                      <BrandOptions
+                        bind:content
+                        locales={isEditing ? shownLocales : selectedLocales}
+                        {isEditing}
+                        {busy}
+                      />
                       {#key selected?.id}
                         <WikidataBrandPicker
                           bind:value={wikidataId}
                           persisted={selected?.wikidataId}
-                          name={content.i18n.en?.name ?? ''}
+                          name={Object.values(content.i18n).find(row => row.name.trim())
+                            ?.name ?? ''}
                           disabled={!isEditing || busy}
                           onUseLogo={logo => upload(undefined, logo)}
                         />
@@ -1614,7 +1574,8 @@ function openRecord(record: IdentityCatalogueRecord | null): void {
               <CatalogueArtworkEditor
                 bind:content
                 {organisationId}
-                editable={isEditing && canEdit && !busy}
+                bind:pending={variantBusy}
+                editable={isEditing && canEdit && !saving}
               />
               {#if selected?.kind === 'group'}
                 <section aria-label="Subgroups">

@@ -17,6 +17,7 @@ let {
   disabled = false,
   resetOnSelect = false,
   clearOnOpen = false,
+  inlinePopup = false,
   plain = false,
   selectedDisplay = false,
   selectedToken = false,
@@ -31,6 +32,7 @@ let {
     value: string
     label: string
     keywords?: string
+    description?: string
     imageFramed?: boolean
     imageFallbackSrcs?: string[]
     image?: string
@@ -40,6 +42,7 @@ let {
   disabled?: boolean
   resetOnSelect?: boolean
   clearOnOpen?: boolean
+  inlinePopup?: boolean
   plain?: boolean
   selectedDisplay?: boolean
   selectedToken?: boolean
@@ -146,7 +149,10 @@ const canCreate = $derived(Boolean(onCreate && query.trim() && matches.length ==
         if (create) onCreate?.(name)
         else onSelect(value)
         void tick().then(() => {
-          if (resetOnSelect || create) {
+          if (create && clearOnOpen && !resetOnSelect) {
+            selection = selectedItem?.value ?? ''
+            inputText = selectedItem?.label ?? ''
+          } else if (resetOnSelect || create) {
             selection = ''
             inputText = ''
           }
@@ -185,6 +191,7 @@ const canCreate = $derived(Boolean(onCreate && query.trim() && matches.length ==
           }}
           oninput={event => {
             query = event.currentTarget.value
+            if (clearOnOpen) inputText = query
             open = true
             onSearch?.(query)
           }}
@@ -195,7 +202,7 @@ const canCreate = $derived(Boolean(onCreate && query.trim() && matches.length ==
           ><Icon class="size-4" /></Combobox.Trigger
         >
       </div>
-      <Combobox.Portal>
+      <Combobox.Portal disabled={inlinePopup}>
         <Combobox.Content
           class={`bits-form__select-content z-[100] ${selectedToken ? 'w-80 max-w-[calc(100vw-2rem)] min-w-80' : 'w-[var(--bits-combobox-anchor-width)]'}`}
           sideOffset={4}
@@ -217,7 +224,15 @@ const canCreate = $derived(Boolean(onCreate && query.trim() && matches.length ==
                       class="size-6"
                     />
                   {/if}
-                  {item.label}
+                  {#if item.description}
+                    <span class="min-w-0 break-words whitespace-normal"
+                      >{item.label}<span class="text-muted-foreground block text-xs"
+                        >{item.description}</span
+                      ></span
+                    >
+                  {:else}
+                    {item.label}
+                  {/if}
                 </span>
                 {#if value === item.value}
                   <Check class="size-4" />

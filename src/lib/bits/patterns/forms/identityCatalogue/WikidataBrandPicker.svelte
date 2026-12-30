@@ -27,6 +27,7 @@ let loading = $state(false)
 let failure = $state('')
 let searched = $state(false)
 let generation = 0
+let timer: ReturnType<typeof setTimeout> | undefined
 let retry = $state(0)
 $effect(() => {
   const id = value
@@ -54,12 +55,25 @@ $effect(() => {
     cancelled = true
   }
 })
+// Debounce name changes and invalidate in-flight matches before the next lookup.
+$effect(() => {
+  const query = (search || name).trim()
+  generation++
+  results = []
+  searched = false
+  searching = false
+  if (value || disabled || query.length < 2) return
+  failure = ''
+  timer = setTimeout(() => void lookup(), 450)
+  return () => clearTimeout(timer)
+})
 /** Search explicit text and ignore responses superseded by a later search.
  * @returns Completion after updating candidate results.
  */
 async function lookup(): Promise<void> {
-  const query = (search || name).trim()
+  const query = (search || name).trim().slice(0, 200)
   if (query.length < 2) return
+  clearTimeout(timer)
   const request = ++generation
   searching = true
   failure = ''
@@ -107,7 +121,11 @@ async function lookup(): Promise<void> {
       <p class="text-muted-foreground text-sm">{preview.description}</p>
     {/if}
     {#if loading}
-      <p role="status" class="text-muted-foreground text-sm">Loading preview…</p>
+      <div
+        aria-label="Wikidata preview"
+        role="status"
+        class="bg-muted h-16 animate-pulse rounded-md"
+      ></div>
     {/if}
     {#if !disabled && preview?.logo}
       {@const logo = preview.logo}
@@ -171,9 +189,16 @@ async function lookup(): Promise<void> {
         disabled={searching || (search || name).trim().length < 2}
         onclick={lookup}
       >
-        {searching ? 'Searching…' : 'Search Wikidata'}
+        Search Wikidata
       </button>
     </div>
+    {#if searching}
+      <div
+        role="status"
+        aria-label="Wikidata matches"
+        class="bg-muted h-16 animate-pulse rounded-md"
+      ></div>
+    {/if}
     {#each results as result (result.id)}
       <button
         type="button"
