@@ -753,7 +753,7 @@ $effect(() => {
     },
     load: async requestedRef => {
       try {
-        return await refreshFeature(requestedRef)
+        return await refreshFeature(requestedRef, { refreshLocation: true })
       } catch (error) {
         console.error('Could not load Feature detail', error)
         return null
@@ -2662,10 +2662,50 @@ $effect(() => {
  * @returns Nothing. Active drafts retain their original comparison and concurrency token.
  */
 function refreshViewedLocation(): void {
-  if (!isLocationFacet || isEditing || isNewFeatureRef || !acceptedNameSource?.current)
+  if (
+    !isLocationFacet ||
+    isEditing ||
+    isDirty ||
+    isNewFeatureRef ||
+    !acceptedNameSource?.current
+  )
     return
   void acceptedNameSource.refresh().catch(() => undefined)
 }
+// Re-read the Feature and accepted link together. Defer an external change until a draft closes.
+let changedLocation = $state<string>()
+$effect(() => {
+  if (typeof BroadcastChannel === 'undefined') return
+  const channel = new BroadcastChannel('hype:location-saved')
+  channel.onmessage = event => {
+    if (
+      typeof event.data === 'string' &&
+      event.data === acceptedNameSource?.current?.locationId
+    )
+      changedLocation = event.data
+  }
+  return () => channel.close()
+})
+$effect(() => {
+  if (
+    !changedLocation ||
+    isEditing ||
+    isDirty ||
+    formCtx.submitting ||
+    refreshingSavedLocation
+  )
+    return
+  if (changedLocation === acceptedNameSource?.current?.locationId) {
+    changedLocation = undefined
+    untrack(
+      () =>
+        void refreshFeature(featureRef, {
+          refreshLocation: true,
+          background: true,
+        }).catch(() => undefined),
+    )
+  }
+})
 // Use only the authorized pinned location, never a newer or replacement record.
 setOriginals(() => {
   const linked = acceptedNameSource?.current
@@ -5090,7 +5130,11 @@ async function refreshSavedLocation(): Promise<void> {
  */
 async function refreshFeature(
   ref: string = featureRef,
-  options: { adoptCreated?: boolean; refreshLocation?: boolean } = {},
+  options: {
+    adoptCreated?: boolean
+    refreshLocation?: boolean
+    background?: boolean
+  } = {},
 ): Promise<FeatureGetState> {
   const generation = ++featureLoadGeneration
   if (ref === NEW_REF) {
@@ -5116,6 +5160,7 @@ async function refreshFeature(
   // Slow responses from a previous Next/Previous navigation must not replace this form.
   if (generation !== featureLoadGeneration || expectedRef !== featureRef) return result
   // Refresh accepted evidence outside the mutation response. Retry only the read, never the write.
+  if (options.background && (isEditing || isDirty)) return result
   if (result?.data && options.refreshLocation) {
     const accepted = getFeatureLocation({ featureId: result.data.id })
     try {
@@ -5126,6 +5171,7 @@ async function refreshFeature(
     if (generation !== featureLoadGeneration || expectedRef !== featureRef)
       return result
   }
+  if (options.background && (isEditing || isDirty)) return result
   const step = locationStep
   locationStep = undefined
   commitSettledFeatureState(result)

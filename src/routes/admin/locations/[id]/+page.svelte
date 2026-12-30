@@ -81,6 +81,40 @@ const request = $derived(
 ) // BITS COMPONENTS
 import AddressEditorSkeleton from '#lib/bits/patterns/forms/localLocationAddress/AddressEditorSkeleton.svelte'
 
+/** Invalidate retained lists and notify other open editors after a committed Location change.
+ * @returns Completion of this record's authoritative reread.
+ * @remarks Only the identity crosses tabs. Each consumer reads its own authorized, policy-pinned projection.
+ */
+async function refreshLocationConsumers(): Promise<void> {
+  const current = request
+  const id = current.current?.id
+  if (id && typeof BroadcastChannel !== 'undefined') {
+    const channel = new BroadcastChannel('hype:location-saved')
+    channel.postMessage(id)
+    channel.close()
+  }
+  void admin.view.cacheCtx.reconcile('feature').catch(() => undefined)
+  await current.refresh()
+}
+// A retained detail from a previous visit may have changed while this tab was elsewhere.
+$effect(() => {
+  const current = request
+  const channel =
+    typeof BroadcastChannel !== 'undefined'
+      ? new BroadcastChannel('hype:location-saved')
+      : undefined
+  const refresh = () => {
+    if (!header.state.isEditing && current.ready)
+      void current.refresh().catch(() => undefined)
+  }
+  untrack(refresh)
+  if (channel)
+    channel.onmessage = event => {
+      if (event.data === current.current?.id) refresh()
+    }
+  return () => channel?.close()
+})
+
 let editorContent = $state<Snippet | null>(null)
 const requestedConstituent = $derived(page.url.searchParams.get('constituent') ?? '')
 let selectedConstituent = $state('')
@@ -265,10 +299,10 @@ $effect(() => {
                 queryScope={scope}
                 canEdit={Boolean(place.canEditAddress)}
                 onCompositionSaved={async () => {
-                  await request.refresh()
+                  await refreshLocationConsumers()
                 }}
                 onAddressChanged={async () => {
-                  await request.refresh()
+                  await refreshLocationConsumers()
                 }}
               />
             {/snippet}
@@ -377,7 +411,7 @@ $effect(() => {
                         })
                       }}
                       onSaved={async () => {
-                        await request.refresh()
+                        await refreshLocationConsumers()
                       }}
                     />
                   {/if}
