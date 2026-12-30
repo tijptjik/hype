@@ -66,6 +66,7 @@ const fields = {
     isEditing
     allowDescriptions={false}
     {inherited}
+    isCustomTitle={locale => locale === 'en' && override !== undefined}
     offerName={!inherited}
     locationNames={{ en: 'Garden' }}
     onIndependentName={() => (override = 'Garden — donor')}
