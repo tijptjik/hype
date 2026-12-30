@@ -1,5 +1,8 @@
 // API
-import { searchDraftAssociationLocations } from '#lib/api/locationAssociation.remote.js'
+import {
+  searchDraftAssociationLocations,
+  searchTargetLocations,
+} from '#lib/api/locationAssociation.remote.js'
 import {
   searchDraftLocations,
   searchNearbyDraftLocations,
@@ -24,6 +27,24 @@ export type AssociationSearchInput = {
 export type AssociationSearchResult = {
   candidates: DraftLocationSearchResult[]
   incomplete: boolean
+}
+
+/** Extract only public communication fields for the pre-link preview.
+ * @param facts Candidate facts returned by discovery.
+ * @returns Display values without source evidence or association changes.
+ */
+export function previewContacts(
+  facts: NonNullable<DraftLocationSearchResult['contacts']>,
+): DraftLocationSearchResult['contacts'] {
+  const { phoneNumber, emails, websites, socials } = facts
+  if (
+    !phoneNumber?.length &&
+    !emails?.length &&
+    !websites?.length &&
+    !Object.keys(socials ?? {}).length
+  )
+    return undefined
+  return { phoneNumber, emails, websites, socials }
 }
 
 /** Match partial localized names inside the original 100 metre circle; never infer identity.
@@ -70,6 +91,26 @@ export function filterAssociationCandidates(
   )
 }
 
+/** Bound each optional provider independently so slower sources cannot hide usable matches.
+ * @param task Pending provider response. @returns Response or rejection on timeout.
+ */
+async function boundedLookup<T>(task: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      task,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error('Association lookup timed out')),
+          8000,
+        )
+      }),
+    ])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 /** Cross-reference existing Locations, Buildings and Places even when search filters hide them.
  * @param input Association lookup independent of initial discovery filters.
  * @returns Suggestions and explicit partial coverage; failures never become a complete no-match.
@@ -97,6 +138,7 @@ export async function searchAssociationCandidates(
           kind: row.kind,
           recordMode: row.recordMode,
           names: row.facts.names,
+          contacts: previewContacts(row.facts),
           identity: {
             locationId: row.locationId,
             revisionId: row.revisionId,
@@ -158,6 +200,7 @@ export async function searchAssociationCandidates(
             id: `place:${row.id}`,
             kind: 'establishment' as const,
             names: row.facts.names,
+            contacts: previewContacts(row.facts),
             source: { ssId: row.id, resourceReleaseId: row.resourceReleaseId },
             address: {
               version: 1 as const,
@@ -171,15 +214,66 @@ export async function searchAssociationCandidates(
         })),
       )
   }
-  const results = await Promise.allSettled(jobs)
+  // Venue name searches can target another site. Keep ordinary proximity matching unchanged.
+  const venueQuery =
+    input.kind === 'establishment' && input.projectId && queries[0]
+      ? Promise.resolve(
+          searchTargetLocations({
+            projectId: input.projectId,
+            kind: 'establishment',
+            q: queries[0],
+          }),
+        ).catch(() => null)
+      : null
+  const [results, venues] = await Promise.all([
+    Promise.allSettled(jobs.map(task => boundedLookup(task))),
+    venueQuery ? boundedLookup(venueQuery).catch(() => null) : null,
+  ])
+  const nested: DraftLocationSearchResult[] =
+    venues?.data.flatMap(row =>
+      row.areas.length && row.facts && row.revisionId
+        ? [
+            {
+              id: `location:${row.id}`,
+              kind: 'establishment' as const,
+              names: row.facts.names,
+              contacts: previewContacts(row.facts),
+              areas: row.areas,
+              identity: {
+                locationId: row.id,
+                revisionId: row.revisionId,
+                ...(row.ssId ? { ssId: row.ssId } : {}),
+              },
+              address: {
+                version: 1 as const,
+                source: row.facts.location.address,
+                coordinates: row.facts.location.geometry.coordinates,
+                matchStatus: row.facts.location.address.status,
+                overrides: {},
+              },
+            },
+          ]
+        : [],
+    ) ?? []
   return {
-    candidates: filterAssociationCandidates(input, [
-      ...input.cached,
-      ...results.flatMap(result =>
-        result.status === 'fulfilled' ? result.value.candidates : [],
+    candidates: [
+      ...nested,
+      ...filterAssociationCandidates(input, [
+        ...input.cached,
+        ...results.flatMap(result =>
+          result.status === 'fulfilled' ? result.value.candidates : [],
+        ),
+      ]).filter(
+        row =>
+          !nested.some(
+            venue =>
+              venue.id === row.id ||
+              (venue.identity?.ssId && venue.identity.ssId === row.source?.ssId),
+          ),
       ),
-    ]),
+    ],
     incomplete:
+      (venueQuery !== null && venues === null) ||
       !jobs.length ||
       results.some(result => result.status === 'rejected' || result.value.incomplete),
   }

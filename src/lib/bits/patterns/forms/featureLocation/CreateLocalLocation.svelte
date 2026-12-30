@@ -1,4 +1,6 @@
 <script lang="ts">
+// SVELTE
+import { onDestroy } from 'svelte'
 // I18N
 import { getLocaleKey, m } from '#lib/i18n.js'
 // BITS
@@ -40,6 +42,7 @@ let {
   lookupRequest,
   initialName = '',
   initialNames,
+  allowedKinds,
   initialKind = 'establishment',
   onCancel,
   projectId,
@@ -54,6 +57,7 @@ let {
   lookupRequest?: { query: string; revision: number }
   initialNames?: Record<string, string>
   initialName?: string
+  allowedKinds?: readonly string[]
   initialKind?: LocationKind
   onCancel?: () => void
   projectId: string
@@ -62,9 +66,15 @@ let {
   onCreated: (selection: {
     locationId: string
     revisionId: string
+    kind: LocationKind
     facts: LocationFacts
   }) => void
 } = $props()
+// Reset or navigation can dispose the originating draft during the write.
+let disposed = false
+onDestroy(() => {
+  disposed = true
+})
 let allowed = $state(false)
 // Offer creation only after checking the owning Organisation; writes reauthorize independently.
 $effect(() => {
@@ -208,7 +218,8 @@ async function create(sharingPreference: 'private' | 'allow-sharing'): Promise<v
       },
     })
     const identity = await createLocalLocation({ projectId, ...input })
-    onCreated({ ...identity, facts: input.facts })
+    if (disposed) return
+    onCreated({ ...identity, kind: input.kind, facts: input.facts })
     open = false
     names = {}
     confirmedUnnamed = false
@@ -224,7 +235,12 @@ async function create(sharingPreference: 'private' | 'allow-sharing'): Promise<v
 </script>
 
 {#if allowed}
-  <div class="border-border space-y-4 rounded-xl border p-4" data-create-location-form>
+  <div
+    class={hideTrigger
+      ? 'min-w-0 space-y-5'
+      : 'border-border space-y-4 rounded-xl border p-4'}
+    data-create-location-form
+  >
     {#if !hideTrigger}
       <Button
         type="button"
@@ -241,14 +257,17 @@ async function create(sharingPreference: 'private' | 'allow-sharing'): Promise<v
             text={m.feature_location_change_cancel()}
             size="sm"
             style="ghost"
+            disabled={busy}
             onClick={onCancel}
           />
         {/if}
       </div>
       {#if preparing}
-        <p role="status" class="text-muted-foreground text-sm">
-          {m.feature_location_geocoding()}
-        </p>
+        <div
+          role="status"
+          aria-label={m.feature_location_geocoding()}
+          class="bg-foreground/10 h-5 w-48 animate-pulse rounded"
+        ></div>
       {/if}
       {#if geocodeFailed}
         <p role="alert" class="text-error text-sm">{m.feature_address_failed()}</p>
@@ -286,6 +305,7 @@ async function create(sharingPreference: 'private' | 'allow-sharing'): Promise<v
         }}
       />
       <LocationKindField
+        {allowedKinds}
         allowPartCreation
         value={kind}
         disabled={busy || disabled || preparing}
@@ -333,7 +353,7 @@ async function create(sharingPreference: 'private' | 'allow-sharing'): Promise<v
         {m.feature_location_local_coordinates()} {coordinates.join(', ')}
       </p>
       <p class="text-muted-foreground text-sm">{m.feature_location_sharing_help()}</p>
-      <div class="flex flex-wrap gap-2">
+      <div class="flex flex-wrap gap-3 pb-4">
         <Button
           type="button"
           text={m.feature_location_create_share()}

@@ -1,5 +1,7 @@
 <script lang="ts">
 // COMPONENTS
+import LocationContactPreview from './LocationContactPreview.svelte'
+// COMPONENTS
 import type { LinkPolicyEdit } from '#lib/locations/linkPolicy.js'
 import FeatureSyncPolicy from './FeatureSyncPolicy.svelte'
 // SVELTE
@@ -13,12 +15,16 @@ import SearchIcon from 'virtual:icons/proicons/search'
 // LOCATION
 import DraftFeatureLocationSearch from './DraftFeatureLocationSearch.svelte'
 import { hasStructuredAddressComponents } from '#lib/addresses/presentation.js'
+import { ASSOCIATION_KINDS, AssociationKindSchema } from '#lib/locations/association.js'
 import { locationMatchSeeds } from '#lib/locations/matchSeed.js'
 import SimpleTooltip from '#lib/bits/core/tooltip/SimpleTooltip.svelte'
 import { locationSyncMode } from '#lib/locations/associationSync.js'
 import LocationAssociationHeading from './LocationAssociationHeading.svelte'
 import LocationAssociationPicker from './LocationAssociationPicker.svelte'
-import { searchAssociationCandidates } from '#lib/locations/associationSearch.js'
+import {
+  previewContacts,
+  searchAssociationCandidates,
+} from '#lib/locations/associationSearch.js'
 import type { DraftLocationSearchResult } from './draftLocationSearch.types.js'
 import {
   locationDiscoveryTypes,
@@ -353,6 +359,7 @@ function associateDiscovery(row: Result, manual = false): void {
     id: row.id,
     kind: row.kind as DraftLocationSearchResult['kind'],
     names: row.facts.names,
+    contacts: previewContacts(row.facts),
     address: row.address ?? {
       version: 1,
       source: row.facts.location.address,
@@ -954,8 +961,12 @@ async function link(): Promise<void> {
               <a
                 href={`/admin/locations/${encodeURIComponent(association.locationId)}`}
                 class="text-primary block min-w-0 text-base font-medium whitespace-nowrap"
-                >{association.effective.names[localeTag] ||
-                  Object.values(association.effective.names).find(Boolean)}</a
+                >{Object.entries(association.effective.names).find(
+                  ([tag, name]) => tag.toLowerCase() === localeTag && name?.trim(),
+                )?.[1] ||
+                  Object.values(association.effective.names).find(name =>
+                    name?.trim(),
+                  )}</a
               >
             {:else}
               <span class="text-sm font-medium"
@@ -991,10 +1002,18 @@ async function link(): Promise<void> {
                             typeof entry[1] === 'string',
                         ),
                       ),
-                      address,
+                      // Saved structured addresses can omit the marker stored on the Feature.
+                      address: {
+                        ...address,
+                        coordinates:
+                          address.coordinates ??
+                          association.effective.location?.geometry.coordinates ??
+                          null,
+                      },
                       identity: {
                         locationId: association.locationId,
                         revisionId: association.factsRevisionId,
+                        areaIds: association.areaIds,
                       },
                     }
                   }}
@@ -1117,6 +1136,19 @@ async function link(): Promise<void> {
   {/if}
 {/snippet}
 {#snippet locationContent()}
+  {#if accepted.current &&
+    'areaNames' in accepted.current &&
+    accepted.current.areaNames?.length &&
+    !associationOrigin &&
+    !pendingLocation}
+    <div class="flex flex-wrap gap-2 px-3" data-accepted-areas>
+      {#each accepted.current.areaNames as names}
+        <span class="bg-muted rounded-full px-3 py-1 text-sm"
+          >{names[getLocaleKey()] ?? names.en ?? Object.values(names)[0]}</span
+        >
+      {/each}
+    </div>
+  {/if}
   {#if associationOrigin}
     {#key associationOrigin}
       <LocationAssociationPicker
@@ -1151,7 +1183,7 @@ async function link(): Promise<void> {
       addressStaged ||
       replacementRevision)}
     <section class="border-border/60 border-b" aria-label={m.feature_location_title()}>
-      <div class="space-y-4 px-6 py-5">
+      <div class={['space-y-4 px-6 pt-5', creating ? 'pb-24' : 'pb-5']}>
         {@render locationNotices()}
         {#if addressStaged}
           <p role="status" class="text-muted-foreground text-sm">
@@ -1169,16 +1201,18 @@ async function link(): Promise<void> {
         {:else}
           {@const association = accepted.current}
           {#if isEditing && (!association || replacementRevision)}
-            <div class="max-w-72">
-              <LocationKindField
-                value={intendedKind}
-                disabled={busy}
-                onChange={kind => {
-                  cancelDiscovery()
-                  intendedKind = kind
-                }}
-              />
-            </div>
+            {#if !creating}
+              <div class="max-w-72">
+                <LocationKindField
+                  value={intendedKind}
+                  disabled={busy}
+                  onChange={kind => {
+                    cancelDiscovery()
+                    intendedKind = kind
+                  }}
+                />
+              </div>
+            {/if}
             {#if discoveryUnavailable.length}
               <p role="status" class="text-muted-foreground text-sm">
                 {m.location_search_incomplete()}:
@@ -1327,6 +1361,9 @@ async function link(): Promise<void> {
                             : addressDisplay(row.facts)) ||
                             m.feature_location_address_missing()}</span
                         >
+                        {#if selectedRow === row.id && row.source}
+                          <LocationContactPreview contacts={row.facts} />
+                        {/if}
                         {#if row.evidence.addressAgreement >= 0.2}
                           <span class="text-primary mt-1 block text-xs"
                             >{m.feature_location_address_agrees()}</span
@@ -1394,6 +1431,7 @@ async function link(): Promise<void> {
                 <p class="font-medium">
                   {Object.values(selected.facts.names).join(' · ')}
                 </p>
+                <LocationContactPreview contacts={selected.facts} />
                 <p class="text-sm">
                   {addressDisplay(selected.facts)}
                 </p>
@@ -1433,6 +1471,7 @@ async function link(): Promise<void> {
                 initialName={intendedKind === 'address' && chosenAddress
                   ? getAddressDisplay(chosenAddress, getLocaleKey())
                   : featureName}
+                allowedKinds={ASSOCIATION_KINDS}
                 initialKind={intendedKind}
                 initialNames={intendedKind === 'building' && chosenAddress
                   ? addressBuildingNames(chosenAddress)
@@ -1443,12 +1482,39 @@ async function link(): Promise<void> {
                 {projectId}
                 {coordinates}
                 disabled={busy}
-                onCreated={value => {
-                  creating = false
-                  searchRows = []
-                  selected = { status: 'ready', ...value }
-                  results = null
+                onCreated={({ locationId, revisionId, kind, facts }) => {
+                  // Stage the exact created revision. Save owns the link and its retry.
+                  const localKind = AssociationKindSchema.parse(kind)
+                  const names = { ...facts.names }
+                  const id = `location:${locationId}`
+                  onAssociationSelected?.(
+                    {
+                      id,
+                      kind: localKind,
+                      localKind,
+                      names,
+                      identity: { locationId, revisionId },
+                      associationConfirmed: true,
+                      address: {
+                        ...resultAddress(facts),
+                        association: {
+                          originKind: localKind,
+                          kind: localKind,
+                          mode: 'linked',
+                          lookup: 'matched',
+                          targetId: id,
+                          names,
+                        },
+                      },
+                    },
+                    accepted.current?.locationId,
+                  )
+                  cancelDiscovery()
+                  replacementRevision = null
+                  addressStaged = false
                   localResults = null
+                  onAssociationPending?.(false)
+                  onMapCandidates([], () => {})
                 }}
               />
             {/if}

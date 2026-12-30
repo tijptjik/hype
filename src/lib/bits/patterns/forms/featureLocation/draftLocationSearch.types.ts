@@ -1,8 +1,10 @@
 // TYPES
+import type { LocationFacts } from '#lib/locations/model.js'
 import type { FeatureAddress } from '#lib/addresses/featureAddress.js'
 import type { PlaceSearchFilters } from '#lib/locations/placeSearchFilters.js'
 
 export type DraftLocationSearchResult = {
+  areas?: import('#lib/locations/venueLevel.js').AreaTarget[]
   linkedAddresses?: string[]
   catalogueBuildingId?: string | null
   id: string
@@ -24,6 +26,7 @@ export type DraftLocationSearchResult = {
   names: Record<string, string>
   /** Record provenance for search presentation, independent of Feature association intent. */
   recordMode?: 'manual' | 'unlinked' | 'linked'
+  contacts?: Pick<LocationFacts, 'phoneNumber' | 'emails' | 'websites' | 'socials'>
   taxonomyLabel?: string
   source?: { ssId: string; resourceReleaseId: string }
   buildingSource?: { id: string; release: string; addressId?: string }
@@ -42,7 +45,12 @@ export type DraftLocationSearchResult = {
     | 'street'
     | 'natural'
     | 'establishment'
-  identity?: { locationId: string; revisionId: string; ssId?: string }
+  identity?: {
+    locationId: string
+    revisionId: string
+    ssId?: string
+    areaIds?: string[]
+  }
   associationConfirmed?: boolean
   nameMode?: 'independent' | 'inherit'
   address: FeatureAddress

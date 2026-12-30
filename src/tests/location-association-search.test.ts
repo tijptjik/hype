@@ -9,12 +9,14 @@ import type { AssociationSearchInput } from '#lib/locations/associationSearch.js
 import type { DraftLocationSearchResult as Result } from '#lib/bits/patterns/forms/featureLocation/draftLocationSearch.types.js'
 const mocks = vi.hoisted(() => ({
   local: vi.fn(),
+  venues: vi.fn(),
   nearby: vi.fn(),
   places: vi.fn(),
   buildings: vi.fn(),
 }))
 vi.mock('#lib/api/locationAssociation.remote.js', () => ({
   searchDraftAssociationLocations: mocks.local,
+  searchTargetLocations: mocks.venues,
 }))
 vi.mock('#lib/api/draftLocation.remote.js', () => ({
   searchDraftLocations: mocks.places,
@@ -40,6 +42,7 @@ const row = (id: string): Result => ({
 })
 beforeEach(() => {
   vi.resetAllMocks()
+  mocks.venues.mockResolvedValue({ data: [] })
   mocks.local.mockResolvedValue({ rows: [], limited: false })
   mocks.nearby.mockResolvedValue({ rows: [], partial: false, limited: false })
   mocks.places.mockResolvedValue({ rows: [], partial: false, limited: false })
@@ -81,6 +84,35 @@ it('prefers an existing local source identity and keeps building address alterna
   ).toHaveLength(2)
 })
 
+it('shows named venue areas beyond the proximity search without adding unrelated venues', async () => {
+  const areas = [
+    { id: 'gallery', names: { en: 'Social Gallery' } },
+    { id: 'hall', names: { en: 'Social Hall' } },
+  ]
+  const venue = {
+    id: 'venue',
+    revisionId: 'v1',
+    areas,
+    facts: {
+      names: { en: 'Wyndham Social' },
+      location: {
+        address: emptyFeatureAddress().source,
+        geometry: { coordinates: [114.155, 22.28] },
+      },
+    },
+  }
+  mocks.venues.mockResolvedValueOnce({
+    data: [venue, { ...venue, id: 'other', areas: [] }],
+  })
+  const result = await searchAssociationCandidates({
+    ...input(),
+    names: { en: 'Wyndham Social' },
+  })
+  expect(result.candidates).toMatchObject([
+    { identity: { locationId: 'venue' }, areas },
+  ])
+})
+
 it('cross-references hidden providers and distinguishes failure from a complete no-match', async () => {
   expect(await searchAssociationCandidates(input())).toEqual({
     candidates: [],
@@ -114,4 +146,25 @@ it('does not reconcile address-only choices or invent matches without coordinate
   })
   expect(mocks.local).not.toHaveBeenCalled()
   expect(mocks.places).not.toHaveBeenCalled()
+})
+
+it('bounds stalled enrichment while retaining cached matches and ignoring late data', async () => {
+  vi.useFakeTimers()
+  try {
+    let finish!: (value: unknown) => void
+    const stalled = new Promise(resolve => {
+      finish = resolve
+    })
+    mocks.nearby.mockReturnValue(stalled)
+    mocks.venues.mockReturnValue(stalled)
+    const pending = searchAssociationCandidates({ ...input(), cached: [row('cached')] })
+    await vi.advanceTimersByTimeAsync(8001)
+    const result = await pending
+    expect(result).toEqual({ candidates: [row('cached')], incomplete: true })
+    finish({ data: [], rows: [] })
+    await Promise.resolve()
+    expect(result.incomplete).toBe(true)
+  } finally {
+    vi.useRealTimers()
+  }
 })
