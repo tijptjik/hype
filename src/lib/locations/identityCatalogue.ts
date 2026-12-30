@@ -8,6 +8,18 @@ import { seedCurationNames } from './curationIdentity'
 
 export const IdentityCatalogueContentSchema = z.strictObject({
   artwork: CatalogueArtworkSchema.optional(),
+  // A brand can market several formats. None implies a default for a particular outlet.
+  formats: z
+    .array(
+      z
+        .record(
+          z.string().refine(tag => canonicalContentTag(tag) === tag),
+          z.string().trim().max(300),
+        )
+        .refine(row => Object.values(row).some(Boolean)),
+    )
+    .max(50)
+    .optional(),
   evidence: z
     .array(
       z.strictObject({
@@ -137,4 +149,27 @@ export function catalogueNames(
   return Object.fromEntries(
     Object.entries(record.i18n).map(([locale, value]) => [locale, value.name]),
   )
+}
+
+/** Record a reviewed catalogue import without retaining either provider credential.
+ * @param logo Immutable local path. @param domain Selected brand domain.
+ * @returns The catalogue's standard artwork and attribution fields.
+ */
+export function selectedCatalogueLogo(
+  logo: string,
+  domain: string,
+): Pick<IdentityCatalogueContent, 'logo' | 'artwork'> {
+  return {
+    logo,
+    artwork: {
+      logo: {
+        src: logo,
+        status: 'approved',
+        background: 'transparent',
+        format: 'png',
+        sourceUrl: 'https://logo.dev',
+        attribution: 'Logo.dev · ' + domain,
+      },
+    },
+  }
 }

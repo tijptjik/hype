@@ -221,6 +221,8 @@ export async function saveIdentityCatalogue(
   },
 ): Promise<IdentityCatalogueRecord | null> {
   const content = IdentityCatalogueContentSchema.parse(input.content)
+  if (input.kind === 'group' && content.formats?.length)
+    throw new Error('FORMATS_REQUIRE_BRAND')
   if (input.kind === 'group' && !content.code)
     content.code = await availableGroupCode(db, input.id, content)
   if (
