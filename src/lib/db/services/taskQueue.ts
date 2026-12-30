@@ -101,6 +101,7 @@ export function taskQueueProjection(mockFeatureId?: string): SQL {
       AND NOT EXISTS(SELECT 1 FROM locationAdoptionProposal newer WHERE newer.featureId=p.featureId AND newer.projectId=p.projectId AND newer.locationId=p.locationId AND newer.occupancyRevisionId IS p.occupancyRevisionId AND newer.addressRevisionId IS p.addressRevisionId AND newer.rowid>p.rowid)
       AND NOT EXISTS(SELECT 1 FROM locationAdoptionProposal d WHERE d.featureId=p.featureId AND d.projectId=p.projectId AND d.locationId=p.locationId AND d.occupancyRevisionId IS p.occupancyRevisionId AND d.addressRevisionId IS p.addressRevisionId AND d.locationDecision IS NOT NULL)
     UNION ALL
+    -- Background lookup states have no human decision. Only retained, current comparisons belong here.
     SELECT (CASE WHEN occupied.id IS NULL THEN 'locationIdentity' ELSE 'locationMerge' END)||':'||f.id||':'||r.id,
       f.organisationId,f.projectId,f.id,'system:location',NULL,0,
       CASE WHEN occupied.id IS NULL THEN 'locationIdentity' ELSE 'locationMerge' END,NULL,0,NULL,NULL,NULL,r.createdAt,r.createdAt,
@@ -112,6 +113,12 @@ export function taskQueueProjection(mockFeatureId?: string): SQL {
     JOIN featureLocation fl ON fl.locationId=l.id JOIN feature f ON f.id=fl.featureId AND f.isDraft=0
     LEFT JOIN location occupied ON occupied.ssId=json_extract(r.projection,'$.ssId') AND occupied.id!=l.id AND occupied.state!='redirect'
     WHERE r.rejection IS NULL AND r.ownerOrganisationId IS l.ownerOrganisationId
+      AND json_type(r.projection,'$.ssId')='text' AND trim(json_extract(r.projection,'$.ssId'))!=''
+      AND json_extract(r.projection,'$.ssId') IS NOT l.ssId
+      AND json_type(r.projection,'$.releaseId')='text' AND trim(json_extract(r.projection,'$.releaseId'))!=''
+      AND json_type(r.projection,'$.snapshotId')='text' AND trim(json_extract(r.projection,'$.snapshotId'))!=''
+      AND json_type(r.projection,'$.facts.names')='object' AND json_type(r.projection,'$.issues')='array'
+      AND json_type(r.projection,'$.rawSource')='object'
       AND ${locationRematchReviewGuard(sql`r.id`)}
       AND (json_extract(r.projection,'$.rawSource.hypeRematch') IS NULL
         OR json_extract(r.projection,'$.rawSource.hypeRematch.featureId')=f.id)
@@ -119,18 +126,17 @@ export function taskQueueProjection(mockFeatureId?: string): SQL {
       AND json_extract(r.baseline,'$.expectedState')=l.state
       AND json_extract(r.baseline,'$.expectedSsId') IS l.ssId
       AND json_extract(r.baseline,'$.expectedSourceAvailability')=l.sourceAvailability
+      -- Shared unresolved drafts can change content without changing their revision ID.
       AND json_extract(r.baseline,'$.expectedLatestRevisionId')=(SELECT id FROM locationRevisionContent lr WHERE lr.locationId=l.id ORDER BY lr.version DESC LIMIT 1)
+      AND (l.state!='unresolved' OR l.ownerOrganisationId IS NOT NULL OR EXISTS (
+        SELECT 1 FROM locationRevisionContent lr WHERE lr.locationId=l.id
+        AND lr.id=json_extract(r.baseline,'$.expectedLatestRevisionId')
+        AND lr.contentHash=json_extract(r.baseline,'$.expectedLatestContentHash')))
       AND json_extract(r.baseline,'$.expectedHistoryId') IS (SELECT h.id FROM locationIdentityHistory h WHERE h.locationId=l.id AND NOT EXISTS (SELECT 1 FROM locationIdentityHistory nh WHERE nh.previousHistoryId=h.id))
       AND NOT EXISTS (SELECT 1 FROM locationIdentityHistory h WHERE h.reviewId=r.id)
       AND NOT EXISTS (SELECT 1 FROM locationIdentityReview newer WHERE newer.locationId=r.locationId
         AND newer.ownerOrganisationId IS r.ownerOrganisationId AND newer.baseline=r.baseline
         AND newer.projection=r.projection AND newer.rowid>r.rowid)
-    UNION ALL
-    SELECT 'locationIdentity:rematch:'||j.id,f.organisationId,f.projectId,f.id,'system:location',NULL,0,
-      'locationIdentity',NULL,0,NULL,NULL,NULL,j.createdAt,j.createdAt,
-      json_object('kind','identity','locationId',j.locationId,'rematchJobId',j.id,'rematchStatus',j.status,'rematchReason',j.reason)
-    FROM locationRematchCurrent j JOIN feature f ON f.id=j.featureId
-    WHERE j.status IN ('pending','checking','deferred','failed')
   ), "task" AS (
     SELECT ${columns}, NULL AS locationTask FROM main.task
     UNION ALL SELECT * FROM location_queue

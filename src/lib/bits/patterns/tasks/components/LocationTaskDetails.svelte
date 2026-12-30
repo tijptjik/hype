@@ -8,7 +8,6 @@ import LocationReviewSection from '../../forms/featureLocation/LocationReviewSec
 import LocationIdentityReviewSection from '../../forms/featureLocation/LocationIdentityReviewSection.svelte'
 import LocationTaskPreview from '../../forms/featureLocation/LocationTaskPreview.svelte'
 import FormSurface from '../../forms/formSurface/FormSurface.svelte'
-import LocationRematchStatus from '../../forms/featureLocation/LocationRematchStatus.svelte'
 // TYPES
 import type {
   LocationReviewPresentation,
@@ -50,14 +49,6 @@ const accepted = $derived(
           surface="editor"
           selection={source.kind}
           featureId={task.featureId}
-        />
-      {:else if source?.rematchJobId}
-        <LocationRematchStatus
-          locationId={source.locationId}
-          jobId={source.rematchJobId}
-          status={source.rematchStatus ?? 'pending'}
-          reason={source.rematchReason}
-          {onCommitted}
         />
       {:else if source?.correctionProposalId}
         <LocationCorrectionWorkspace

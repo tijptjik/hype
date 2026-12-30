@@ -25,10 +25,10 @@ function setup() {
   sqlite = new DatabaseSync(':memory:')
   sqlite.exec(`CREATE TABLE task(id TEXT,organisationId TEXT,projectId TEXT,featureId TEXT,contributorId TEXT,reviewerId TEXT,isDraft INTEGER,type TEXT,message TEXT,isReviewed INTEGER,reviewOutcome TEXT,reviewAction TEXT,reviewReason TEXT,createdAt TEXT,modifiedAt TEXT);
  CREATE TABLE organisation(id TEXT,hubId TEXT); CREATE TABLE project(id TEXT,organisationId TEXT);
- CREATE TABLE feature(id TEXT,organisationId TEXT,projectId TEXT,isDraft INTEGER,createdAt TEXT,modifiedAt TEXT);
+ CREATE TABLE feature(id TEXT PRIMARY KEY,organisationId TEXT,projectId TEXT,isDraft INTEGER,createdAt TEXT,modifiedAt TEXT);
  CREATE TABLE featureI18n(featureId TEXT,locale TEXT,title TEXT);
  CREATE TABLE featureLocation(featureId TEXT,locationId TEXT,factsRevisionId TEXT,locationRevisionId TEXT,factsOrganisationRevision TEXT,locationOrganisationRevision TEXT);
- CREATE TABLE location(id TEXT,state TEXT,ownerOrganisationId TEXT,ssId TEXT,sourceAvailability TEXT,kind TEXT DEFAULT 'unknown',matchingType TEXT GENERATED ALWAYS AS (kind));
+ CREATE TABLE location(id TEXT PRIMARY KEY,state TEXT,ownerOrganisationId TEXT,ssId TEXT,sourceAvailability TEXT,kind TEXT DEFAULT 'unknown',matchingType TEXT GENERATED ALWAYS AS (kind));
  CREATE TABLE locationRevision(id TEXT,locationId TEXT,version INTEGER,facts TEXT);
  CREATE TABLE organisationLocation(organisationId TEXT,locationId TEXT,revision TEXT); CREATE VIEW organisationLocationHead AS SELECT * FROM organisationLocation;
  CREATE VIEW locationRevisionContent AS SELECT * FROM locationRevision;
@@ -45,7 +45,7 @@ function setup() {
  INSERT INTO featureLocation VALUES('f','l','old','old',NULL,NULL);
  INSERT INTO task VALUES('native','org','p','f','actor',NULL,0,'newPhoto',NULL,0,NULL,NULL,NULL,'2026-01-01','2026-01-01');`)
   sqlite.exec(
-    `ALTER TABLE locationRevision ADD COLUMN rawSource TEXT; ALTER TABLE feature ADD COLUMN addressMeta TEXT; ALTER TABLE feature ADD COLUMN isArchived INTEGER DEFAULT 0; ALTER TABLE featureLocation ADD COLUMN version TEXT;`,
+    `ALTER TABLE locationRevision ADD COLUMN contentHash TEXT; ALTER TABLE locationRevision ADD COLUMN rawSource TEXT; ALTER TABLE feature ADD COLUMN addressMeta TEXT; ALTER TABLE feature ADD COLUMN isArchived INTEGER DEFAULT 0; ALTER TABLE featureLocation ADD COLUMN version TEXT;`,
   )
   sqlite.exec(`CREATE TABLE user(id TEXT,name TEXT);
     ALTER TABLE featureI18n ADD COLUMN description TEXT;
@@ -143,7 +143,14 @@ function identity(id = 'identity', ssId = 'source') {
       'l',
       'org',
       JSON.stringify(baseline),
-      JSON.stringify({ ssId }),
+      JSON.stringify({
+        ssId,
+        releaseId: 'release',
+        snapshotId: 'snapshot',
+        facts: { names: { en: 'Bakery' } },
+        issues: [],
+        rawSource: {},
+      }),
       '[]',
       null,
       '2026-01-03',
@@ -369,4 +376,51 @@ for query in payload['queries']:
   )
   expect(result.stderr).toBe('')
   expect(result.status).toBe(0)
+})
+
+it('keeps retryable background lookups out of counts, pages, Match filters and detail probes', async () => {
+  const { db, opts } = setup()
+  sqlite.exec(`UPDATE feature SET addressMeta='{"address":{"association":{"mode":"unlinked","kind":"unknown"}}}';
+    INSERT INTO locationRematchJob(id,featureId,projectId,locationId,intent,baseline,publication,generation,status,reason)
+    SELECT 'job',featureId,projectId,locationId,intent,'{}','release',0,'deferred','INCOMPLETE_NO_CANDIDATE' FROM locationRematchEligible`)
+  const match = eq(schema.task.type, 'locationIdentity')
+  for (const status of ['deferred', 'pending', 'checking', 'failed']) {
+    sqlite.prepare('UPDATE locationRematchJob SET status=?').run(status)
+    expect(
+      sqlite.prepare('SELECT status FROM locationRematchCurrent').get()?.status,
+    ).toBe(status)
+    expect((await listTaskQueue(db, {}, [match], opts)).totalCount).toBe(0)
+    expect(await probeLocationTask(db, 'locationIdentity:rematch:job')).toBeNull()
+  }
+  identity('empty', ' ')
+  identity('missing-facts')
+  sqlite.exec(
+    "UPDATE locationIdentityReview SET projection=json_remove(projection,'$.facts') WHERE id='missing-facts'",
+  )
+  identity('ready', 'live')
+  const page = await listTaskQueue(db, {}, [], opts, { limit: 1 })
+  expect(page.totalCount).toBe(2)
+  expect(page.nextOffset).toBe(1)
+  const filtered = await listTaskQueue(db, {}, [match], opts, { limit: 1 })
+  expect(filtered.totalCount).toBe(1)
+  expect(filtered.hasMore).toBe(false)
+  const id = 'locationIdentity:f:ready'
+  expect(filtered.data[0].id).toBe(id)
+  expect(await probeLocationTask(db, id)).toMatchObject({ id })
+  sqlite.exec("UPDATE locationIdentityReview SET rejection='{}' WHERE id='ready'")
+  expect(await probeLocationTask(db, id)).toBeNull()
+  expect((await listTaskQueue(db, {}, [match], opts)).totalCount).toBe(0)
+})
+
+it('drops a shared draft comparison when the content changes under the same revision ID', async () => {
+  const { db, opts } = setup()
+  identity()
+  sqlite.exec(`UPDATE location SET ownerOrganisationId=NULL;
+    UPDATE locationRevision SET contentHash='original' WHERE id='new';
+    UPDATE locationIdentityReview SET ownerOrganisationId=NULL, baseline=json_set(baseline,'$.expectedLatestContentHash','original')`)
+  const id = 'locationIdentity:f:identity'
+  expect(await probeLocationTask(db, id)).toMatchObject({ id })
+  sqlite.exec("UPDATE locationRevision SET contentHash='edited' WHERE id='new'")
+  expect(await probeLocationTask(db, id)).toBeNull()
+  expect((await listTaskQueue(db, {}, [], opts)).totalCount).toBe(1)
 })

@@ -28,9 +28,6 @@ export const LocationTaskSchema = z.object({
   proposalId: z.string().optional(),
   reviewId: z.string().optional(),
   mergeReviewId: z.string().nullish(),
-  rematchJobId: z.string().optional(),
-  rematchStatus: z.string().optional(),
-  rematchReason: z.string().nullish(),
   mock: z.boolean().optional(),
 })
 
