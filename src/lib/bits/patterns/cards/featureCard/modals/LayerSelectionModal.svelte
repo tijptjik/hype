@@ -55,7 +55,9 @@ const activeLayers = $derived.by(() =>
         appCtx.queries.rows.layer.find(layer => layer.id === layerId) ??
         appCtx.cache.layer.get(layerId),
     )
-    .filter((layer): layer is Layer => Boolean(layer)),
+    .filter((layer): layer is Layer =>
+      Boolean(layer && !layer.historicalSourceLayerId),
+    ),
 )
 type SearchResource =
   | {
@@ -206,7 +208,9 @@ const searchableResources = $derived.by(() => {
       }
     })
 
+  // Historical membership follows the source layer and cannot be assigned directly.
   const layers = appCtx.queries.rows.layer
+    .filter(layer => !layer.historicalSourceLayerId)
     .filter(layer =>
       selectedOrganisation ? layer.organisationId === selectedOrganisation.id : true,
     )
@@ -244,7 +248,12 @@ const selectedLayer = $derived(
   newFeature?.layerId ? appCtx.cache.layer.get(newFeature.layerId) : null,
 )
 const isValid = $derived(
-  Boolean(selectedOrganisation && selectedProject && selectedLayer),
+  Boolean(
+    selectedOrganisation &&
+      selectedProject &&
+      selectedLayer &&
+      !selectedLayer.historicalSourceLayerId,
+  ),
 )
 
 $effect(() => {

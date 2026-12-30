@@ -225,6 +225,7 @@ export const LayerRaw = LayerRecord.extend({
 
 /** Minimal identity and action state for paged resource lists. */
 export const LayerCompactProfileAPI = LayerRecord.pick({
+  historicalSourceLayerId: true,
   id: true,
   isPublished: true,
   isArchived: true,

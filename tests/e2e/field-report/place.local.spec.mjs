@@ -72,6 +72,31 @@ test.describe('mobile touch', () => {
     await page.screenshot({ path: process.env.DEV_RUNNER_ARTIFACTS + '/candidate.png' })
     await page.getByRole('button', { name: 'Accept', exact: true }).click()
     await expect(page.locator('[data-draft-marker]')).toHaveCount(1, { timeout: 15000 })
+    const chooser = page.getByRole('dialog').filter({ hasText: /active layers/i })
+    await expect(chooser).toBeVisible()
+    await expect(
+      chooser.getByRole('button', { name: /Historic\b|Dismantled/i }),
+    ).toHaveCount(0)
+    await chooser.getByRole('button', { name: 'Find Other' }).click()
+    const resources = page.getByPlaceholder(
+      'Search organisations, projects, and layers',
+    )
+    await resources.fill('Current')
+    await expect(
+      page
+        .getByRole('dialog')
+        .getByRole('button', { name: /Current/i })
+        .first(),
+    ).toBeVisible()
+    for (const name of ['Historic', 'Dismantled']) {
+      await resources.fill(name)
+      await expect(
+        page
+          .getByRole('dialog')
+          .getByRole('button', { name: new RegExp(name + '\\b', 'i') }),
+      ).toHaveCount(0)
+    }
+    await page.getByRole('button', { name: /Select Active/i }).click()
     await page
       .getByRole('heading', { name: /active layers/i })
       .locator('..')
