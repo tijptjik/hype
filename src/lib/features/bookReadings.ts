@@ -1,3 +1,5 @@
+// I18N
+import { contentStorageTag } from '#lib/i18n/contentRecords.js'
 // PEOPLE
 import { creditName } from '#lib/people/honorific.js'
 import { appearance, profile, resolveAppearance } from '#lib/people/model.js'
@@ -26,7 +28,7 @@ export function readingCredit(
   const credit = resolveAppearance(source.data, patch.data)
   if (!credit) return null
   const name = creditName(credit, locale)
-  const bio = (credit.bio[locale] ?? credit.bio.en ?? '').trim()
+  const bio = (credit.bio[contentStorageTag(locale)] ?? credit.bio.en ?? '').trim()
   const portrait = row.approved ? credit.portrait : ''
   if (!name || (row.role === 'translator' && (!portrait || !bio))) return null
   return { role: row.role, name, bio, portrait }

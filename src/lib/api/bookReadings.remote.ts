@@ -4,10 +4,14 @@ import { error } from '@sveltejs/kit'
 import { and, eq, sql } from 'drizzle-orm'
 // VALIDATION
 import { z } from 'zod'
+import { ContentLocaleSchema } from '#lib/content-locales/model.js'
 // API
-import { guardedQuery } from './server/guarded'
-import { authorizeFeatureListForContext, toAuthMessage } from './services/authz/index'
-import { toQueryConditions, toRequestedListState } from './services/feature'
+import { guardedQuery } from './server/guarded.js'
+import {
+  authorizeFeatureListForContext,
+  toAuthMessage,
+} from './services/authz/index.js'
+import { toQueryConditions, toRequestedListState } from './services/feature.js'
 // DB
 import { feature } from '#lib/db/schema/index.js'
 import { buildFeatureQueryConditions } from '#lib/db/services/featureQuery.js'
@@ -25,7 +29,7 @@ import { editionYears } from '#lib/server/editionYears.js'
 export const getBookReading = guardedQuery(
   z.object({
     id: z.string().min(1).max(160),
-    locale: z.string().max(48),
+    locale: ContentLocaleSchema,
     scope: z.string().max(4096),
   }),
   async ({ id, locale, scope }, ctx) => {

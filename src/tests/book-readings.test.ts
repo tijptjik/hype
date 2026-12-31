@@ -76,3 +76,10 @@ it('does not invent missing links or accept lookalike destinations', () => {
   ])
     expect(readingLink(url, 'bookazine.com.hk')).toBeUndefined()
 })
+
+it('resolves translated bios with the same language tags as credit names', () => {
+  const author = { ...person, bio: { en: 'Biography', 'zh-hant': '簡介' } }
+  expect(
+    readingCredit({ ...row, person: JSON.stringify(author) }, 'zh-Hant')?.bio,
+  ).toBe('簡介')
+})

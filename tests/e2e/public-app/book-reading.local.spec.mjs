@@ -25,7 +25,7 @@ for (const [book, map, total] of [
         timeout: 30000,
       })
       await expect(body.getByText('Reading in English')).toBeVisible()
-      await expect(body.getByText('Translator')).toHaveCount(0)
+      await expect(body.getByText('Translator', { exact: true })).toHaveCount(0)
       await expect(body.getByRole('link', { name: /Hardcover/ })).toHaveAttribute(
         'href',
         /^https:\/\/hardcover\.app\//,

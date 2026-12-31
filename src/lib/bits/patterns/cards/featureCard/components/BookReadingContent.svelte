@@ -116,11 +116,14 @@ $effect(() => {
 </script>
 {#snippet programme()}
   <div class="flex flex-col gap-2">
-    <div
-      class="bg-primary/10 text-primary flex min-h-9 items-center justify-center gap-2 rounded-xl font-semibold"
-    >
-      <Microphone aria-hidden="true" />{m.reading_english()}
-    </div>
+    <!-- ELN confirms the spoken language independently of the printed edition. -->
+    {#if feature.projectId === 'vGBvWfSZNELM'}
+      <div
+        class="bg-primary/10 text-primary flex min-h-9 items-center justify-center gap-2 rounded-xl font-semibold"
+      >
+        <Microphone aria-hidden="true" />{m.reading_english()}
+      </div>
+    {/if}
     {#if days.size}
       <section class="space-y-2">
         <h3 class="flex items-center gap-2 text-xs font-medium opacity-75">
@@ -199,7 +202,7 @@ $effect(() => {
                     : person.role === 'translator'
                       ? m.reading_translator()
                       : m.reading_performer()}</span
-                ><span class="font-semibold" class:text-primary={portrait === person}
+                ><span class={['font-semibold', portrait === person && 'text-primary']}
                   >{person.name}</span
                 ></span
               >
