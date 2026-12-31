@@ -12,7 +12,7 @@ import { FeatureIntentPolicyError } from '#lib/db/services/featureIntentPolicy.j
 import { getFeatureIntentSettings } from './featureIntents.remote.js'
 import { suppliedModelTab } from '#lib/forms/modelTabs.js'
 // CONTENT LOCALES
-import { applyContentLocaleSettingsPatch } from '#lib/content-locales/settings.js'
+import { applyProjectSettings } from '#lib/projects/mapSettings.js'
 // PRESENTATION
 import { DEFAULT_CARD_STYLE } from '#lib/features/cardStyle.js'
 import { error } from '@sveltejs/kit'
@@ -785,7 +785,7 @@ export const projectForm = guardedForm('unchecked', async (input, ctx) => {
         organisationId: createData.organisationId,
         code: createData.code.trim(),
         useAllInOrgContext: createData.useAllInOrgContext,
-        settings: applyContentLocaleSettingsPatch(undefined, createData.settings),
+        settings: applyProjectSettings(undefined, createData.settings),
         flags: createData.flags,
         cardStyleCode: createData.cardStyleCode,
         markerStyleCode: createData.markerStyleCode,
@@ -840,7 +840,7 @@ export const projectForm = guardedForm('unchecked', async (input, ctx) => {
   )
 
   // Merge only submitted settings keys so old clients and unrelated preferences survive.
-  const nextSettings = applyContentLocaleSettingsPatch(current.settings, data.settings)
+  const nextSettings = applyProjectSettings(current.settings, data.settings)
 
   // Authorize persisted scalar changes before loading the relation-heavy admin shape.
   const submittedDataBeforeHydration: Partial<

@@ -7,6 +7,7 @@ import type { PaddingOptions } from 'maplibre-gl'
  * @param height Full map height in CSS pixels.
  * @param left Width of the left overlay, zero on full-screen mobile panels.
  * @param right Width of the right overlay.
+ * @param stackRadius Largest visible horizontal stack extent in pixels.
  * @returns Non-persistent MapLibre fit padding, bounded for compact windows.
  */
 export function contentPadding(
@@ -14,11 +15,12 @@ export function contentPadding(
   height: number,
   left: number,
   right: number,
+  stackRadius = 0,
 ): PaddingOptions {
   const available = Math.max(0, width - left - right)
   const gutter = Math.min(
     96,
-    Math.max(52, Math.round(available * 0.1)),
+    Math.max(52, stackRadius + 2, Math.round(available * 0.1)),
     Math.floor(available / 4),
   )
   const vertical = Math.min(144, Math.round(height * 0.24))

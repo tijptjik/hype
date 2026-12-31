@@ -118,6 +118,7 @@ export type MarkerRenderer = {
     features: FeatureFromCollection[],
     options?: {
       markerStyle?: MarkerStyleVariant
+      markerSpacingByProjectId?: ReadonlyMap<string, number>
       markerStylesByProjectId?: ReadonlyMap<string, MarkerStyleCode | null>
       markerStylesByLayerId?: ReadonlyMap<string, MarkerStyleCode | null>
       /** Live date-scoped state; changes invalidate the visible marker. */
@@ -700,6 +701,7 @@ export function createMarkerRenderer(
     features: FeatureFromCollection[],
     options: {
       markerStyle?: MarkerStyleVariant
+      markerSpacingByProjectId?: ReadonlyMap<string, number>
       markerStylesByProjectId?: ReadonlyMap<string, MarkerStyleCode | null>
       markerStylesByLayerId?: ReadonlyMap<string, MarkerStyleCode | null>
       /** Live date-scoped state; changes invalidate the visible marker. */

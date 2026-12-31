@@ -104,4 +104,6 @@ it('keeps content fits inside the same usable region across panel and mobile cha
   viewport.setWindowDimensions(390, 844)
   layout.setMainDimensions(390, 844)
   expect(layout.mapPadding).toEqual({ top: 144, bottom: 144, left: 52, right: 52 })
+  layout.stackRadius = 80
+  expect(layout.mapPadding).toEqual({ top: 144, bottom: 144, left: 82, right: 82 })
 })

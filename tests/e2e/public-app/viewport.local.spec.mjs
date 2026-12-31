@@ -27,12 +27,15 @@ test('filtered map markers stay inside visible desktop and mobile bounds', async
         .filter(n => n.getBoundingClientRect().width > 0)
         .map(n => {
           const b = n.getBoundingClientRect()
+          // Check clipping against the rendered edges, centering against geographic anchors.
+          const offset = ((Number.parseFloat(n.style.translate) || 0) * b.width) / 100
           return [
             n.dataset.featureId,
             Math.round(b.left),
             Math.round(b.top),
             Math.round(b.right),
             Math.round(b.bottom),
+            b.left + b.width / 2 - offset,
           ]
         }),
     )
@@ -54,7 +57,11 @@ test('filtered map markers stay inside visible desktop and mobile bounds', async
             x1 > width - right ||
             y0 < 60 ||
             y1 > height - 55 ||
-            Math.abs(x0 + x1 - (width + left - right)) > 8
+            Math.abs(
+              Math.min(...bounds.map(b => b[5])) +
+                Math.max(...bounds.map(b => b[5])) -
+                (width + left - right),
+            ) > 8
           )
             return [x0, y0, x1, y1]
           return 'inside'

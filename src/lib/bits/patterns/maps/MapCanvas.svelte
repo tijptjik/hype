@@ -9,7 +9,7 @@ import { goto } from '$app/navigation'
 import { onDestroy, untrack } from 'svelte'
 import { watch } from 'runed'
 // I18N
-import { getLocale, m } from '#lib/i18n.js'
+import { getLocale, getI18n, m } from '#lib/i18n.js'
 // ANIMATION
 import { fade } from 'svelte/transition'
 import { cubicInOut } from 'svelte/easing'
@@ -39,6 +39,11 @@ import {
 import { getFeatureViewportQuery } from '#lib/map/featureSpatial.js'
 import { installLocationHeading } from '#lib/map/locationHeading.js'
 import { installLocationTracking } from '#lib/map/locationTracking.js'
+import { createMarkerStacks } from '#lib/map/markerStacks.js'
+import {
+  DEFAULT_MARKER_SPACING,
+  MAX_MARKER_SPACING,
+} from '#lib/projects/mapSettings.js'
 import { getMarkerRetentionBudget } from '#lib/map/markerRetention.js'
 import { observeFirstMapFrame } from '#lib/map/firstFrame.js'
 import {
@@ -450,6 +455,43 @@ const layerMarkerThemes = $derived.by(() => {
   return palettes
 })
 // Marker settings travel with hierarchy data, independently of the basemap theme.
+const markerSpacing = $derived(
+  new Map(
+    [...appCtx.view.cache.project.values()].map(project => {
+      const n = project.settings?.markerSpacingPercent
+      return [
+        project.id,
+        typeof n === 'number' &&
+        Number.isInteger(n) &&
+        n >= 0 &&
+        n <= MAX_MARKER_SPACING
+          ? n
+          : DEFAULT_MARKER_SPACING,
+      ] as const
+    }),
+  ),
+)
+let picker: HTMLDialogElement
+let choices = $state.raw<FeatureFromCollection[]>([])
+const stacks = createMarkerStacks(n => m.map_stack_label({ n }), openGroup)
+
+function openGroup(rows: FeatureFromCollection[]): void {
+  choices = rows
+  picker.showModal()
+}
+function selectMarker(featureId: string, markerElement: HTMLElement | null): void {
+  const isCardAlreadyOpen = omniCtx.state.isCardOpen
+  if (!isCardAlreadyOpen) {
+    if (markerElement) omniCtx.prepareCardTransitionFromMarker(markerElement)
+    else omniCtx.resetCardTransition()
+  }
+  omniCtx.handleFeatureSelection(featureId, {
+    focus: false,
+    openCard: true,
+    openCardDelay: 0,
+    navOptions: { paramsToDrop: ['imageId'] },
+  })
+}
 const projectMarkerStyles = $derived(
   new Map(
     [...appCtx.view.cache.project.values()].map(
@@ -491,6 +533,7 @@ const setupMap = (map: MaplibreMap): void => {
           map,
           maplibregl,
           () => window.matchMedia('(pointer: coarse)').matches,
+          stacks,
         )
     markerRendererMap = map
   }
@@ -509,17 +552,9 @@ const setupMap = (map: MaplibreMap): void => {
     const featureId =
       markerElement?.dataset.featureId ?? markerRenderer?.getFeatureIdAt?.(event.point)
     if (featureId) {
-      const isCardAlreadyOpen = omniCtx.state.isCardOpen
-      if (!isCardAlreadyOpen) {
-        if (markerElement) omniCtx.prepareCardTransitionFromMarker(markerElement)
-        else omniCtx.resetCardTransition()
-      }
-      omniCtx.handleFeatureSelection(featureId, {
-        focus: false,
-        openCard: true,
-        openCardDelay: 0,
-        navOptions: { paramsToDrop: ['imageId'] },
-      })
+      const group = stacks.get(featureId)
+      if (group) openGroup(group)
+      else selectMarker(featureId, markerElement)
       return
     }
     const indoorLayers = [
@@ -957,6 +992,7 @@ watch(
     activeMarkerTheme,
     projectMarkerThemes,
     projectMarkerStyles,
+    markerSpacing,
     layerMarkerStyles,
     layerMarkerThemes,
     appCtx.selection.featureId,
@@ -975,6 +1011,7 @@ watch(
         markerTheme: activeMarkerTheme,
         markerThemesByProjectId: projectMarkerThemes,
         markerStylesByProjectId: projectMarkerStyles,
+        markerSpacingByProjectId: markerSpacing,
         markerStylesByLayerId: layerMarkerStyles,
         markerThemesByLayerId: layerMarkerThemes,
         selectedId: appCtx.selection.featureId,
@@ -982,6 +1019,16 @@ watch(
           appCtx.selection.collection?.items.map(item => item.id) ?? [],
         ),
       })
+      surfaceLayout.stackRadius = stacks.radius
+      // Never offer stale choices after the visible scope changes.
+      if (
+        choices.length &&
+        stacks
+          .get(choices[0].id)
+          ?.map(row => row.id)
+          .join(',') !== choices.map(row => row.id).join(',')
+      )
+        picker.close()
     }
   },
 )
@@ -1083,6 +1130,45 @@ $effect(() => {
   })
 })
 </script>
+<dialog
+  bind:this={picker}
+  aria-label={m.map_stack_choose()}
+  closedby="any"
+  onclose={() => {
+    if (!picker.open) choices = []
+  }}
+  class="fixed inset-0 m-auto max-h-[65dvh] w-80 max-w-[90vw] rounded-2xl border border-white/20 bg-neutral-950 p-2 text-white shadow-xl backdrop:bg-black/30"
+>
+  <div
+    class="sticky top-0 flex items-center justify-between bg-neutral-950 pl-3 font-semibold"
+  >
+    {m.map_stack_choose()}
+    <button
+      type="button"
+      aria-label={m.map_stack_close()}
+      class="size-11 cursor-pointer text-2xl"
+      onclick={() => picker.close()}
+    >
+      ×
+    </button>
+  </div>
+  {#each choices as row, i (row.id)}
+    <button
+      type="button"
+      class="hover:bg-primary/15 focus-visible:bg-primary/15 flex min-h-12 w-full cursor-pointer items-center gap-3 rounded-xl p-3 text-left"
+      onclick={() => {
+        picker.close()
+        selectMarker(row.id, markerRenderer?.getElement(row.id) ?? null)
+      }}
+    >
+      <span
+        class="bg-primary text-primary-foreground grid size-7 shrink-0 place-items-center rounded-full text-sm font-bold"
+        >{i + 1}</span
+      >
+      {getI18n(row, 'title', appCtx.view.getUserPreferences(), row.id)}
+    </button>
+  {/each}
+</dialog>
 
 <div
   id="map"

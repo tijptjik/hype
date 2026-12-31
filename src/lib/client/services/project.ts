@@ -3,7 +3,7 @@ import { automaticMetadataForForm } from '#lib/i18n/automaticSchema.js'
 // CONTENT LOCALES
 import { propertyLocalesToForm } from '#lib/properties/locales.js'
 // CONTENT LOCALES
-import { toContentLocaleSettingsForm } from '#lib/content-locales/settings.js'
+import { projectSettingsForm } from '#lib/projects/mapSettings.js'
 // PRESENTATION
 import { DEFAULT_CARD_STYLE } from '#lib/features/cardStyle.js'
 // I18N
@@ -330,7 +330,7 @@ export function toProjectFormInput(
       mapStyleCode: data.mapStyle?.code ?? '',
       cardStyleCode: data.cardStyleCode ?? DEFAULT_CARD_STYLE,
       markerStyleCode: data.markerStyleCode ?? null,
-      settings: toContentLocaleSettingsForm(data.settings),
+      settings: projectSettingsForm(data.settings),
       flags: { ...data.flags },
       code: data.code,
       useAllInOrgContext: data.useAllInOrgContext ?? false,

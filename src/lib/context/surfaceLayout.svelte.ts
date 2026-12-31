@@ -15,6 +15,7 @@ const SURFACE_LAYOUT_KEY = Symbol('surface-layout')
 
 /** Geometry belonging to one surface, independent of root measurement lifetime. */
 export class SurfaceLayout {
+  stackRadius = $state(0)
   main = $state({ width: 0, height: 0 })
   constructor(
     readonly responsive: ResponsiveCtx,
@@ -67,6 +68,7 @@ export class SurfaceLayout {
       this.main.height || this.responsive.window?.height || 0,
       left,
       right,
+      this.stackRadius,
     )
   }
 
