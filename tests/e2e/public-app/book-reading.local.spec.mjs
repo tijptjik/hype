@@ -102,6 +102,17 @@ for (const [book, map, total] of [
         body.getByRole('link', { name: /Hardcover/ }).locator('img'),
       ).toHaveJSProperty('naturalWidth', 64)
       await shot('desktop')
+      // A failed derivative must still display the approved portrait via its original.
+      const portraitPath = await performer
+        .locator('img')
+        .evaluate(node => new URL(node.src).pathname)
+      await page.route(
+        url =>
+          url.pathname === portraitPath &&
+          url.searchParams.get('t') === 'c_fit,h_1024,w_1024',
+        route => route.fulfill({ status: 503 }),
+        { times: 1 },
+      )
       await switchPortrait()
       await page.setViewportSize({ width: 390, height: 844 })
       await aligned()
@@ -197,3 +208,94 @@ test.describe('portal handoff', () => {
     }
   }
 })
+
+for (const [id, title, photos] of [
+  ['eln2027BookDE', 'Hey, Good Morning, How Are You?', 1],
+  ['eln2027BookCZ', 'Ceilings', 0],
+]) {
+  test(`reading poster at narrow widths: ${id}`, async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 800 })
+    await page.goto(`/features/${id}?prismLayer=zJJawV9ay56p`, {
+      waitUntil: 'domcontentloaded',
+    })
+    const body = page.locator('[data-card-content="book-readings"]')
+    const heading = body.getByRole('heading', { name: title, exact: true })
+    await expect(heading).toHaveCount(1)
+    await expect(body.locator('[data-reading-time]')).toHaveCount(9)
+    await expect(body.locator('button[aria-pressed] img')).toHaveCount(photos)
+    const info = body.locator('[data-feature-info-trigger]')
+    await expect(info).toHaveCount(1)
+    const cover = body.locator('[data-feature-card-gallery]')
+    await expect
+      .poll(() =>
+        cover
+          .locator('img')
+          .evaluateAll(items => items.some(item => item.naturalWidth > 0)),
+      )
+      .toBe(true)
+    for (const width of [360, 390, 1440]) {
+      await page.setViewportSize({
+        width,
+        height: width === 360 ? 800 : width === 390 ? 844 : 900,
+      })
+      await expect
+        .poll(() => body.evaluate(node => node.scrollWidth - node.clientWidth))
+        .toBeLessThanOrEqual(1)
+      // Check the actual glyph bounds against the poster. Serif descenders may extend below the CSS line box.
+      await expect
+        .poll(() =>
+          heading.evaluate(node => {
+            const range = document.createRange()
+            range.selectNodeContents(node)
+            const glyphs = range.getBoundingClientRect()
+            const header = node
+              .closest('[data-card-content]')
+              .querySelector(':scope > div')
+              .getBoundingClientRect()
+            return (
+              glyphs.left >= header.left &&
+              glyphs.right <= header.right &&
+              glyphs.top >= header.top &&
+              glyphs.bottom <= header.bottom &&
+              getComputedStyle(node).overflow === 'visible'
+            )
+          }),
+        )
+        .toBe(true)
+      await expect
+        .poll(
+          () =>
+            page.evaluate(id => {
+              const portal = document
+                .querySelector('#feature-card-portal')
+                .getBoundingClientRect()
+              const marker = document
+                .querySelector(`[data-feature-id="${id}"]`)
+                ?.getBoundingClientRect()
+              return marker
+                ? Math.hypot(
+                    portal.left + portal.width / 2 - marker.left - marker.width / 2,
+                    portal.top + portal.height / 2 - marker.top - marker.height / 2,
+                  )
+                : Infinity
+            }, id),
+          { timeout: 10000 },
+        )
+        .toBeLessThan(2)
+      await expect
+        .poll(
+          async () =>
+            (await info.boundingBox()).y -
+            (await cover.boundingBox()).y -
+            (await cover.boundingBox()).height,
+        )
+        .toBeGreaterThan(0)
+      await page.screenshot({
+        // biome-ignore lint/suspicious/noUndeclaredEnvVars: managed runner evidence
+        path: `${process.env.DEV_RUNNER_ARTIFACTS}/${id}-${width}.png`,
+      })
+    }
+    await info.click({ timeout: 5000 })
+    await expect(page.getByRole('dialog').last()).toBeVisible({ timeout: 5000 })
+  })
+}

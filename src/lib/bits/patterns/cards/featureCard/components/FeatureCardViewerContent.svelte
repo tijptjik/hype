@@ -1,6 +1,6 @@
 <script lang="ts">
 import { useImageEditorGalleryModel } from '#lib/adapters/image/index.js'
-import type { ReadingCredit } from '#lib/features/bookReadings.js'
+import { retryReadingPortrait, type ReadingCredit } from '#lib/features/bookReadings.js'
 import { getLocaleKey, m } from '#lib/i18n.js'
 import { isSupportedUploadImageContentType } from '#lib/images/accept.js'
 import { galleryText } from '#lib/images/galleryText.js'
@@ -26,6 +26,7 @@ let viewerRoot = $state<HTMLDivElement | null>(null)
 
 let {
   reading = false,
+  onCover,
   portrait = null,
   onReturn,
   showImagePips = false,
@@ -37,6 +38,7 @@ let {
   onOverlayHeightChange,
 }: {
   reading?: boolean
+  onCover?: (url: string) => void
   portrait?: ReadingCredit | null
   onReturn?: () => void
   showImagePips?: boolean
@@ -143,6 +145,7 @@ function handleCurrentItemLoad(item: ViewerRenderable): void {
 
   if (item.id !== model.state.activeId) return
 
+  if (onCover && item.src) onCover(item.src)
   loadedActiveId = item.id
 
   if (lockedViewerHeight !== null) return
@@ -220,16 +223,18 @@ const viewerStyle = $derived.by(() => {
         {caption}
       </p>
     {/if}
-    {#key `${model.state.activeImage.ctxId}:${model.state.activeImage.image.id}`}
-      <ViewerPrimitive.Metadata
-        currentImage={model.state.activeImage}
-        gallery={model}
-        overlayTarget={viewerRoot}
-        onHeightChange={height => {
-          attributionContentHeight = height
-        }}
-      />
-    {/key}
+    {#if !onCover}
+      {#key `${model.state.activeImage.ctxId}:${model.state.activeImage.image.id}`}
+        <ViewerPrimitive.Metadata
+          currentImage={model.state.activeImage}
+          gallery={model}
+          overlayTarget={viewerRoot}
+          onHeightChange={height => {
+            attributionContentHeight = height
+          }}
+        />
+      {/key}
+    {/if}
   {/if}
 {/snippet}
 
@@ -287,6 +292,7 @@ const viewerStyle = $derived.by(() => {
     <div class="relative h-full w-full">
       <img
         class="size-full object-contain"
+        onerror={event => retryReadingPortrait(event.currentTarget)}
         src={`/api/images/revisions/${encodeURIComponent(portrait.portrait)}?t=c_fit,h_1024,w_1024`}
         alt={portrait.name}
       >

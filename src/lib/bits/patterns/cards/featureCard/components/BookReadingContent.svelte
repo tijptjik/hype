@@ -1,7 +1,8 @@
 <script lang="ts">
 // COMPONENTS
 import FeatureCardViewerContent from './FeatureCardViewerContent.svelte'
-import FeatureCardTitle from './FeatureCardTitle.svelte'
+import FeatureCardViewerMetadata from './images/FeatureCardViewerMetadata.svelte'
+import LocationLifecycleBadge from '#lib/bits/patterns/forms/localLocationAddress/LocationLifecycleBadge.svelte'
 import FeatureCardContentPortal from './content/FeatureCardContentPortal.svelte'
 // ICONS
 import Cart from 'virtual:icons/lucide/shopping-bag'
@@ -10,6 +11,7 @@ import Trophy from 'virtual:icons/proicons/trophy'
 import Clock from 'virtual:icons/lucide/clock'
 import Microphone from 'virtual:icons/lucide/mic'
 // CONTEXT
+import { getImageCtx } from '#lib/context/image.svelte.js'
 import { getSurfaceCtx } from '#lib/context/resourceView.svelte.js'
 // API
 import { getBookReading } from '#lib/api/bookReadings.remote.js'
@@ -18,6 +20,7 @@ import { runRemoteQuery } from '#lib/remote/index.js'
 import { getFeatureCardDisplayProperties } from '#lib/client/services/property.js'
 import { countryFlagCodes } from '#lib/features/countryFlags.js'
 import {
+  retryReadingPortrait,
   readingLink,
   readingDays,
   readingMinutes,
@@ -94,9 +97,12 @@ let failed = $state(false)
 let attempt = $state(0)
 let expanded = $state(false)
 let width = $state(0)
+const images = getImageCtx()
+let art = $state('')
+const title = $derived(getI18n(feature, 'title', preferences))
 const wide = $derived(width >= 640)
 const size = $derived(wide ? 144 : width < 360 ? 108 : 124)
-const cover = $derived(wide ? 156 : width < 360 ? 96 : 112)
+const cover = $derived(wide ? 194 : Math.round(width * 0.395))
 // The portal moves when credits or the synopsis reflow without resizing the opening.
 let header = $state<HTMLDivElement>()
 $effect(() => {
@@ -183,14 +189,37 @@ $effect(() => {
   bind:clientWidth={width}
   class="text-base-content pointer-events-none text-sm"
 >
-  <div bind:this={header} class="pointer-events-auto bg-(--theme-panel) px-4">
+  <div
+    bind:this={header}
+    class="pointer-events-auto relative isolate overflow-hidden bg-black px-4 pt-3 text-white"
+  >
+    {#if art}
+      <!-- Diffuse the existing gallery image into the paper behind the book. -->
+      <div
+        aria-hidden="true"
+        class="pointer-events-none absolute inset-0 -z-10 overflow-hidden"
+        style="mask-image: linear-gradient(transparent, black 14%, black 45%, transparent 98%);"
+      >
+        <img
+          class="absolute inset-0 size-full scale-125 object-cover opacity-50 blur-3xl saturate-150"
+          src={art}
+          alt=""
+        >
+        <div
+          class="absolute inset-0 bg-linear-to-r from-black/5 via-black/35 to-black/75"
+        ></div>
+      </div>
+    {/if}
     <div
-      class="grid items-start gap-3"
+      class={wide ? 'grid items-center gap-7 pb-4' : 'grid items-center gap-4 pb-3'}
       style:grid-template-columns={`${cover}px minmax(0,1fr)`}
     >
-      <div class="overflow-hidden rounded-lg">
+      <div
+        class="relative overflow-hidden rounded-xs shadow-[0_12px_22px_-4px_#000b,0_2px_5px_#0008]"
+      >
         <FeatureCardViewerContent
           reading
+          onCover={url => (art = url)}
           {portrait}
           onReturn={() => onSelect(null)}
           scrollable
@@ -199,11 +228,22 @@ $effect(() => {
           paddingPx={0}
           topPaddingPx={0}
         />
+        {#if !portrait}
+          <div
+            aria-hidden="true"
+            class="pointer-events-none absolute inset-y-0 left-0 z-10 w-2 bg-linear-to-r from-black/25 via-white/15 to-transparent"
+          ></div>
+        {/if}
       </div>
-      <div class="flex min-w-0 flex-col gap-1.5">
-        <div style="--feature-card-breadcrumbs-padding: 0px;">
-          <FeatureCardTitle {feature} />
-        </div>
+      <div class="flex min-w-0 flex-col gap-2.5 text-white">
+        <h2
+          class="font-serif leading-[1.18] tracking-tight text-balance wrap-anywhere"
+          style:font-size={wide ? '2.6rem' : title.length > 22 ? '1.35rem' : '1.72rem'}
+        >
+          {title}
+        </h2>
+        <LocationLifecycleBadge value={feature.locationLifecycle} />
+        <div class="h-px w-9 bg-white/50"></div>
         <div class={wide ? 'flex flex-wrap gap-x-6 gap-y-1' : 'flex flex-col gap-1'}>
           {#if details}
             {#each details.credits as person}
@@ -216,13 +256,15 @@ $effect(() => {
               >
                 {#if person.portrait}
                   <img
-                    class="size-10 shrink-0 rounded-full object-cover"
+                    class="size-10 shrink-0 rounded-full object-cover ring-1 ring-white/30"
+                    onerror={event => retryReadingPortrait(event.currentTarget)}
                     src={`/api/images/revisions/${encodeURIComponent(person.portrait)}?t=c_fill,h_256,w_256`}
                     alt=""
                   >
                 {/if}
-                <span class="min-w-0 wrap-anywhere"
-                  ><span class="block text-xs font-medium opacity-65"
+                <span class="min-w-0 leading-tight wrap-anywhere"
+                  ><span
+                    class="block text-[0.625rem] font-semibold tracking-[0.13em] uppercase opacity-75"
                     >{person.role === 'author'
                       ? m.reading_author()
                       : person.role === 'translator'
@@ -249,27 +291,13 @@ $effect(() => {
             <div class="skeleton h-12 rounded-xl"></div>
           {/if}
         </div>
-        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs opacity-80">
-          {#if value('publisher')}
-            <span
-              >{[value('publisher'), details?.year].filter(Boolean).join(' · ')}</span
-            >
-          {/if}
-          {#if value('genre')}
-            <span class="flex items-center gap-1"
-              ><Book class="size-4" aria-hidden="true" /><span class="sr-only"
-                >{m.reading_genre()}</span
-              >{value('genre')}</span
-            >
-          {/if}
-        </div>
         {#if wide}
           {@render description()}
         {/if}
       </div>
     </div>
     {#if !wide}
-      <div class="pt-2">{@render description()}</div>
+      <div class="pt-1">{@render description()}</div>
     {/if}
   </div>
   <!-- Only the text column consumes pointer events. The clear circle passes through to the map. -->
@@ -292,7 +320,9 @@ $effect(() => {
         roundedSurface
       />
     </div>
-    <div class="pointer-events-auto flex flex-col gap-1.5 py-2">
+    <div
+      class="pointer-events-auto flex flex-col gap-1.5 border-y border-dashed border-white/20 py-3"
+    >
       <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
         <!-- ELN confirms the spoken language independently of the printed edition. -->
         {#if feature.projectId === 'vGBvWfSZNELM'}
@@ -311,12 +341,12 @@ $effect(() => {
         {/if}
       </div>
       {#each [...days] as [day, slots] (day)}
-        <p class="font-semibold">{day}</p>
+        <p class="font-serif text-xl leading-tight">{day}</p>
         <div class="grid grid-cols-[repeat(auto-fit,minmax(3.25rem,1fr))] gap-1">
           {#each [...slots] as slot (slot)}
             <span
               data-reading-time
-              class="rounded-md bg-white/8 py-1 text-center text-xs tabular-nums"
+              class="border-l border-white/20 py-0.5 text-center text-sm font-semibold tabular-nums"
               >{slot}</span
             >
           {/each}
@@ -325,6 +355,25 @@ $effect(() => {
     </div>
   </div>
   <div class="pointer-events-auto flex flex-col gap-1 bg-(--theme-panel) px-4 pb-2">
+    <div class="flex items-center justify-between gap-2">
+      <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs opacity-80">
+        {#if value('publisher')}
+          <span>{[value('publisher'), details?.year].filter(Boolean).join(' · ')}</span>
+        {/if}
+        {#if value('genre')}
+          <span class="flex items-center gap-1"
+            ><Book class="size-4" aria-hidden="true" /><span class="sr-only"
+              >{m.reading_genre()}</span
+            >{value('genre')}</span
+          >
+        {/if}
+      </div>
+      {#if images.activeImage}
+        <div class="shrink-0 [&_svg]:size-4">
+          <FeatureCardViewerMetadata currentImage={images.activeImage} />
+        </div>
+      {/if}
+    </div>
     {#if awards.length}
       <section>
         <h3 class="flex items-center gap-2 font-semibold">

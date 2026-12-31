@@ -94,3 +94,18 @@ export function readingLink(
   )
     return parsed.href
 }
+
+/** Retry a failed resized portrait once through the same authorized revision endpoint.
+ * @param image Portrait element that failed to load.
+ * @returns Nothing. A failed original is never retried.
+ */
+export function retryReadingPortrait(image: HTMLImageElement): void {
+  const url = new URL(image.src)
+  if (
+    url.origin !== window.location.origin ||
+    !url.pathname.startsWith('/api/images/revisions/') ||
+    !url.searchParams.has('t')
+  )
+    return
+  image.src = url.pathname
+}
