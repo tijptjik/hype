@@ -984,7 +984,9 @@ const venueLevelFields = $derived(
     ? featureFloorFields
     : locationFields,
 )
-const onAddVenueLevel = $derived(featureFloors ? addFeatureLevel : addLocationLevel)
+const onAddVenueLevel = $derived(
+  featureFloors ? (featureRows.length ? undefined : addFeatureLevel) : addLocationLevel,
+)
 
 /** Append a blank row without reordering the input before blur.
  * @returns Completion after focusing the new reference.
@@ -1633,6 +1635,15 @@ function blockTypeFirst(locale: LocaleKey): boolean {
   >
     {#snippet actions()}
       {@render fieldAction('floorExpression', getLocaleKey())}
+      {#if featureRows.length}
+        <button
+          type="button"
+          class="text-primary rounded px-2 text-xs"
+          onclick={addFeatureLevel}
+        >
+          + {m.location_contact_new()}
+        </button>
+      {/if}
     {/snippet}
   </FloorStack>
 {/snippet}

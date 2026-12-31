@@ -44,17 +44,19 @@ test('Wyndham Social shows three independent areas and supports multi-area Featu
     waitUntil: 'domcontentloaded',
   })
   const areas = page.locator('[data-venue-areas]:visible')
-  await expect(areas.getByRole('link')).toHaveCount(3, { timeout: 35000 })
+  await expect(areas.getByRole('link', { name: /^Social / })).toHaveCount(3, {
+    timeout: 35000,
+  })
   for (const name of ['Social Gallery', 'Social Hall', 'Social Studio'])
     await expect(areas.getByRole('link', { name })).toBeVisible()
   const levels = page.locator('[data-venue-levels]:visible')
   await expect(levels).toContainText('Ground floor')
   const display = page
-    .locator('[data-display-locale]:visible [data-address-display-text]')
+    .locator('[data-inherited-address]:visible [data-address-display-text]')
     .first()
   await expect(display).toContainText('G/F & 27/F, 33 Wyndham')
   await expect(levels.getByLabel('Venue level 2', { exact: true })).toHaveValue('27')
-  await panel.getByRole('button', { name: 'Add floor', exact: true }).click()
+  await levels.getByRole('button', { name: '+ New', exact: true }).click()
   await levels.getByLabel('Venue level 3', { exact: true }).fill('30-32, 35, 37, 39')
   await levels.getByLabel('Venue level 3', { exact: true }).blur()
   await expect(display).toContainText('G/F, 27/F, 30-32/F, 35/F, 37/F & 39/F')
@@ -66,7 +68,7 @@ test('Wyndham Social shows three independent areas and supports multi-area Featu
     areas.getByRole('heading', { name: 'Areas' }).locator('svg'),
   ).toHaveCount(1)
   await expect(cards.locator('a svg')).toHaveCount(3)
-  await expect(areas).not.toContainText(/Area address|Wyndham Street/)
+  await expect(areas.getByRole('link', { name: /Edit physical part/ })).toHaveCount(3)
   await expect(areas.getByText('G/F', { exact: true })).toHaveCount(2)
   await expect(cards.filter({ hasText: 'Social Studio' })).toContainText('27/F')
   const columns = () =>
@@ -87,8 +89,9 @@ test('Wyndham Social shows three independent areas and supports multi-area Featu
     ),
   ).toBe(true)
   await areas.getByRole('button', { name: 'Edit Social Studio' }).click()
-  const level = areas.getByLabel('Level (optional)')
-  await expect(level).toHaveValue('27/F')
+  const level = areas.getByLabel('Override inherited level (optional)')
+  await expect(level).toHaveValue('')
+  await level.fill('28/F')
   await level.clear()
   await expect(level).toHaveValue('')
   await areas.getByText('Cancel').click()
@@ -97,14 +100,14 @@ test('Wyndham Social shows three independent areas and supports multi-area Featu
   })
   await page.setViewportSize({ width: 1800, height: 1050 })
   await areas.getByRole('button', { name: 'Edit Social Hall' }).click()
-  await expect(level).toHaveValue('G/F')
+  await expect(level).toHaveValue('')
   await expect(areas.getByLabel('Area name · en')).toHaveValue('Social Hall')
   await expect(areas.getByLabel('Description')).toHaveValue(/30–40 seated/)
   await areas.getByRole('button', { name: 'Cancel' }).click()
   await add.click()
   await areas.getByLabel('Area name · en').fill('Unsaved room')
   await areas.getByRole('button', { name: 'Cancel' }).click()
-  await expect(areas.getByRole('link')).toHaveCount(3)
+  await expect(areas.getByRole('link', { name: /^Social / })).toHaveCount(3)
   await areas.getByRole('link', { name: 'Social Gallery' }).click()
   await expect(page.locator('[data-venue-areas]:visible')).toContainText(
     '40–50 seated',
