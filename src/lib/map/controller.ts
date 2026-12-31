@@ -10,6 +10,7 @@ import {
 import { nearbyStreetHints, type MapStreetHint } from './nearbyStreets.js'
 import type {
   CameraOptions,
+  EaseToOptions,
   FitBoundsOptions,
   LngLatBoundsLike,
   Map as MapLibreMap,
@@ -44,7 +45,7 @@ export type MapController = {
   /** Observe rotation and tilt; returns a listener cleanup for the owning surface. */
   onOrientationChange?: (callback: () => void) => () => void
   flyTo: (options: CameraOptions & { duration?: number }) => void
-  easeTo: (options: CameraOptions & { duration?: number }) => void
+  easeTo: (options: EaseToOptions) => void
   jumpTo: (options: CameraOptions) => void
   fitBounds: (bounds: LngLatBoundsLike, options?: FitBoundsOptions) => void
   resize: () => void

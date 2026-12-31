@@ -545,7 +545,12 @@ export function useOmnibarModel(
           onPreviewPlace: coordinates => {
             const map = appCtx.mapController
             if (!map) return
-            map.easeTo({ center: coordinates, zoom: 17, duration: 300 })
+            map.easeTo({
+              center: coordinates,
+              offset: [appCtx.view.layout.getAppMainOffsetX(), 0],
+              zoom: 17,
+              duration: 300,
+            })
             const marker = document.createElement('div')
             marker.setAttribute('aria-hidden', 'true')
             marker.dataset.placePreview = ''

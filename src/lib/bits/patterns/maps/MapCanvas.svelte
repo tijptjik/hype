@@ -64,15 +64,13 @@ import { getAppCtx } from '#lib/context/app.svelte.js'
 import { getOmniCtx } from '#lib/context/omni.svelte.js'
 // ENUMS
 import { Panel } from '#lib/enums.js'
-import { PANEL_WIDTH } from '#lib/constants.js'
 // TYPES
 import type { Journey } from '#lib/routing/routing.types.js'
 import type {
-  LngLatLike,
+  FitBoundsOptions,
+  LngLatBoundsLike,
   Map as MaplibreMap,
   MapMouseEvent,
-  Point,
-  PointLike,
 } from 'maplibre-gl'
 
 import * as maplibregl from 'maplibre-gl'
@@ -139,9 +137,13 @@ const omniCtx = getOmniCtx()
 const surfaceLayout = appCtx.view.layout
 
 // STATE
-let lastHorizontalOffset = $state(0)
-
-let isAnimating = $state(false)
+// Retain only an explicit content fit until another camera intent takes over.
+let contentFit: {
+  bounds: LngLatBoundsLike
+  options: FitBoundsOptions
+  layers: string
+} | null = null
+let lastHorizontalOffset = 0
 let isTrackingMapUrl = $state(false)
 let detachMapUrlTracking: (() => void) | null = null
 // Keep camera URL writes from superseding an indoor navigation on the retained map.
@@ -385,6 +387,7 @@ function recenterActiveFeatureToPortal(
       return
     }
 
+    contentFit = null
     map.easeTo({
       center: [
         activeFeature.geometry.coordinates[0],
@@ -537,13 +540,14 @@ const setupMap = (map: MaplibreMap): void => {
       const duration = prefersReducedMotion.current ? 0 : 1500
       // Load in parallel with the approach; retain the outdoor map until both are ready.
       const ready = appCtx.station.prepareFromMap(code)
+      contentFit = null
       map.fitBounds(
         [
           [extent[0], extent[1]],
           [extent[2], extent[3]],
         ],
         {
-          padding: 80,
+          padding: surfaceLayout.mapPadding,
           maxZoom: 20,
           duration,
           bearing: entryBearing,
@@ -622,10 +626,13 @@ const setupMap = (map: MaplibreMap): void => {
           !window.location.pathname.includes('/features/') &&
           !isTrackingMapUrl,
         onInitialFix: ({ coords: { latitude, longitude } }) => {
-          const offset = surfaceLayout.getAppMainOffsetX()
-          const point = map.project({ lng: longitude, lat: latitude })
-          const center = map.unproject([point.x + offset * -0.0215, point.y])
-          map.flyTo({ center, zoom: 17, duration: 2500 })
+          if (contentFit) return
+          map.flyTo({
+            center: [longitude, latitude],
+            offset: [surfaceLayout.getAppMainOffsetX(), 0],
+            zoom: 17,
+            duration: 2500,
+          })
         },
       })
     }
@@ -647,9 +654,47 @@ const setupMap = (map: MaplibreMap): void => {
 
 $effect(() => {
   const map = activeMapInstance
-  const controller = map ? createMapController(() => activeMapInstance ?? null) : null
+  if (!map) return
+  const controller = createMapController(() => activeMapInstance ?? null)
+  // A user gesture releases the fitted bounds. A renderer resize emits its own
+  // movestart and must not look like a manual pan.
+  const release = (): void => {
+    contentFit = null
+    appCtx.cancelFilterFit()
+  }
+  const onMove = (event: { originalEvent?: Event }): void => {
+    if (event.originalEvent && event.originalEvent.type !== 'resize') release()
+  }
+  map.on('movestart', onMove)
+  map.on('zoomstart', onMove)
+  map.on('dragstart', release)
+  map.on('boxzoomstart', release)
+  const applyBounds = controller.fitBounds
+  controller.fitBounds = (bounds, options = {}) => {
+    contentFit = { bounds, options, layers: appCtx.view.scope.prisms.layer.join('|') }
+    lastHorizontalOffset = surfaceLayout.getAppMainOffsetX()
+    applyBounds(bounds, {
+      ...options,
+      duration: prefersReducedMotion.current ? 0 : options.duration,
+    })
+  }
+  const ease = controller.easeTo
+  controller.easeTo = options => {
+    release()
+    ease(options)
+  }
+  const jump = controller.jumpTo
+  controller.jumpTo = options => {
+    release()
+    jump(options)
+  }
   onMapReady?.(controller)
   return () => {
+    release()
+    map.off('movestart', onMove)
+    map.off('zoomstart', onMove)
+    map.off('dragstart', release)
+    map.off('boxzoomstart', release)
     onMapReady?.(null)
   }
 })
@@ -1000,53 +1045,43 @@ $effect(() => {
   }
 })
 
-// STATE : DERIVED
-let horizontalOffset = $derived(surfaceLayout.getAppMainOffsetX())
-
 // Ensure that the center of the map is in the center of the viewport,
-// even after a panel is triggered.
+// even after a panel is triggered. A fit owns both scale and center, so never
+// follow it with a separate panel pan. Portal and route cameras own their offsets.
 $effect(() => {
   const map = activeMapInstance
-
-  // The route fit accounts for panel padding; do not also pan the camera for it.
-  if (journey) {
-    lastHorizontalOffset = horizontalOffset
+  if (!map) return
+  const layers = appCtx.view.scope.prisms.layer.join('|')
+  const padding = surfaceLayout.mapPadding
+  const offset = surfaceLayout.getAppMainOffsetX()
+  const previous = lastHorizontalOffset
+  lastHorizontalOffset = offset
+  if (journey || omniCtx.state.isCardOpen || appCtx.station.active) {
+    contentFit = null
     return
   }
-  if (horizontalOffset !== lastHorizontalOffset && map && !isAnimating) {
-    isAnimating = true
-    const coordinates = map.getCenter()
-    const centerInPx: Point = map.project(coordinates)
-    const newPoint: PointLike = [
-      centerInPx.x +
-        (horizontalOffset === 0 ? lastHorizontalOffset : -horizontalOffset),
-      centerInPx.y,
-    ]
-
-    const newCenter: LngLatLike = map.unproject(newPoint)
-
-    lastHorizontalOffset = horizontalOffset
-
-    // Set up one-time event listener for when animation completes
-    const onMoveEnd = () => {
-      isAnimating = false
-      map.off('moveend', onMoveEnd)
+  untrack(() => {
+    // Recompute an active fit when layers change. Do not fit the old layer set
+    // or start a new automatic flight after the user has taken camera control.
+    if (contentFit && contentFit.layers !== layers) {
+      contentFit = null
+      void appCtx.zoomToFilteredFeatures()
+      return
     }
-
-    map.on('moveend', onMoveEnd)
-
-    // Start the animation
-    map.easeTo({
-      center: newCenter,
-      duration: 300,
-    })
-
-    // Fallback timeout in case moveend doesn't fire
-    setTimeout(() => {
-      isAnimating = false
-      map.off('moveend', onMoveEnd)
-    }, 500)
-  }
+    if (contentFit) {
+      const { bounds, options } = contentFit
+      map.resize()
+      map.fitBounds(bounds, {
+        ...options,
+        padding,
+        duration: prefersReducedMotion.current ? 0 : 300,
+      })
+    } else if (previous !== offset) {
+      map.panBy([previous - offset, 0], {
+        duration: prefersReducedMotion.current ? 0 : 300,
+      })
+    }
+  })
 })
 </script>
 
@@ -1087,18 +1122,7 @@ $effect(() => {
           ? null
           : (journey.segments[highlightedSegment]?.geometry ?? null)}
         theme={getMapStyleDefinition(resolvedMapStyleCode).markerTheme}
-        padding={{
-          top: 100,
-          bottom: 120,
-          left:
-            !surfaceLayout.responsive.isMobile && appCtx.view.panels.isLeftPanelOpen()
-              ? PANEL_WIDTH + 48
-              : 48,
-          right:
-            !surfaceLayout.responsive.isMobile && appCtx.view.panels.isRightPanelOpen()
-              ? PANEL_WIDTH + 48
-              : 48,
-        }}
+        padding={surfaceLayout.mapPadding}
       />
     {/if}
     <DivisionHighlightLayer

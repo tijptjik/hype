@@ -82,3 +82,26 @@ describe('responsive ownership and geometry', () => {
     expect(hasElevatedChrome(width, height)).toBe(expected)
   })
 })
+
+it('keeps content fits inside the same usable region across panel and mobile changes', () => {
+  const viewport = new ResponsiveCtx()
+  viewport.setWindowDimensions(1500, 900)
+  const layout = new SurfaceLayout(viewport)
+  layout.setMainDimensions(1500, 900)
+  for (const [left, right] of [
+    [false, false],
+    [true, false],
+    [false, true],
+    [true, true],
+  ] as const) {
+    layout.panels.setPanelOpen(Panel.prisms, left)
+    layout.panels.setPanelOpen(Panel.filters, right)
+    const padding = layout.mapPadding
+    expect((padding.left - padding.right) / 2).toBe(layout.getAppMainOffsetX())
+    expect(padding.left).toBeGreaterThan((left ? PANEL_WIDTH : 0) + 40)
+    expect(padding.right).toBeGreaterThan((right ? PANEL_WIDTH : 0) + 40)
+  }
+  viewport.setWindowDimensions(390, 844)
+  layout.setMainDimensions(390, 844)
+  expect(layout.mapPadding).toEqual({ top: 144, bottom: 144, left: 52, right: 52 })
+})
