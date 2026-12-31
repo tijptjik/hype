@@ -2257,7 +2257,7 @@
   "association_help_discover_title": "Help people find your Feature",
   "association_help_discover_body": "Your Feature also appears on the selected Location’s profile.",
   "venue_whole": "Whole venue",
-  "venue_choose_areas": "Choose areas",
+  "venue_choose_areas": "or choose areas",
   "venue_use_areas": "Use selected areas ({count})",
   "association_select_areas": "Select venue areas",
   "association_change": "Change linked location",

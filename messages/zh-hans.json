@@ -2257,7 +2257,7 @@
   "association_help_discover_title": "让大家找到你的特色",
   "association_help_discover_body": "你的特色也会显示在所选地点的介绍页。",
   "venue_whole": "整个场地",
-  "venue_choose_areas": "选择区域",
+  "venue_choose_areas": "或选择区域",
   "venue_use_areas": "使用所选区域（{count}）",
   "association_select_areas": "选择场地区域",
   "association_change": "更改关联的地点",

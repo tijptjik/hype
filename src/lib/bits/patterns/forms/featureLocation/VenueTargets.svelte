@@ -26,7 +26,10 @@ $effect(() => {
 </script>
 <div
   data-venue-targets
-  class={['grid min-w-0 gap-3 text-sm', !standalone && 'mr-2 mb-2 ml-4 sm:ml-12']}
+  class={[
+    'mx-auto grid w-full max-w-md min-w-0 gap-3 text-sm',
+    !standalone && 'mb-2 px-2 pt-4',
+  ]}
 >
   <button
     type="button"
@@ -37,7 +40,9 @@ $effect(() => {
     {m.venue_whole()}
   </button>
   <fieldset class="border-border grid min-w-0 gap-2 border-t pt-2">
-    <legend class="text-muted-foreground pr-2 text-xs font-semibold tracking-wide">
+    <legend
+      class="text-muted-foreground mx-auto px-3 text-center text-xs font-semibold tracking-wide"
+    >
       {m.venue_choose_areas()}
     </legend>
     {#each areas as area (area.id)}
