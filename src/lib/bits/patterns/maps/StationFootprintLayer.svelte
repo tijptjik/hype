@@ -158,6 +158,9 @@ $effect(() => {
     colour = divisionHighlightColors[theme],
     target = map
   if (!source) return
+  const hasReview = source.features.some(
+    f => f.properties.stationCode === wyndhamReview.code,
+  )
   return untrack(() => {
     let rendering = false
     // Rasterize the supplied official SVG at its original aspect ratio for MapLibre.
@@ -185,6 +188,7 @@ $effect(() => {
         target.getLayer('hype-station-footprint-fill') &&
         target.getLayer('hype-station-footprint-line') &&
         target.getLayer('hype-station-footprint-label') &&
+        (!hasReview || target.getLayer('hype-indoor-review-label')) &&
         (!logoReady || target.hasImage('hype-indoor-mtr'))
       )
         return
@@ -239,9 +243,13 @@ $effect(() => {
         const typography = premisesTypography(
           road?.type === 'symbol' ? road : undefined,
         )
-        if (!target.getLayer('hype-station-footprint-label'))
+        // Use a separate symbol layer so the local offset and collision policy leave MTR unchanged.
+        for (const local of hasReview ? [false, true] : [false]) {
+          const id = local ? 'hype-indoor-review-label' : 'hype-station-footprint-label'
+          if (target.getLayer(id)) continue
           target.addLayer({
-            id: 'hype-station-footprint-label',
+            id,
+            filter: [local ? '==' : '!=', ['get', 'stationCode'], wyndhamReview.code],
             type: 'symbol',
             source: 'hype-station-labels',
             minzoom: 16.5,
@@ -263,8 +271,10 @@ $effect(() => {
               ],
               'text-max-width': 20,
               'text-anchor': 'bottom',
-              'text-offset': [0, -1],
-              'text-allow-overlap': contextOnly,
+              // Leave room for the stacked book covers at the centre of this small venue.
+              'text-offset': local ? [0, -7] : [0, -1],
+              ...(local ? { 'text-size': 14, 'text-ignore-placement': true } : {}),
+              'text-allow-overlap': local || contextOnly,
             },
             paint: {
               // Keep road typography, but use solid labels without an outlined dark interior.
@@ -275,6 +285,7 @@ $effect(() => {
               'text-opacity': ['interpolate', ['linear'], ['zoom'], 16.5, 0, 17.25, 1],
             },
           })
+        }
       } catch (error) {
         // Style metadata can arrive before it accepts sources; retry on styledata.
         if (
@@ -293,15 +304,11 @@ $effect(() => {
       target.getCanvas().style.cursor = ''
     }
     // Geometry is fixed for this source. Compute extents once, on first close zoom.
-    // The ELN overview also needs a route to its venue when the editions are stacked.
-    const hasReview =
-      import.meta.env.DEV &&
-      source.features.some(f => f.properties.stationCode === wyndhamReview.code)
     let footprints: { code: string; extent: ReturnType<typeof bounds> }[] | undefined
     const updateAvailability = () => {
       if (contextOnly) return
       const close = target.getZoom() >= 16
-      const viewport = close || hasReview ? target.getBounds() : null
+      const viewport = close ? target.getBounds() : null
       if (viewport) {
         footprints ??= source.features.map(feature => ({
           code: String(feature.properties.stationCode),
@@ -310,13 +317,11 @@ $effect(() => {
         available = [
           ...new Set(
             footprints
-              .filter(
-                ({ code, extent: b }) =>
-                  (close || code === wyndhamReview.code) &&
-                  viewport.intersects([
-                    [b[0], b[1]],
-                    [b[2], b[3]],
-                  ]),
+              .filter(({ extent: b }) =>
+                viewport.intersects([
+                  [b[0], b[1]],
+                  [b[2], b[3]],
+                ]),
               )
               .map(({ code }) => code),
           ),
@@ -333,6 +338,10 @@ $effect(() => {
     target.on('resize', updateAvailability)
     updateAvailability()
     if (!contextOnly) {
+      target.on('mouseenter', 'hype-station-footprint-label', enter)
+      if (hasReview) target.on('mouseenter', 'hype-indoor-review-label', enter)
+      target.on('mouseleave', 'hype-station-footprint-label', leave)
+      if (hasReview) target.on('mouseleave', 'hype-indoor-review-label', leave)
       target.on('mouseenter', 'hype-station-footprint-fill', enter)
       target.on('mouseleave', 'hype-station-footprint-fill', leave)
     }
@@ -349,10 +358,15 @@ $effect(() => {
       target.off('idle', render)
       target.off('moveend', updateAvailability)
       target.off('resize', updateAvailability)
+      target.off('mouseenter', 'hype-station-footprint-label', enter)
+      if (hasReview) target.off('mouseenter', 'hype-indoor-review-label', enter)
+      target.off('mouseleave', 'hype-station-footprint-label', leave)
+      if (hasReview) target.off('mouseleave', 'hype-indoor-review-label', leave)
       target.off('mouseenter', 'hype-station-footprint-fill', enter)
       target.off('mouseleave', 'hype-station-footprint-fill', leave)
       for (const id of [
         'hype-station-footprint-label',
+        'hype-indoor-review-label',
         'hype-station-footprint-line',
         'hype-station-footprint-fill',
       ])
@@ -367,19 +381,10 @@ $effect(() => {
 })
 </script>
 
-{#if available.length}
-  <!-- Stacked Feature markers can cover a complete entrance. Keep an independent touch target. -->
-  <nav
-    aria-label="Nearby indoor maps"
-    class="absolute top-24 left-1/2 z-10 flex w-max max-w-[85%] -translate-x-1/2 gap-2 overflow-x-auto"
+{#each links as { code, name, href } (code)}
+  <a
+    {href}
+    class="focus:bg-panel focus:text-primary sr-only focus:not-sr-only focus:absolute focus:right-4 focus:bottom-12 focus:z-50 focus:rounded-lg focus:p-3"
+    >Open {name} indoor map</a
   >
-    {#each links as { code, name, href } (code)}
-      <a
-        {href}
-        aria-label={`Open ${name} indoor map`}
-        class="bg-panel text-base-content focus-visible:outline-focus shrink-0 rounded-full px-4 py-3 text-sm font-medium whitespace-nowrap shadow-md"
-        >{name} · Indoor map</a
-      >
-    {/each}
-  </nav>
-{/if}
+{/each}

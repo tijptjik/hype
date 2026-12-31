@@ -558,6 +558,7 @@ const setupMap = (map: MaplibreMap): void => {
     const indoorLayers = [
       'hype-station-footprint-fill',
       'hype-station-footprint-label',
+      'hype-indoor-review-label',
     ].filter(id => map.getLayer(id))
     const indoorFeature = indoorLayers.length
       ? map.queryRenderedFeatures(event.point, { layers: indoorLayers })[0]

@@ -17,7 +17,7 @@ for (const width of [1250, 390]) {
     ).toBe('hype-local-agent-user')
     const entry = page.getByRole('link', { name: 'Open Wyndham Social indoor map' })
     const button = name => page.getByRole('button', { name, exact: true }).first()
-    await expect(entry).toBeVisible({ timeout: 30000 })
+    await expect(entry).toBeAttached({ timeout: 30000 })
     await expect(page.getByTestId('map')).toHaveAttribute(
       'data-map-visual-ready',
       'true',
@@ -26,13 +26,19 @@ for (const width of [1250, 390]) {
     await page.waitForURL(url => !url.searchParams.has('prismLayer'))
     await expect(entry).toHaveCount(1)
     const links = page.getByRole('navigation', { name: 'Nearby indoor maps' })
-    expect(await links.evaluate(n => n.scrollWidth <= n.clientWidth)).toBe(true)
+    await expect(links).toHaveCount(0)
+    await expect(entry).toHaveCSS('clip-path', 'inset(50%)')
     // Wait for the final edition markers before capturing the overlapping entrance.
     await expect(page.locator('#map [data-feature-id]').first()).toBeVisible({
       timeout: 15000,
     })
     await page.screenshot({ path: info.outputPath('outdoor.png') })
-    await entry.click()
+    await page.mouse.move(width / 2, 340)
+    await expect(page.locator('#map canvas.maplibregl-canvas')).toHaveCSS(
+      'cursor',
+      'pointer',
+    )
+    await page.mouse.click(width / 2, 340)
     await expect(page.locator('[data-station-scene]')).toBeVisible({ timeout: 15000 })
     if (width === 390)
       await page.locator('[data-station-legend=levels] summary').first().click()
@@ -40,18 +46,18 @@ for (const width of [1250, 390]) {
     await expect(page.locator('[data-station-level="27"]')).toBeVisible()
     await page.screenshot({ path: info.outputPath('studio.png') })
     await button('Surroundings').click()
-    await expect(entry).toBeVisible({ timeout: 15000 })
+    await expect(entry).toBeAttached({ timeout: 15000 })
     await expect(page).toHaveURL(/lng=114.15513&lat=22.28044/)
     if (width === 390) return
     await button('Maps').click()
     await button('Unpin 2027 - 4th Edition').click()
     await expect(button('Share 1 map')).toBeVisible()
-    await expect(entry).toBeVisible()
+    await expect(entry).toBeAttached()
     await button('Unpin 2025 - 2nd Edition').click()
     await expect(entry).toHaveCount(0)
     await button('Expand Layers').click()
     await button('Activate 2027 - 4th Edition').click()
-    await expect(entry).toBeVisible()
+    await expect(entry).toBeAttached()
   })
 }
 test('ELN retains published station entry on the general map', async ({ page }) => {
@@ -64,13 +70,16 @@ test('ELN retains published station entry on the general map', async ({ page }) 
     { waitUntil: 'domcontentloaded' },
   )
   const entry = page.getByRole('link', { name: 'Open Hong Kong indoor map' })
-  await expect(entry).toBeVisible({ timeout: 30000 })
+  await expect(entry).toBeAttached({ timeout: 30000 })
   await expect(page.getByTestId('map')).toHaveAttribute(
     'data-map-visual-ready',
     'true',
     { timeout: 30000 },
   )
   await page.waitForURL(url => !url.searchParams.has('prismLayer'))
+  await expect(
+    page.getByRole('navigation', { name: 'Nearby indoor maps' }),
+  ).toHaveCount(0)
   await page.mouse.click(600, 450)
   await expect(page).toHaveURL(/premises\/hong-kong-mtr/, { timeout: 12000 })
   await page.getByRole('button', { name: 'All', exact: true }).click()
