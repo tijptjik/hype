@@ -60,3 +60,27 @@ drawing or surveyed control points are available.
 
 Run the geometry assertions in `src/tests/wyndham-indoor.test.ts` and Chrome interaction
 in `tests/e2e/indoor/wyndham.local.spec.mjs` after registration changes.
+
+## Routing review
+
+Run `bun scripts/indoor/export-wyndham-review.ts` to print the offline review graph. Its
+28 nodes have WGS84 coordinates, relative elevations and stable floor and unit
+identities. The 29 links include the double door, inferred Gallery return to the lift
+lobby, individual lift thresholds, three vertical shaft links, the route east around the
+pantry to Social Studio, the Hall divider and a branch towards the F&B lobby. The latter
+ends inside the building. Neither street has a verified outdoor portal. Reception and
+the unclassified core remain selectable without a declared routing edge.
+
+Every edge is disabled. Access and wheelchair status are unknown. The graph
+intentionally fails the public station schema until access and timing assumptions have
+been reviewed. The tests exercise the native floor router and a disposable station graph
+under simulated unpaid access, using the SaanSeoi walking and lift time estimates. They
+do not establish public rights of way, lift service, step-free access or emergency
+egress.
+
+Before any regional build, verify doors, restrictions, hours, landing sides, lift
+service, floor heights and the exact Wyndham pavement connection. Preserve separate node
+IDs at each elevation. Review provenance and unknown accessibility explicitly before
+using the Lands Department adapter, which otherwise assumes government sourcing and
+binary wheelchair status. Follow
+[the native routing boundary](../../docs/maps/indoor-valhalla.md).
