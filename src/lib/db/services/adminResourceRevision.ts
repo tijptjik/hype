@@ -198,7 +198,18 @@ export async function prepareAdminResourceRevisionCapture(
     now = new Date().toISOString()
   const snapshot = adminResourceSnapshot(resource, await hasResourceLogoStorage(db))
   const current = sql`SELECT ${snapshot} FROM ${table} WHERE ${table.id}=w.${owner}`
-  const changed = sql`NOT EXISTS (SELECT 1 FROM ${head} h JOIN ${revision} r ON r.id=h.currentRevisionId WHERE h.${owner}=w.${owner} AND r.content=(${current}))`
+  // Reproduce pre-0286/0292 snapshots only while the added columns retain migration defaults.
+  const comparable =
+    resource === 'project'
+      ? sql`CASE WHEN json_type(r.content,'$.record.timeZone') IS NULL AND project.timeZone='Asia/Hong_Kong'
+          THEN json_remove(${snapshot},'$.record.timeZone') ELSE ${snapshot} END`
+      : resource === 'layer'
+        ? sql`CASE WHEN json_type(r.content,'$.record.memberType') IS NULL AND json_type(r.content,'$.record.displayMode') IS NULL
+            AND layer.memberType='feature' AND layer.displayMode='standard'
+            THEN json_remove(${snapshot},'$.record.memberType','$.record.displayMode') ELSE ${snapshot} END`
+        : snapshot
+  const comparison = sql`SELECT ${comparable} FROM ${table} WHERE ${table.id}=w.${owner}`
+  const changed = sql`NOT EXISTS (SELECT 1 FROM ${head} h JOIN ${revision} r ON r.id=h.currentRevisionId WHERE h.${owner}=w.${owner} AND r.content=(${comparison}))`
   const missingHead = sql`NOT EXISTS (SELECT 1 FROM ${head} h WHERE h.${owner}=w.${owner})`
   const before: BatchItem<'sqlite'>[] = [
     db
@@ -222,7 +233,7 @@ export async function prepareAdminResourceRevisionCapture(
       ),
     prepareRevisionCheck(
       db,
-      sql`NOT EXISTS (SELECT 1 FROM ${write} w JOIN ${head} h ON h.${owner}=w.${owner} JOIN ${revision} r ON r.id=h.currentRevisionId WHERE w.token=${token} AND r.content IS NOT (${current}))`,
+      sql`NOT EXISTS (SELECT 1 FROM ${write} w JOIN ${head} h ON h.${owner}=w.${owner} JOIN ${revision} r ON r.id=h.currentRevisionId WHERE w.token=${token} AND r.content IS NOT (${comparison}))`,
     ),
   ]
   const window = await prepareAggregateRevisionWindow(db, {
