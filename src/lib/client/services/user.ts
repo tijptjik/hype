@@ -19,7 +19,10 @@ import type { UserPreferences } from '#lib/db/zod/schema/user.types.js'
  */
 export const refreshUserSession = async (): Promise<void> => {
   try {
-    await useSession().get().refetch()
+    // Direct profile writes leave the signed session cookie stale. Refresh it before reloading.
+    await useSession()
+      .get()
+      .refetch({ query: { disableCookieCache: true } })
   } catch (error) {
     console.warn('Failed to refresh user session after profile update:', error)
   }
