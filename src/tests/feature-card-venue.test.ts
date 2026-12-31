@@ -86,7 +86,7 @@ it.each([undefined, null, 'unknown'])(
     expect(legacyCardTitle(card, 'en')).toBe('Kowloon Used Bookstore')
     expect(legacyCardTitle(card, 'zh-Hant')).toBeNull()
     expect(legacyCardTitle(card, 'fr')).toBeNull()
-    expect(resolveContentField(card.i18n, 'title', 'en').value).toBe('九龍舊書店')
+    expect(resolveContentField(card.i18n ?? {}, 'title', 'en').value).toBe('九龍舊書店')
     const view = render(Portal, { feature: card })
     expect(view.container.querySelector('[data-feature-venue]')).toBeNull()
     expect(view.container.textContent).toContain('Prosper Commercial Bldg')
