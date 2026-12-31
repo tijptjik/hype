@@ -133,7 +133,7 @@ const responsiveCtx = getResponsiveCtx()
 const surfaceLayout = appCtx.view.layout
 // Decide from the URL before the asynchronous indoor catalogue resolves.
 const isIndoorRoute = $derived(
-  (import.meta.env.DEV && page.url.pathname.startsWith('/indoor/')) ||
+  page.url.pathname === '/indoor/33-wyndham-street' ||
     /^\/(?:premises|buildings)\/[a-z0-9-]+(?:\/places\/[^/]+)?\/?$/.test(
       page.url.pathname,
     ),
@@ -328,7 +328,7 @@ beforeNavigate(({ from, to, shallow }) => {
   if (!from || !to) return
 
   // Snapshot the live map before its route-driven defaults replace the camera.
-  if (import.meta.env.DEV && to.url.pathname.startsWith('/indoor/')) {
+  if (to.url.pathname === '/indoor/33-wyndham-street') {
     appCtx.station.reviewOrigin =
       from.url.pathname === '/'
         ? (appCtx.station.reviewApproach ?? appCtx.mapController?.getCamera() ?? null)

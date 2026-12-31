@@ -42,7 +42,7 @@ const locale = $derived(getLocale())
 let available = $state<string[]>([])
 const links = $derived(
   available.map(code => {
-    const local = import.meta.env.DEV && code === wyndhamReview.code
+    const local = code === wyndhamReview.code
     return {
       code,
       href: local ? wyndhamReview.path : premisesPath(code),
@@ -52,15 +52,9 @@ const links = $derived(
 )
 let published = $state.raw<Collection | null>(null)
 let review = $state.raw<Collection | null>(null)
-// Load only the bundled local review. Never query drafts or private Location geometry.
+// Load only the bundled public model. Never query drafts or private Location geometry.
 $effect(() => {
-  if (
-    !import.meta.env.DEV ||
-    !showWyndhamReview ||
-    !showBuildingInteriorMaps ||
-    contextOnly ||
-    premisesMapId
-  )
+  if (!showWyndhamReview || !showBuildingInteriorMaps || contextOnly || premisesMapId)
     return
   let cancelled = false
   void import('#lib/indoor/wyndham.js')
@@ -82,7 +76,7 @@ $effect(() => {
         }
     })
     .catch(error => {
-      if (!cancelled) console.error('Could not load local review', error)
+      if (!cancelled) console.error('Could not load Wyndham indoor map', error)
     })
   return () => {
     cancelled = true
@@ -243,7 +237,7 @@ $effect(() => {
         const typography = premisesTypography(
           road?.type === 'symbol' ? road : undefined,
         )
-        // Use a separate symbol layer so the local offset and collision policy leave MTR unchanged.
+        // Use a separate symbol layer so the venue offset and collision policy leave MTR unchanged.
         for (const local of hasReview ? [false, true] : [false]) {
           const id = local ? 'hype-indoor-review-label' : 'hype-station-footprint-label'
           if (target.getLayer(id)) continue

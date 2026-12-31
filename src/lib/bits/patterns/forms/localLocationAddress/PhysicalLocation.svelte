@@ -1,6 +1,4 @@
 <script lang="ts">
-// SVELTE
-import { dev } from '$app/environment'
 // INDOOR REVIEW
 import { wyndhamReview } from '#lib/indoor/mapEntry.js'
 // API
@@ -119,7 +117,7 @@ async function save(action: () => Promise<unknown>): Promise<void> {
             href={'/admin/locations/' + part.id + suffix}
             >{part.level ? formatFloor(part.level, 'en') + ' · ' : ''}{part.name}</a
           >
-          {#if dev && data.host.id === 'wyndham33Bld' && part.unitId}
+          {#if data.host.id === 'wyndham33Bld' && part.unitId}
             <a
               class="text-primary text-sm hover:underline"
               href={`${wyndhamReview.path}?area=${encodeURIComponent(part.unitId)}`}

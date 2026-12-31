@@ -54,7 +54,7 @@ $effect(() => {
 })
 
 $effect(() => {
-  if (import.meta.env.DEV && pathname.startsWith('/indoor/')) {
+  if (pathname === '/indoor/33-wyndham-street') {
     venueOpacity = 1
     resolving = false
     resolutionError = ''

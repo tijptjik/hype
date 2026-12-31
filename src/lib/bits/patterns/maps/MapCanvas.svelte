@@ -565,7 +565,7 @@ const setupMap = (map: MaplibreMap): void => {
       : undefined
     if (typeof indoorFeature?.properties?.stationCode === 'string') {
       const code = indoorFeature.properties.stationCode
-      const review = import.meta.env.DEV && code === wyndhamReview.code
+      const review = code === wyndhamReview.code
       if (review && !appCtx.showWyndhamReview) return
       const origin = review ? appCtx.mapController?.getCamera() : null
       const revision = ++indoorEntryRevision

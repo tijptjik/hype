@@ -1,10 +1,10 @@
-# 33 Wyndham Street · local indoor review
+# 33 Wyndham Street · indoor map
 
-Open [Wyndham Social](http://hype.localhost/indoor/33-wyndham-street) on the Hype
-development server. Choose All under Levels for both floors or open Controls for Plan,
-3D and Site. Selecting a coloured room updates the shareable query, for example
-[27/F Studio](http://hype.localhost/indoor/33-wyndham-street?area=social-studio&view=3d).
-The route mounts the shared public app, StationSurface, StationIndexes, StationPanel,
+Open [Wyndham Social](https://hype.hk/indoor/33-wyndham-street) on Hype. Choose All
+under Levels for both floors or open Controls for Plan, 3D and Site. Selecting a
+coloured room updates the shareable query, for example
+[27/F Studio](https://hype.hk/indoor/33-wyndham-street?area=social-studio&view=3d). The
+route mounts the shared public app, StationSurface, StationIndexes, StationPanel,
 StationIdentity and StationScene used by MTR and building maps. Surroundings restores
 the previous live map camera on in-app entry from the general map. A direct visit
 returns to Wyndham at zoom 18. No external return URL is accepted. Settings controls the
@@ -13,21 +13,20 @@ cannot follow the interface font. Smaller screens show abbreviated room names un
 zoomed in. Drag to pan a single floor, right-drag to orbit and scroll to zoom. On
 touchscreens pinch and twist. In All, drag to orbit or Shift-drag to pan. The Brochure
 overlay switch and opacity slider operate on the sheet for each visible level. Three
-geographic corners register each image to the moving floor. The images come from the
-development server only. Keep the privately supplied ground.png and studio.png beside
-the review component and outside Git. The preview does not register a published premises
-map, assign Features to Areas or write to Location records.
+geographic corners register each image to the moving floor. Only the two approved sheets
+in `static/indoor/33-wyndham-street` ship with the viewer. The viewer does not write to
+Locations or assign event Features to Areas.
 
 ## General map discovery
 
-On a development server, activate an authorized European Literature Night edition and
-enable building interiors on ELN. When the viewport includes 33 Wyndham Street,
-[the outdoor map](http://hype.localhost/?mapTracking=true&lng=114.15513&lat=22.28044&zoom=18&pitch=0&bearing=0)
+Activate an authorized European Literature Night edition and enable building interiors
+on ELN. When the viewport includes 33 Wyndham Street,
+[the outdoor map](https://hype.hk/?mapTracking=true&lng=114.15513&lat=22.28044&zoom=18&pitch=0&bearing=0)
 shows the dashed building outline and its geographic name at close zoom. Select the
 outline or name to open the viewer. Book markers keep their normal action even when
 covering the entrance. Removing the last selected ELN layer removes the outline and
 label. No organisation publication or Location permission changes are necessary. This
-preview is independent of the published catalogue. Schematic plans without a geographic
+map is independent of the published catalogue. Schematic plans without a geographic
 footprint cannot supply a map outline.
 
 ## Registration

@@ -144,20 +144,19 @@ export class AppCtx {
   mtrProjectFlags = $derived(
     this.indoorProjectIds.map(id => this.view.cache.project.get(id)?.flags),
   )
-  // Only authorized, selected ELN layers opt into the local venue review.
+  // Only authorized, selected ELN layers opt into the published venue.
   showWyndhamReview = $derived(
-    import.meta.env.DEV &&
-      this.indoorProjectIds.some(id => {
-        const project = this.view.cache.project.get(id)
-        return (
-          project?.code === 'eln' &&
-          project.flags?.showBuildingInteriorMaps !== false &&
-          this.view.scope.selectionLayers.some(
-            layer =>
-              layer.projectId === id && this.view.scope.prisms.layer.includes(layer.id),
-          )
+    this.indoorProjectIds.some(id => {
+      const project = this.view.cache.project.get(id)
+      return (
+        project?.code === 'eln' &&
+        project.flags?.showBuildingInteriorMaps !== false &&
+        this.view.scope.selectionLayers.some(
+          layer =>
+            layer.projectId === id && this.view.scope.prisms.layer.includes(layer.id),
         )
-      }),
+      )
+    }),
   )
   showMtrStations = $derived(
     !this.mtrProjectFlags.length ||

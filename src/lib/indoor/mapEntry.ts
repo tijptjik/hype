@@ -11,9 +11,9 @@ export function indoorEntryNavigationKey(href: string): string {
   return url.href
 }
 
-// The review belongs to the development route only, never the published map registry.
+// The registered drawing has its own route outside the premises catalogue.
 export const wyndhamReview = {
-  code: 'WYNDHAM-DRAFT',
+  code: 'WYNDHAM-33',
   path: '/indoor/33-wyndham-street',
   name: 'Wyndham Social',
 } as const
