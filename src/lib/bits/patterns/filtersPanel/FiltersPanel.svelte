@@ -16,7 +16,7 @@ import { Panel as PanelType, PanelSide } from '#lib/enums.js'
 // TYPES
 import type { PanelProps } from '#lib/bits/patterns/panels/panel.types.js'
 import type { usePanelShellModel } from '#lib/adapters/panels/usePanelShellModel.svelte.js'
-import type { useFilterPanelModel } from '#lib/adapters/panels/useFilterPanelModel.svelte.js'
+import type { FilterPanelModel } from '#lib/adapters/panels/useFilterPanelModel.svelte.js'
 
 // CONTEXT
 
@@ -25,7 +25,7 @@ let {
   model,
 }: {
   shell: ReturnType<typeof usePanelShellModel>
-  model: ReturnType<typeof useFilterPanelModel>
+  model: FilterPanelModel
 } = $props()
 
 // STATE

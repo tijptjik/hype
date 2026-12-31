@@ -73,6 +73,7 @@ import {
   getAddressLocale,
 } from '#lib/addresses/featureAddress.js'
 // TAXONOMY
+import { isFeatureLinkKind } from './featureLinkKinds.js'
 import { expandLocationMatchingTypes } from '#lib/locations/taxonomy.js'
 // I18N
 import { getLocale, getLocaleKey, m } from '#lib/i18n.js'
@@ -193,7 +194,7 @@ let {
 } = $props()
 const allowedLocationKinds = $derived(
   configuredLocationKinds
-    ? expandLocationMatchingTypes(configuredLocationKinds)
+    ? expandLocationMatchingTypes(configuredLocationKinds).filter(isFeatureLinkKind)
     : undefined,
 )
 
@@ -512,7 +513,11 @@ const rows = $derived(
     .filter(
       row => !onlySourceBuildings || row.buildingSource || row.catalogueBuildingId,
     )
-    .filter(row => !suggestionKinds || suggestionKinds.includes(row.kind))
+    .filter(
+      row =>
+        isFeatureLinkKind(row.kind) &&
+        (!suggestionKinds || suggestionKinds.includes(row.kind)),
+    )
     .filter(row =>
       row.kind === 'establishment'
         ? includeShops

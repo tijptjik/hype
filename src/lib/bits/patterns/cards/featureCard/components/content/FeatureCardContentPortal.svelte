@@ -3,6 +3,8 @@
 import { getI18n } from '#lib/i18n.js'
 // CONTEXT
 import { getSurfaceCtx } from '#lib/context/resourceView.svelte.js'
+// CARD IDENTITY
+import { usesStandaloneCardIdentity } from '#lib/features/cardIdentity.js'
 // CONSTANTS
 import { NEW_REF } from '#lib/constants.js'
 // TYPES
@@ -91,6 +93,7 @@ const portalMaskId = $derived(`feature-card-portal-mask-${featureKey}`)
   {/if}
 
   {#if venueName &&
+    !('id' in feature && usesStandaloneCardIdentity(feature as Feature, appCtx)) &&
     venueName.localeCompare(featureTitle, undefined, { sensitivity: 'accent' }) !== 0}
     <div
       class="text-foreground pointer-events-none absolute bottom-3 left-1/2 w-max max-w-[calc(100%-24px)] -translate-x-1/2 rounded-md bg-(--theme-panel) px-2 py-1 text-center text-xs leading-4 font-medium shadow-sm"

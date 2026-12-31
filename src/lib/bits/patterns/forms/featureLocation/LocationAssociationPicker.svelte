@@ -13,6 +13,7 @@ import VenueTargets from './VenueTargets.svelte'
 import LocationKindField from '../localLocationAddress/LocationKindField.svelte'
 // TAXONOMY
 import { LOCATION_MATCH_KINDS } from '#lib/locations/matchSeed.js'
+import { isFeatureLinkKind } from './featureLinkKinds.js'
 import { expandLocationMatchingTypes } from '#lib/locations/taxonomy.js'
 // I18N
 import { getLocaleKey, m } from '#lib/i18n.js'
@@ -138,7 +139,7 @@ let {
 } = $props()
 const allowedLocationKinds = $derived(
   configuredLocationKinds
-    ? expandLocationMatchingTypes(configuredLocationKinds)
+    ? expandLocationMatchingTypes(configuredLocationKinds).filter(isFeatureLinkKind)
     : undefined,
 )
 
@@ -150,6 +151,7 @@ const displayKinds = $derived(
     : [...ASSOCIATION_KINDS].reverse()
   ).filter(
     kind =>
+      isFeatureLinkKind(kind) &&
       (createNew || LOCATION_MATCH_KINDS.some(type => type === kind)) &&
       kind !== 'infrastructure' &&
       // Retain an unclassified source for review without offering families as classes.
@@ -846,7 +848,7 @@ const levelReviews: Partial<
 > = {}
 /** Switch the association level without accepting a record or losing name drafts. @param value New kind. @returns Nothing. */
 function selectKind(value: AssociationKind): void {
-  if (allowedLocationKinds && !allowedLocationKinds.includes(value)) return
+  if (!displayKinds.includes(value)) return
   // Reselecting the active level preserves its comparison and unsaved corrections.
   if (value === kind) return
   editingPin = null
@@ -1700,6 +1702,7 @@ const nameHelpId = $props.id()
         value={kind}
         allowPartCreation={true}
         allowedKinds={displayKinds}
+        exactKinds
         onChange={next => {
           if (next !== 'unknown' && next !== 'area') selectKind(next)
         }}
@@ -1722,7 +1725,7 @@ const nameHelpId = $props.id()
         data-association-selector
       >
         <div
-          class="mx-auto grid w-full max-w-3xl min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))]"
+          class="mx-auto grid w-full max-w-3xl min-w-0 auto-cols-[minmax(8rem,1fr)] grid-flow-col overflow-x-auto"
           role="radiogroup"
           aria-label={m.association_title()}
         >

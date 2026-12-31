@@ -1,4 +1,9 @@
 <script lang="ts">
+// CARD IDENTITY
+import {
+  legacyCardTitle,
+  usesStandaloneCardIdentity,
+} from '#lib/features/cardIdentity.js'
 // TRANSLATION
 import { resolveContentField } from '#lib/i18n/automatic.js'
 import {
@@ -46,6 +51,13 @@ const appCtx = getSurfaceCtx()
 const cardCtx = getCardCtx()
 const userPreferences = $derived(appCtx.getUserPreferences())
 const contentLocale = $derived(userPreferences.contentLocale ?? getLocale())
+const standaloneTitle = $derived(
+  cardCtx.isDisplayMode &&
+    'id' in feature &&
+    usesStandaloneCardIdentity(feature as Feature, appCtx)
+    ? legacyCardTitle(feature as Feature, contentLocale)
+    : null,
+)
 const titleResolution = $derived(
   resolveContentField(
     feature.i18n ?? {},
@@ -70,8 +82,19 @@ $effect(() => {
   const requestKey = `${revision}:${id}:${modifiedAt}:${target}`
   if (requestedTranslation === requestKey) return
   requestedTranslation = requestKey
+  // An existing card title needs no provider request. Keep description and property translation independent.
+  const description = resolveContentField(
+    feature.i18n ?? {},
+    'description',
+    target,
+    true,
+  )
+  const needsDescription =
+    description.kind !== 'missing' && description.locale !== target
   void Promise.all([
-    getAutomaticTranslations({ resource: 'feature', id, target }),
+    standaloneTitle && !needsDescription
+      ? Promise.resolve({})
+      : getAutomaticTranslations({ resource: 'feature', id, target }),
     getAutomaticFeaturePropertyTranslations({ id, target }).catch(
       () => ({}) as Record<string, Record<string, unknown>>,
     ),
@@ -241,13 +264,15 @@ function handleGradeSelect(newGrade: number): void {
   {:else}
     <div class="min-w-0 flex-1 space-y-1">
       <ScrollableText
-        text={getI18n(feature as Feature, 'title', userPreferences)}
+        text={standaloneTitle ?? getI18n(feature as Feature, 'title', userPreferences)}
         padding={16}
         class="block h-full min-w-0 flex-1"
         containerClass="block w-full"
         textClass="text-lg text-base-content"
       />
-      <AutomaticTranslationIndicator resolution={titleResolution} />
+      {#if !standaloneTitle}
+        <AutomaticTranslationIndicator resolution={titleResolution} />
+      {/if}
       <LocationLifecycleBadge
         value={'locationLifecycle' in feature ? feature.locationLifecycle : undefined}
       />

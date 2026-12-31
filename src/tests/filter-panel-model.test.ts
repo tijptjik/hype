@@ -116,8 +116,10 @@ it('hydrates categories after definitions arrive and updates them without a laye
     },
   })
   expect(app.getLayerById).not.toHaveBeenCalled()
+  await model.preload()
   await rerender({ open: true })
-  await waitFor(() => expect(app.getLayerById).toHaveBeenCalled())
+  await waitFor(() => expect(model.categoriesLoading).toBeFalsy())
+  expect(app.getLayerById).toHaveBeenCalledTimes(1)
   expect(model.categories).toEqual([])
   cache.set(property.id, property)
   await waitFor(() => expect(model.categories[0]?.properties[0]?.key).toBe('material'))

@@ -683,14 +683,21 @@ export class FeatureQuery {
     if (!input) return []
     const snapshotIds = new Set(this.mapRows.map(row => row.id))
     // A successful native refresh may remove rows entirely, without returning a tombstone.
+    // Index each owner once per read so refreshes and optimistic rollbacks remain visible.
+    const membership = new Map<RemoteQuery<FeatureQueryPage>, Set<string>>()
     const rows = new Map(
       this.mapRows
         .filter(row => {
           const source = this.mapRowSources.get(row.id)
-          return (
-            !source?.current ||
-            source.current.data.some(current => current.id === row.id)
-          )
+          if (!source) return true
+          let ids = membership.get(source)
+          if (!ids) {
+            const page = source.current
+            if (!page) return true
+            ids = new Set(page.data.map(current => current.id))
+            membership.set(source, ids)
+          }
+          return ids.has(row.id)
         })
         .map(row => [row.id, row]),
     )

@@ -120,7 +120,19 @@ $effect(() => {
     logo.src = '/brands/mtr.svg'
     /** Restore footprint layers after style changes. @returns Nothing. */
     const render = (): void => {
-      if (rendering || !target.getStyle()) return
+      if (disposed || rendering) return
+      // The public map emits styledata for unrelated layers. Avoid serializing its
+      // full style and GeoJSON sources when the overlay is already installed.
+      if (
+        !contextOnly &&
+        target.getLayer('hype-station-footprint-fill') &&
+        target.getLayer('hype-station-footprint-line') &&
+        target.getLayer('hype-station-footprint-label') &&
+        (!logoReady || target.hasImage('hype-indoor-mtr'))
+      )
+        return
+      const style = target.getStyle()
+      if (!style) return
       rendering = true
       try {
         if (ctx && logoReady && !target.hasImage('hype-indoor-mtr'))
@@ -166,9 +178,7 @@ $effect(() => {
               'line-opacity': ['interpolate', ['linear'], ['zoom'], 16, 0, 17, 1],
             },
           })
-        const road = target
-          .getStyle()
-          .layers.find(layer => layer.id === 'roads_labels_major')
+        const road = style.layers.find(layer => layer.id === 'roads_labels_major')
         const typography = premisesTypography(
           road?.type === 'symbol' ? road : undefined,
         )
@@ -225,20 +235,25 @@ $effect(() => {
     const leave = () => {
       target.getCanvas().style.cursor = ''
     }
+    // Geometry is fixed for this source. Compute extents once, on first close zoom.
+    let footprints: { code: string; extent: ReturnType<typeof bounds> }[] | undefined
     const updateAvailability = () => {
       if (contextOnly) return
-      available =
-        target.getZoom() < 16
-          ? []
-          : source.features
-              .filter(feature => {
-                const b = bounds(feature)
-                return target.getBounds().intersects([
-                  [b[0], b[1]],
-                  [b[2], b[3]],
-                ])
-              })
-              .map(feature => String(feature.properties.stationCode))
+      const viewport = target.getZoom() >= 16 ? target.getBounds() : null
+      if (viewport) {
+        footprints ??= source.features.map(feature => ({
+          code: String(feature.properties.stationCode),
+          extent: bounds(feature),
+        }))
+        available = footprints
+          .filter(({ extent: b }) =>
+            viewport.intersects([
+              [b[0], b[1]],
+              [b[2], b[3]],
+            ]),
+          )
+          .map(({ code }) => code)
+      } else available = []
       preloadVisibleIndoorMaps(
         available.map(code => indoorSnapshots[code]).filter(Boolean),
       )

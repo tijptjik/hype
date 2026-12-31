@@ -9,7 +9,7 @@ import {
 } from '#lib/properties/range.js'
 // TYPES
 import type { useEmbedModel } from './useEmbedModel.svelte'
-import type { useFilterPanelModel } from '#lib/adapters/panels/useFilterPanelModel.svelte.js'
+import type { FilterPanelModel } from '#lib/adapters/panels/useFilterPanelModel.svelte.js'
 import type { Property, PropertyValue } from '#lib/db/zod/schema/property.types.js'
 
 /** Adapts public embed facets to the ordinary FiltersPanel renderer.
@@ -18,7 +18,7 @@ import type { Property, PropertyValue } from '#lib/db/zod/schema/property.types.
  */
 export function useEmbedFilters(
   model: ReturnType<typeof useEmbedModel>,
-): ReturnType<typeof useFilterPanelModel> {
+): FilterPanelModel {
   let searchTerm = $state('')
   let hiddenClasses = $state<string[]>([])
   const divisions = $derived(
@@ -78,7 +78,7 @@ export function useEmbedFilters(
   function propertyFilter(
     property: Property,
     layerId: string,
-  ): ReturnType<ReturnType<typeof useFilterPanelModel>['propertyFilter']> {
+  ): ReturnType<FilterPanelModel['propertyFilter']> {
     const domain = rangeDomain(property)
     const rangeKey = `${layerId}:${property.id}`
     const options = new Map(

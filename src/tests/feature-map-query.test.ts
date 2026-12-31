@@ -83,6 +83,20 @@ function controlledPage() {
 afterEach(() => vi.restoreAllMocks())
 
 describe('incremental map markers', () => {
+  it('reads each native page a bounded number of times per marker snapshot', async () => {
+    const page = controlledPage()
+    const map = new FeatureQuery(() => page.query, undefined, undefined, true)
+    const initial = map.load(viewport())
+    page.resolve(rows(0, 100))
+    await initial
+
+    const current = page.query.current
+    const read = vi.fn(() => current)
+    Object.defineProperty(page.query, 'current', { get: read })
+    expect(map.rows).toHaveLength(100)
+    expect(read.mock.calls.length).toBeLessThanOrEqual(2)
+  })
+
   it('loads 100 extra markers on another viewport and keeps the first 100 in order', async () => {
     const first = controlledPage(),
       second = controlledPage()

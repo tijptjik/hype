@@ -157,10 +157,12 @@ test('preloads Settings on focus and opens only the real panel', async ({ page }
   const gate = new Promise(resolve => {
     release = resolve
   })
-  await page.goto('/')
-  await expect(page.locator('[data-map-visual-ready="true"]')).toBeVisible({
-    timeout: 60000,
+  // Keep background work gated until explicit focus has started the import.
+  await page.route('**/api/mapStyles/**', async route => {
+    await gate
+    await route.continue()
   })
+  await page.goto('/')
   const settings = page.getByRole('button', { name: 'Settings', exact: true })
   const close = page.getByRole('button', { name: 'Close panel' })
   let held = 0
@@ -197,4 +199,50 @@ test('preloads Settings on focus and opens only the real panel', async ({ page }
   } finally {
     release()
   }
+})
+
+test('warms menu modules after the first map frame without opening a panel', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    performance.setResourceTimingBufferSize(10000)
+    const observer = new MutationObserver(() => {
+      if (!document.querySelector('[data-map-visual-ready="true"]')) return
+      performance.mark('first-map-frame')
+      observer.disconnect()
+    })
+    observer.observe(document, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['data-map-visual-ready'],
+    })
+  })
+  await page.goto('/')
+  test.skip(
+    !(await page.evaluate(() =>
+      performance
+        .getEntriesByType('resource')
+        .some(entry => entry.name.includes('/@vite/client')),
+    )),
+    'Uses Vite module URLs',
+  )
+  const timings = () =>
+    page.evaluate(() => {
+      const ready = performance.getEntriesByName('first-map-frame')[0]
+      if (!ready) return []
+      return performance
+        .getEntriesByType('resource')
+        .filter(entry =>
+          /\/(Resource|Filters|Stars|Settings)Panel\.svelte$/.test(
+            new URL(entry.name).pathname,
+          ),
+        )
+        .map(entry => entry.startTime - ready.startTime)
+    })
+  await expect.poll(timings, { timeout: 60000 }).toHaveLength(4)
+  expect(Math.min(...(await timings()))).toBeGreaterThanOrEqual(0)
+  await expect(page.getByRole('button', { name: 'Close panel' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await expect(page.locator('#right-panel fieldset').first()).toBeAttached()
+  expect(await timings()).toHaveLength(4)
 })

@@ -130,6 +130,7 @@ export function createAdaptiveMarkerRenderer(
   let disposed = false
   let moving = map.isMoving()
   let nativeLimit = 500
+  let previousOverlays: FeatureFromCollection[] = []
   const native = createMarkerRenderer(map, maplibre, undefined, {
     frameBudgetMs: 4,
     deferWhileMoving: true,
@@ -148,8 +149,11 @@ export function createAdaptiveMarkerRenderer(
     return [...active, ...recent]
   }
 
-  /** Reconciles overlay detail at data changes and settled camera endpoints. @returns Nothing. */
-  const reconcile = (): void => {
+  /** Reconciles overlay detail at data changes and settled camera endpoints.
+   * @param cameraOnly Whether data, selection and presentation are unchanged.
+   * @returns Nothing.
+   */
+  const reconcile = (cameraOnly = false): void => {
     if (disposed) return
     const rows = presentationRows()
     const near = createMarkerVisibilityTest(map)
@@ -173,7 +177,7 @@ export function createAdaptiveMarkerRenderer(
       if (style === 'flag' || style === 'breadline') custom.push(row)
       else {
         // Canvas anchors remain under photos, so attachment never rebuilds the GPU source.
-        pointRows.push(pointTheme(row, coordinates, options))
+        if (!cameraOnly) pointRows.push(pointTheme(row, coordinates, options))
         // Preserve the current detail during gestures without projecting every new row.
         // The final camera selects new overlays; a tapped point alone may promote now.
         if (inMotion) {
@@ -187,6 +191,9 @@ export function createAdaptiveMarkerRenderer(
           if (style === 'dot') dots.push(row)
           else {
             photos.push(row)
+            // Existing slots are ranked by retention alone.
+            if (chosenPhotos.has(row.id) && !options.highlightedIds?.has(row.id))
+              continue
             const longitude =
               coordinates[0] +
               Math.round((centerLongitude - coordinates[0]) / 360) * 360
@@ -244,14 +251,22 @@ export function createAdaptiveMarkerRenderer(
       chosen.filter(row => admitted.has(row.id)).map(row => row.id),
     )
     nativeLimit = Math.max(1, nativeRows.length)
-    points.sync(pointRows)
+    // Native movement listeners already update positions and resume pending work.
+    // Only a changed admission list needs new DOM presentation at a camera endpoint.
+    if (!cameraOnly) points.sync(pointRows)
+    else if (
+      nativeRows.length === previousOverlays.length &&
+      nativeRows.every((row, index) => row === previousOverlays[index])
+    )
+      return
+    previousOverlays = nativeRows
     native.sync(nativeRows, options)
   }
 
   /** Refreshes the current endpoint; warm nodes may reattach during the gesture itself. @returns Nothing. */
   const onSettled = (): void => {
     moving = false
-    reconcile()
+    reconcile(true)
   }
   /** Tracks synthetic resize movement as well as camera animations. @returns Nothing. */
   const onMoving = (): void => {
@@ -259,7 +274,10 @@ export function createAdaptiveMarkerRenderer(
   }
   /** Defers intermediate resize work while a camera gesture is still active. @returns Nothing. */
   const onResize = (): void => {
-    if (!moving && !map.isMoving()) reconcile()
+    if (!moving && !map.isMoving()) {
+      native.updateCamera(true)
+      reconcile(true)
+    }
   }
   map.on('movestart', onMoving)
   map.on('moveend', onSettled)
@@ -290,17 +308,19 @@ export function createAdaptiveMarkerRenderer(
         ? Math.max(activeIds.size, Math.min(1500, requested))
         : 1000
       // Match native retention: evict old offscreen records before returning neighbours.
-      const near = createMarkerVisibilityTest(map)
-      const cached = [...records.values()]
-        .filter(row => !activeIds.has(row.id))
-        .map(row => {
-          const coordinates = getFeaturePointCoordinates(row.geometry)
-          return { row, near: coordinates ? near(coordinates) : false }
-        })
-      cached.sort((left, right) => Number(left.near) - Number(right.near))
-      for (const { row } of cached) {
-        if (records.size <= limit) break
-        records.delete(row.id)
+      if (records.size > limit) {
+        const near = createMarkerVisibilityTest(map)
+        const cached = [...records.values()]
+          .filter(row => !activeIds.has(row.id))
+          .map(row => {
+            const coordinates = getFeaturePointCoordinates(row.geometry)
+            return { row, near: coordinates ? near(coordinates) : false }
+          })
+        cached.sort((left, right) => Number(left.near) - Number(right.near))
+        for (const { row } of cached) {
+          if (records.size <= limit) break
+          records.delete(row.id)
+        }
       }
       reconcile()
     },
@@ -313,6 +333,7 @@ export function createAdaptiveMarkerRenderer(
       map.off('movestart', onMoving)
       map.off('moveend', onSettled)
       map.off('resize', onResize)
+      previousOverlays = []
       points.clear()
       native.clear()
       records.clear()

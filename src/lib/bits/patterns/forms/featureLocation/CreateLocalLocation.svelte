@@ -306,6 +306,7 @@ async function create(sharingPreference: 'private' | 'allow-sharing'): Promise<v
       />
       <LocationKindField
         {allowedKinds}
+        exactKinds
         allowPartCreation
         value={kind}
         disabled={busy || disabled || preparing}

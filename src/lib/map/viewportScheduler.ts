@@ -11,12 +11,15 @@ type FeatureViewportCamera = Pick<
 >
 
 /** Public events and camera state needed by the viewport scheduler. */
-type FeatureViewportMap = FeatureViewportCamera & Pick<MapLibreMap, 'on' | 'off'>
+type FeatureViewportMap = FeatureViewportCamera &
+  Pick<MapLibreMap, 'on' | 'off' | 'getCenter' | 'project'>
 
 /** Callbacks keep query ownership and viewport calculation in the consuming map. */
 export type FeatureViewportSchedulerOptions = {
   /** Read and publish the current camera, rather than a previously captured viewport. */
   publish: () => void
+  /** Minimum net camera travel in CSS pixels between intermediate publications. */
+  panDistancePx?: number
   /** Whether the active map query is still waiting for a response. */
   isLoading: () => boolean
   /** Reconcile retained marker visibility; true requests a final unthrottled scan. */
@@ -61,6 +64,13 @@ export function installFeatureViewportScheduler(
   let movementTimer: ReturnType<typeof setTimeout> | undefined
   let moving = map.isMoving()
   let disposed = false
+  let publishedCenter: ReturnType<MapLibreMap['getCenter']> | undefined
+
+  /** Keep the distance origin aligned with actual publications, including resizes. */
+  const publish = (): void => {
+    if (options.panDistancePx) publishedCenter = map.getCenter()
+    options.publish()
+  }
 
   /** Cancels an obsolete direct-pan deadline. @returns Nothing. */
   const cancelMovementTimer = (): void => {
@@ -88,7 +98,18 @@ export function installFeatureViewportScheduler(
     movementTimer = setTimeout(() => {
       movementTimer = undefined
       if (disposed || !isDirectFeatureViewportPan(map) || options.isLoading()) return
-      options.publish()
+      // A slow pan can cross many deadlines while exposing only a few new pixels.
+      // Project both centers in the current camera so pitch and padding are respected.
+      if (publishedCenter && options.panDistancePx) {
+        const previous = map.project(publishedCenter)
+        const current = map.project(map.getCenter())
+        if (
+          Math.hypot(current.x - previous.x, current.y - previous.y) <
+          options.panDistancePx
+        )
+          return
+      }
+      publish()
     }, FEATURE_VIEWPORT_PAN_INTERVAL_MS)
   }
 
@@ -97,12 +118,12 @@ export function installFeatureViewportScheduler(
     moving = false
     cancelMovementTimer()
     options.updateCamera?.(true)
-    options.publish()
+    publish()
   }
 
   /** Defers moving resizes to moveend while supporting idle resizes. @returns Nothing. */
   const onResize = (): void => {
-    if (!moving && !map.isMoving()) options.publish()
+    if (!moving && !map.isMoving()) publish()
   }
 
   map.on('movestart', onMoveStart)
@@ -110,7 +131,7 @@ export function installFeatureViewportScheduler(
   map.on('moveend', onMoveEnd)
   map.on('resize', onResize)
   // A stationary startup has no movement event to supply its first viewport.
-  options.publish()
+  publish()
 
   return (): void => {
     disposed = true

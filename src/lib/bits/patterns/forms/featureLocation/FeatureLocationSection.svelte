@@ -19,6 +19,7 @@ import SearchIcon from 'virtual:icons/proicons/search'
 // LOCATION
 import DraftFeatureLocationSearch from './DraftFeatureLocationSearch.svelte'
 import { hasStructuredAddressComponents } from '#lib/addresses/presentation.js'
+import { isFeatureLinkKind } from './featureLinkKinds.js'
 import { ASSOCIATION_KINDS, AssociationKindSchema } from '#lib/locations/association.js'
 import { locationMatchSeeds } from '#lib/locations/matchSeed.js'
 import SimpleTooltip from '#lib/bits/core/tooltip/SimpleTooltip.svelte'
@@ -691,6 +692,7 @@ async function nearbyEstablishments(
         }))
       : []
   const rows = [...localRows, ...hydrated].filter(row => {
+    if (!isFeatureLinkKind(row.kind)) return false
     if (locationDistance(coordinates, row.facts.location.geometry.coordinates) > radius)
       return false
     // Names and addresses are evidence for suggestions, never proof of identity.
@@ -1242,6 +1244,11 @@ async function link(): Promise<void> {
               <div class="max-w-72">
                 <LocationKindField
                   value={intendedKind}
+                  allowedKinds={[
+                    'unknown',
+                    ...ASSOCIATION_KINDS.filter(isFeatureLinkKind),
+                  ]}
+                  exactKinds
                   disabled={busy}
                   onChange={kind => {
                     cancelDiscovery()
@@ -1508,7 +1515,7 @@ async function link(): Promise<void> {
                 initialName={intendedKind === 'address' && chosenAddress
                   ? getAddressDisplay(chosenAddress, getLocaleKey())
                   : featureName}
-                allowedKinds={ASSOCIATION_KINDS}
+                allowedKinds={ASSOCIATION_KINDS.filter(isFeatureLinkKind)}
                 initialKind={intendedKind}
                 initialNames={intendedKind === 'building' && chosenAddress
                   ? addressBuildingNames(chosenAddress)

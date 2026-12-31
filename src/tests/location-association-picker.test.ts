@@ -1537,7 +1537,22 @@ it('limits the resolution choices to eligible classes and keeps broad families o
       node.getAttribute('data-association-kind'),
     ),
   ).toEqual(['establishment'])
-  await view.rerender({ allowedLocationKinds: undefined })
+  await view.rerender({ allowedLocationKinds: undefined, createNew: true })
+  expect(
+    [...document.querySelectorAll('[data-association-kind]')].map(node =>
+      node.getAttribute('data-association-kind'),
+    ),
+  ).toEqual([
+    'establishment',
+    'service_point',
+    'building_part',
+    'building',
+    'premises',
+    'address',
+  ])
+  expect(
+    document.querySelectorAll('[data-association-track] > [aria-hidden=true]').length,
+  ).toBe(5)
   expect(document.querySelector('[data-association-kind="built"]')).toBeNull()
   expect(document.querySelector('[data-association-kind="natural"]')).toBeNull()
 })

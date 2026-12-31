@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test'
+import { hypeConfig } from './config'
 import { deployDatabaseConsumers } from './deploy-worker'
 
 describe('database consumer deployment boundary (Refs #194)', () => {
@@ -31,4 +32,14 @@ describe('database consumer deployment boundary (Refs #194)', () => {
     ).toBe(9)
     expect(count).toBe(2)
   })
+})
+
+describe('Places request compatibility', () => {
+  for (const target of ['preview', 'production']) {
+    it(`supports redirect rejection on ${target}`, () => {
+      const { worker } = hypeConfig(target, { CLOUDFLARE_ENV: target })
+      expect(worker.compatibilityFlags).toContain('fetch_redirect_error')
+      expect(worker.compatibilityFlags).toContain('nodejs_compat_v2')
+    })
+  }
 })

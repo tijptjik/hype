@@ -15,12 +15,9 @@ import FilteredNeighbourhood from '#lib/bits/patterns/panels/components/items/Fi
 import ResourceContainer from '#lib/bits/patterns/panels/components/common/ResourceContainer.svelte'
 // TYPES
 import type { PanelProps } from '#lib/bits/patterns/panels/panel.types.js'
-import type { useFilterPanelModel } from '#lib/adapters/panels/useFilterPanelModel.svelte.js'
+import type { FilterPanelModel } from '#lib/adapters/panels/useFilterPanelModel.svelte.js'
 
-let {
-  model,
-  ...panelProps
-}: PanelProps & { model: ReturnType<typeof useFilterPanelModel> } = $props()
+let { model, ...panelProps }: PanelProps & { model: FilterPanelModel } = $props()
 </script>
 
 {#snippet headerActions()}

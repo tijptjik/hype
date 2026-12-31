@@ -201,11 +201,13 @@ $effect(() => appCtx.navigation.syncUrl(page.shallow?.url ?? page.url, 'app'))
 $effect(() => {
   retry
   const ready = root.ready
-  const user = root.user
+  // Bootstrap on identity, guest status or role changes. A profile refresh must keep open panels mounted.
+  root.account.revision
   const hub = root.hub
   if (!ready) return
   const generation = ++bootstrapGeneration
   untrack(() => {
+    const user = root.user
     if (hub) appCtx.view.setHub(hub)
     appCtx.view.syncAccount()
     appCtx.view.isInitialised = false

@@ -28,6 +28,7 @@ function feature(name: string, index: number): Feature {
         displayAddress: 'Justen Ctr, 44–52 Wai Ching St, Jordan',
       },
     },
+    locationKind: 'establishment',
     locationNames: { en: name },
   } as unknown as Feature
 }
