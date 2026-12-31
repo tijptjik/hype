@@ -920,12 +920,11 @@ $effect(() => {
   const hasLayers = Boolean(input.prisms?.layer?.length)
   const pending = hasLayers && (!query.isCurrent(input) || query.loading)
   const counts = query.facets?.divisions ?? null
+  const scope = hasLayers ? JSON.stringify([input.prisms, input.meta]) : ''
 
   // Retain rows through the debounce and request; publish only the settled counts.
   untrack(() => {
-    appCtx.view.divisionCtx.countsLoading = pending
-    if (!hasLayers) appCtx.view.divisionCtx.setDivisionCounts(null)
-    else if (!pending) appCtx.view.divisionCtx.setDivisionCounts(counts)
+    appCtx.view.divisionCtx.updatePanelCounts(scope, pending, counts)
   })
 })
 

@@ -74,6 +74,36 @@ export class DivisionCtx {
   /** Registry metadata stays available when a filtered response has no matching members. */
   divisions = new SvelteMap<string, DivisionFacet>()
 
+  /** The panel keeps the first known rank of each row within this authorized map. */
+  readonly panelRanks = new SvelteMap<string, number>()
+  private panelScope = ''
+
+  /**
+   * Retain division choices while publishing only current facet counts.
+   * @param scope - Visibility and map identity, excluding the user's filters.
+   * @param pending - Whether the current count query is still settling.
+   * @param counts - Exact server facets, potentially empty for unassigned Features.
+   * @returns Nothing.
+   */
+  updatePanelCounts(
+    scope: string,
+    pending: boolean,
+    counts: Record<string, DivisionFacet> | null,
+  ): void {
+    // Discard the previous collection before even the first request for the next one.
+    if (!scope || scope !== this.panelScope) {
+      this.panelScope = scope
+      this.panelRanks.clear()
+      this.setDivisionCounts(null)
+    }
+    this.countsLoading = pending
+    if (!scope || pending) return
+    this.setDivisionCounts(counts)
+    for (const [id, count] of this.divisionFeatureCounts) {
+      if (count > 0 && !this.panelRanks.has(id)) this.panelRanks.set(id, count)
+    }
+  }
+
   /** Retained counts remain visible while the next facet query settles. */
   countsLoading = $state(false)
 

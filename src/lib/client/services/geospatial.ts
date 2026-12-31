@@ -58,15 +58,17 @@ function divisionDisplayOrder(division: DivisionFacet): number {
  * @param appCtx Active application and division facet state.
  * @param term Localized search text.
  * @param includeHiddenClasses Whether to include classes hidden by the display preferences.
+ * @param ranks - Optional stable panel ranks. Search elsewhere uses live counts.
  * @returns Stable IDs with classification and translated names, ordered by descending feature count, then level and name.
  */
 export function filterDivisions(
   appCtx: ResourceViewCtx,
   term: string,
   includeHiddenClasses = false,
+  ranks?: ReadonlyMap<string, number>,
 ): [string, DivisionFacet][] {
   const preferences = appCtx.getUserPreferences()
-  const counts = appCtx.divisionCtx.divisionFeatureCounts
+  const counts = ranks ?? appCtx.divisionCtx.divisionFeatureCounts
   const label = (division: DivisionFacet) => getDivisionName(division, preferences)
   return [...appCtx.divisionCtx.divisions.entries()]
     .filter(

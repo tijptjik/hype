@@ -157,3 +157,45 @@ describe('registry neighbourhoods', () => {
     expect(filterDivisions(app, '').map(([id]) => id)).toEqual(['parent', 'child'])
   })
 })
+
+it('retains panel order, selected rows and exact zero counts only within one map', () => {
+  const place = new DivisionCtx()
+  const app = {
+    divisionCtx: place,
+    getUserPreferences: () => ({}),
+  } as unknown as ResourceViewCtx
+  const panel = () =>
+    filterDivisions(app, '', false, place.panelRanks).map(([id]) => [
+      id,
+      place.divisionFeatureCounts.get(id) ?? 0,
+    ])
+  place.updatePanelCounts('ELN', false, { parent, child })
+  place.toggleDivision('parent')
+  place.updatePanelCounts('ELN', true, null)
+  expect(place.countsLoading).toBe(true)
+  expect(panel()).toEqual([
+    ['parent', 2],
+    ['child', 1],
+  ])
+  place.updatePanelCounts('ELN', false, { child })
+  expect(panel()).toEqual([
+    ['parent', 0],
+    ['child', 1],
+  ])
+  expect(filterDivisions(app, '').map(([id]) => id)).toEqual(['child'])
+  place.updatePanelCounts('ELN', false, {})
+  expect(panel()).toEqual([
+    ['parent', 0],
+    ['child', 0],
+  ])
+  expect(place.getFilteredDivisions()).toEqual(['parent'])
+  place.toggleDivision('parent')
+  expect(place.getFilteredDivisions()).toEqual([])
+  place.updatePanelCounts('new scope', true, { parent, child })
+  expect(panel()).toEqual([])
+  expect(place.divisionFeatureCounts.size).toBe(0)
+  place.updatePanelCounts('new scope', false, { child })
+  expect(panel()).toEqual([['child', 1]])
+  place.updatePanelCounts('', false, null)
+  expect(panel()).toEqual([])
+})

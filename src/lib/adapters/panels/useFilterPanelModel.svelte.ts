@@ -223,7 +223,9 @@ export function useFilterPanelModel(
   })
 
   const selectedNeighbourhoodRefs = $derived(app.divisionCtx.getFilteredDivisions())
-  const visibleNeighbourhoodCount = $derived(filterDivisions(app, '').length)
+  const visibleNeighbourhoodCount = $derived(
+    filterDivisions(app, '', false, app.divisionCtx.panelRanks).length,
+  )
 
   /** Read existing selections without mutating filters when maps are added or removed. */
   function sharedSelection(
@@ -323,7 +325,7 @@ export function useFilterPanelModel(
     get divisionClasses() {
       return [
         ...new Set(
-          filterDivisions(app, '', true).map(
+          filterDivisions(app, '', true, app.divisionCtx.panelRanks).map(
             ([, division]) => division.class ?? 'division',
           ),
         ),
@@ -354,10 +356,7 @@ export function useFilterPanelModel(
       return app.divisionCtx.countsLoading
     },
     get divisionsLoading() {
-      return (
-        app.divisionCtx.countsLoading &&
-        app.divisionCtx.divisionFeatureCounts.size === 0
-      )
+      return app.divisionCtx.countsLoading && app.divisionCtx.panelRanks.size === 0
     },
     get categoriesLoading() {
       return isOpen() && !categoriesSettled && groups.length === 0
@@ -365,16 +364,18 @@ export function useFilterPanelModel(
     get neighbourhoods() {
       const counts = app.divisionCtx.divisionFeatureCounts
       const preferences = app.getUserPreferences()
-      return filterDivisions(app, searchTerm).map(([id, i18n]) => ({
-        id,
-        i18n,
-        count: counts.get(id) ?? 0,
-        selected: selectedNeighbourhoodRefs.includes(id),
-        name: getDivisionName(i18n, preferences),
-        level: i18n.level,
-        category: i18n.category,
-        class: i18n.class,
-      }))
+      return filterDivisions(app, searchTerm, false, app.divisionCtx.panelRanks).map(
+        ([id, i18n]) => ({
+          id,
+          i18n,
+          count: counts.get(id) ?? 0,
+          selected: selectedNeighbourhoodRefs.includes(id),
+          name: getDivisionName(i18n, preferences),
+          level: i18n.level,
+          category: i18n.category,
+          class: i18n.class,
+        }),
+      )
     },
     get selectedNeighbourhoods() {
       const preferences = app.getUserPreferences()
