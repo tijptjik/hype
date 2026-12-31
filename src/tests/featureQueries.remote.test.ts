@@ -34,13 +34,14 @@ const { ctx, authorize, queryPage, queryConditions, batchFactory } = vi.hoisted(
 }))
 vi.mock('#lib/api/server/guarded.js', () => ({
   guardedBatchQuery: (
-    schema: { parse: (input: unknown) => unknown },
+    schema: { shape: object; parse: (input: unknown) => unknown },
     handler: (inputs: unknown[], ctx: unknown) => Promise<(input: unknown) => unknown>,
   ) => {
-    batchFactory.mockImplementation(handler)
+    // Each registered remote owns its resolver. Retain the page handler for mixed batches.
+    if ('excludeIds' in schema.shape) batchFactory.mockImplementation(handler)
     return withRemoteMeta(async (input: unknown) => {
       const parsed = schema.parse(input)
-      const resolve = await batchFactory([parsed], ctx)
+      const resolve = await handler([parsed], ctx)
       return resolve(parsed)
     }, 'query_batch')
   },
