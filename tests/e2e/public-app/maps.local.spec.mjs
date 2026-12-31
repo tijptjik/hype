@@ -10,7 +10,10 @@ async function open(page, href) {
     .poll(() => new URL(page.url()).searchParams.has('mapPrisms'), { timeout: 60000 })
     .toBe(false)
   await page.getByRole('button', { name: 'Maps', exact: true }).first().click()
-  return page.locator('[data-map-selection]')
+  const footer = page.locator('[data-map-selection]')
+  await expect(footer.getByRole('button')).toHaveCSS('color', 'rgb(255, 255, 255)')
+  await expect(footer.locator('ul, li')).toHaveCount(0)
+  return footer
 }
 test('desktop copies ordered active maps and restores them in a new tab', async ({
   page,
@@ -26,10 +29,11 @@ test('desktop copies ordered active maps and restores them in a new tab', async 
   const next = await context.newPage()
   const restored = await open(next, link)
   await expect(restored.getByRole('button', { name: 'Share 2 maps' })).toBeEnabled()
-  await expect(restored.locator('li')).toHaveText(
-    await footer.locator('li').allTextContents(),
-  )
+  await expect(restored).toHaveText('Share 2 maps')
   await next.screenshot({ path: process.env.DEV_RUNNER_ARTIFACTS + '/maps.png' })
+  await restored.getByRole('button').click()
+  await expect(restored).toContainText('Link copied')
+  expect(await next.evaluate(() => navigator.clipboard.readText())).toBe(link)
 })
 
 test('mobile shares one map, respects cancellation and falls back to copy', async ({

@@ -64,26 +64,14 @@ async function share(): Promise<void> {
 </script>
 
 <div
-  class="space-y-2 p-3 {import.meta.env.HYPE_DEV_PERSONA
+  class="space-y-2 px-5 pt-4 {import.meta.env.HYPE_DEV_PERSONA
     ? 'pb-10'
-    : 'pb-[max(0.75rem,env(safe-area-inset-bottom))]'}"
+    : 'pb-[max(1rem,env(safe-area-inset-bottom))]'}"
   data-map-selection
 >
-  {#if selected.length}
-    <ul class="flex max-h-20 flex-wrap gap-1 overflow-y-auto">
-      {#each selected as row}
-        <li
-          class="bg-surface text-base-content max-w-full rounded-lg px-2 py-1 text-xs break-words"
-          title={row.name}
-        >
-          {[...row.breadcrumbs, row.shortName || row.name].join(' › ')}
-        </li>
-      {/each}
-    </ul>
-  {/if}
   <button
     type="button"
-    class="bg-primary text-primary-content flex min-h-11 w-full items-center justify-center gap-2 rounded-xl px-3 text-sm font-medium disabled:opacity-50"
+    class="focus-visible:outline-focus flex min-h-12 w-full items-center justify-center gap-2.5 rounded-full bg-[color-mix(in_srgb,var(--color-primary)_78%,black)] px-4 text-base font-semibold text-white transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 enabled:hover:bg-[color-mix(in_srgb,var(--color-primary)_70%,black)] disabled:opacity-50"
     disabled={!available || busy}
     onclick={share}
   >
