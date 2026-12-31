@@ -246,36 +246,34 @@ export class ResourceFilters {
   // FILTERS - GENERIC
 
   getFilterCount = (): { neighbourhoods: number; properties: number } => {
+    // A shared definition can be active on several layers but has one control.
+    const active = new Set<Id>()
+    for (const layerFilters of Object.values(this.values.feature.properties ?? {})) {
+      for (const [id, values] of Object.entries(layerFilters)) {
+        // Count nonempty arrays and ranges that differ from their global limits.
+        if (
+          Array.isArray(values)
+            ? values.length > 0
+            : values &&
+              typeof values === 'object' &&
+              'rangeMin' in values &&
+              'rangeMax' in values &&
+              'globalMin' in values &&
+              'globalMax' in values &&
+              (values.rangeMin !== values.globalMin ||
+                values.rangeMax !== values.globalMax)
+        )
+          active.add(id)
+      }
+    }
     return {
       neighbourhoods: this.dependencies.divisions.divisionFilterCount,
-      properties: Object.entries(this.values.feature.properties || {}).reduce(
-        (total, [_, layerFilters]) => {
-          // For each layer, count its active property filters
-          return (
-            total +
-            Object.entries(layerFilters).filter(
-              ([_, values]) =>
-                // Count arrays with values
-                (Array.isArray(values) && values.length > 0) ||
-                // Count range objects only if they differ from their global limits
-                (typeof values === 'object' &&
-                  values !== null &&
-                  !Array.isArray(values) &&
-                  'rangeMin' in values &&
-                  'rangeMax' in values &&
-                  'globalMin' in values &&
-                  'globalMax' in values &&
-                  (values.rangeMin !== values.globalMin ||
-                    values.rangeMax !== values.globalMax)),
-            ).length
-          )
-        },
-        0,
-      ),
+      properties: active.size,
     }
   }
 
   resetFilters = (): void => {
+    delete this.featureQueryFilters.eventFeatureIds
     this.values = {
       organisation: { text: '', properties: {} },
       project: { text: '', properties: {} },

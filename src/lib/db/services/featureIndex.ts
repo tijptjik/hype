@@ -32,7 +32,7 @@ import {
   acceptedLocationKindSQL,
 } from './locationNameProjection.js'
 import { featureLocationLifecycleSQL } from './locationLifecycleProjection.js'
-import { featureIndoorUnitSQL } from './featureIndoorProjection'
+import { featureIndoorUnitSQL, projectMappedMarkers } from './featureIndoorProjection'
 // SEARCH
 import { rankNearbyFeatures } from '#lib/features/nearby.js'
 import { foldFeatureSearchText } from '#lib/features/search.js'
@@ -260,6 +260,7 @@ export async function queryFeatureIndex(
       ),
     }),
   )
+  await projectMappedMarkers(db, rows)
   // Resolve the same immutable image revisions as the authorized detail view.
   const pinned = await applyFeatureGalleryPins(db, rows)
   const shaped = await toListResponseShape(

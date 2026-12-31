@@ -1044,6 +1044,10 @@ describe('complete project property form transaction', () => {
         { key: 'z_first', rank: 0, isEnabled: 1, isDefaultEnabled: 0 },
         { key: 'a_second', rank: 1, isEnabled: 1, isDefaultEnabled: 1 },
       ])
+      const reloaded = await listResolvedProjectProperties(db, target)
+      expect(reloaded.filter(row => row.scope === 'project')).toMatchObject(
+        normalized.map(({ id, key, rank }) => ({ id, key, rank })),
+      )
       expect(submitted).toEqual(original)
     },
   )

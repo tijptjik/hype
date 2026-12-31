@@ -18,10 +18,14 @@ import FeatureCardContentAddress from './FeatureCardContentAddress.svelte'
 let {
   feature,
   size = 200,
+  flags = [],
+  showLabels = true,
   roundedSurface = false,
 }: {
   feature: Feature | NewFeatureWithLocationAndParents
   size?: number
+  flags?: string[]
+  showLabels?: boolean
   roundedSurface?: boolean
 } = $props()
 
@@ -79,20 +83,54 @@ const portalMaskId = $derived(`feature-card-portal-mask-${featureKey}`)
       fill="var(--theme-panel)"
       mask={`url(#${portalMaskId})`}
     ></rect>
-    <circle
-      cx="50"
-      cy="50"
-      r="48"
-      fill="none"
-      stroke="var(--theme-primary)"
-      stroke-width="2"
-    ></circle>
+    {#if flags.length}
+      <defs>
+        <mask id={portalMaskId + '-rim'}>
+          <circle
+            cx="50"
+            cy="50"
+            r="47.5"
+            stroke="white"
+            stroke-width="4.5"
+            fill="none"
+          />
+        </mask>
+      </defs>
+      <g mask={'url(#' + portalMaskId + '-rim)'}>
+        {#each flags as code, i (code)}
+          <svg
+            aria-hidden="true"
+            x={(100 * i) / flags.length}
+            width={100 / flags.length}
+            height="100"
+            overflow="hidden"
+          >
+            <image
+              href={'/flags/' + code + '.svg'}
+              x={(-100 * i) / flags.length}
+              width="100"
+              height="100"
+            />
+          </svg>
+        {/each}
+      </g>
+    {:else}
+      <circle
+        cx="50"
+        cy="50"
+        r="48"
+        fill="none"
+        stroke="var(--theme-primary)"
+        stroke-width="2"
+      ></circle>
+    {/if}
   </svg>
-  {#if displayAddress}
+  {#if showLabels && displayAddress}
     <FeatureCardContentAddress addressText={displayAddress} {featureKey} />
   {/if}
 
-  {#if venueName &&
+  {#if showLabels &&
+    venueName &&
     !('id' in feature && usesStandaloneCardIdentity(feature as Feature, appCtx)) &&
     venueName.localeCompare(featureTitle, undefined, { sensitivity: 'accent' }) !== 0}
     <div

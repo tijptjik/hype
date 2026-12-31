@@ -7,6 +7,7 @@ export type ResourcePanelRow = {
   /** Compact localized label for selected tags; rows keep their full name. */
   shortName?: string
   breadcrumbs: string[]
+  published?: boolean
   selected: boolean
   active: boolean
   enabled: boolean

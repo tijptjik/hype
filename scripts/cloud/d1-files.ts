@@ -105,16 +105,18 @@ async function finish(
 /**
  * Select the existing Miniflare file only for Hype's pinned local binding.
  * @param target Validated local database.
+ * @param state - Final local persistence directory including v3.
  * @returns Path to the existing SQLite store. Never creates a second database.
  */
-export function localDatabase(target: Target): string {
+export function localDatabase(target: Target, state = '.wrangler/state/v3'): string {
   if (
     target.mode !== 'development' ||
     target.id !== '6757bbf2-ac2c-4323-b73a-0a48f0c41d62'
   )
     throw new Error('Expected the normal local D1 database')
   const file = resolve(
-    '.wrangler/state/v3/d1/miniflare-D1DatabaseObject/d3080fe932e72db09a66987b4bc33e3301f57365daef263894a0551146999c8f.sqlite',
+    state,
+    'd1/miniflare-D1DatabaseObject/d3080fe932e72db09a66987b4bc33e3301f57365daef263894a0551146999c8f.sqlite',
   )
   if (!existsSync(file))
     throw new Error('Local D1 is missing. Run db:migration:run:local first.')

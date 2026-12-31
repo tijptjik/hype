@@ -111,6 +111,7 @@ function presentationScope(options: MarkerOptions): string {
  * @param map - Owning public map.
  * @param maplibre - Native marker factory.
  * @param coarsePointer - Current primary-input hint; evaluated again on resize.
+ * @param stacks Optional public-map stack controller.
  * @returns Renderer and canvas hit testing using only supplied, scoped feature rows.
  * @remarks Flags and Breadline status markers retain their full native presentation.
  * They do not consume the photo allowance. No generic cached selected record is added:
@@ -120,6 +121,7 @@ export function createAdaptiveMarkerRenderer(
   map: MapLibreMap,
   maplibre: MarkerFactory,
   coarsePointer: () => boolean = () => false,
+  stacks?: ReturnType<typeof import('./markerStacks').createMarkerStacks>,
 ): AdaptiveMarkerRenderer {
   const points = createMarkerPointLayer(map)
   const records = new Map<string, FeatureFromCollection>()
@@ -131,7 +133,7 @@ export function createAdaptiveMarkerRenderer(
   let moving = map.isMoving()
   let nativeLimit = 500
   let previousOverlays: FeatureFromCollection[] = []
-  const native = createMarkerRenderer(map, maplibre, undefined, {
+  const native = createMarkerRenderer(map, maplibre, stacks?.attach, {
     frameBudgetMs: 4,
     deferWhileMoving: true,
     attachRetained: false,
@@ -156,6 +158,13 @@ export function createAdaptiveMarkerRenderer(
   const reconcile = (cameraOnly = false): void => {
     if (disposed) return
     const rows = presentationRows()
+    if (!cameraOnly)
+      stacks?.sync(
+        rows,
+        options.markerSpacingByProjectId ?? new Map(),
+        options.selectedId,
+        native.getElement,
+      )
     const near = createMarkerVisibilityTest(map)
     const inMotion = map.isMoving()
     const budget = getPhotoMarkerBudget(map.getContainer().clientWidth, coarsePointer())
@@ -241,7 +250,7 @@ export function createAdaptiveMarkerRenderer(
           ...(selected ? [selected] : []),
           ...custom.filter(row => activeIds.has(row.id)),
           ...chosen,
-          ...(selectedDot ? [selectedDot] : []),
+          ...dots.filter(row => row === selectedDot || stacks?.get(row.id)),
           ...custom.filter(row => !activeIds.has(row.id)),
         ].map(row => [row.id, row]),
       ).values(),

@@ -157,6 +157,8 @@ const canEditRecord = $derived(
  * @param field Canonical curation field. @returns Whether this community field is locked.
  */
 function communityClosed(field: CurationLockField): boolean {
+  if ((field === 'location.address' || field === 'location.geometry') && inherited)
+    return true
   return communityRecord && place.communityLocks?.openFields[field] === false
 }
 let branch = $state<Record<string, string>>({})
@@ -444,14 +446,40 @@ const presentationAddress = $derived.by(() => {
   preview.source.divisionOverrides = retainedAddress.source.divisionOverrides
   return preview
 })
-const address = $derived(editing && draft ? draft : presentationAddress)
+const venueQuery = $derived(
+  activeKind === 'establishment' || activeKind === 'service_point'
+    ? getVenueAreas({
+        venueId: place.id,
+        organisationId: place.editingOrganisationId ?? null,
+      })
+    : undefined,
+)
+let overrideAddress = $state(false)
+const host = $derived(venueQuery?.current?.host)
+const inherited = $derived(
+  host && !host.custom && !(editing && overrideAddress) ? host.position : null,
+)
+const address = $derived<FeatureAddress>(
+  inherited
+    ? {
+        version: 1,
+        source: inherited.address,
+        coordinates: inherited.geometry.coordinates,
+        matchStatus: inherited.address.status,
+        overrides: {},
+      }
+    : editing && draft
+      ? draft
+      : presentationAddress,
+)
 let toolbarGeography = $state.raw<{
   id: string
   coordinates: number[]
   divisions: AddressDivision[]
 } | null>(null)
 const point = $derived(
-  editing ? coordinates : (place.facts?.location.geometry.coordinates ?? [0, 0]),
+  inherited?.geometry.coordinates ??
+    (editing ? coordinates : (place.facts?.location.geometry.coordinates ?? [0, 0])),
 )
 const effectiveDivisions = $derived(
   toolbarGeography?.id === place.id &&
@@ -459,14 +487,6 @@ const effectiveDivisions = $derived(
     toolbarGeography.coordinates[1] === point[1]
     ? toolbarGeography.divisions
     : [],
-)
-const venueQuery = $derived(
-  activeKind === 'establishment'
-    ? getVenueAreas({
-        venueId: place.id,
-        organisationId: place.editingOrganisationId ?? null,
-      })
-    : undefined,
 )
 let pendingLevels = $state<Level[] | null>(null)
 let levelVersion = 0
@@ -893,6 +913,8 @@ async function save(): Promise<void> {
       pendingLevels = null
       await venueQuery.refresh()
     }
+    if (overrideAddress) await venueQuery?.refresh()
+    overrideAddress = false
     await onSaved()
     editing = false
     onEditingChange(false)
@@ -950,6 +972,7 @@ const editorLocaleState = $derived({
  * @returns Nothing; accepted Location facts remain unchanged.
  */
 function cancel(): void {
+  overrideAddress = false
   pendingLevels = null
   editing = false
   draft = null
@@ -1430,7 +1453,17 @@ $effect(() => {
         disabled={busy}
         onChange={changeLevels}
         onReset={pendingLevels ? () => (pendingLevels = null) : undefined}
-      />
+      >
+        {#snippet actions()}
+          <button
+            type="button"
+            class="text-primary rounded px-2 text-xs"
+            onclick={addLevel}
+          >
+            + {m.location_contact_new()}
+          </button>
+        {/snippet}
+      </FloorStack>
     {:else}
       <div class="col-span-full text-sm" data-venue-levels>
         <span class="text-muted-foreground">{m.feature_address_floorExpression()}</span>
@@ -1452,7 +1485,10 @@ $effect(() => {
       onResolved={resolved => (toolbarGeography = { id: place.id, ...resolved })}
       {venueLevels}
       venueLevelFields={venueLevels.length || pendingLevels ? levelFields : undefined}
-      onAddVenueLevel={editing && venueQuery?.current?.canEdit
+      onAddVenueLevel={activeKind === 'establishment' &&
+      !venueLevels.length &&
+      editing &&
+      venueQuery?.current?.canEdit
         ? () => void addLevel()
         : undefined}
       locationParts={communityClosed('location.address') ? undefined : locationParts}
@@ -1586,6 +1622,56 @@ $effect(() => {
               }))}
               organisationId={place.editingOrganisationId ?? undefined}
             />
+            {#if host}
+              <section data-inherited-address class="space-y-2 px-4 text-sm">
+                <a
+                  class="text-primary hover:underline"
+                  href={'/admin/locations/' +
+                    host.id +
+                    (place.editingOrganisationId
+                      ? '?organisation=' +
+                        encodeURIComponent(place.editingOrganisationId)
+                      : '')}
+                  >Edit building · {host.name}</a
+                >
+                {#if inherited}
+                  <p data-address-display-text>{venueDisplay(getLocaleKey())}</p>
+                  {#if editing}
+                    {#if !communityRecord ||
+                      place.communityLocks?.openFields['location.address'] !== false}
+                      <button
+                        class="text-primary"
+                        type="button"
+                        onclick={() => {
+                          const baseline = $state.snapshot(address)
+                          draft = localAddressDraft(
+                            prepareLocalLocationAddress(baseline),
+                          )
+                          overrideAddress = true
+                        }}
+                      >
+                        Override address
+                      </button>
+                    {/if}
+                    {#if activeKind === 'establishment'}
+                      {#if venueLevels.length || pendingLevels}
+                        {@render levelFields()}
+                      {:else if venueQuery?.current?.canEdit}
+                        <button
+                          class="text-primary ml-4"
+                          type="button"
+                          onclick={addLevel}
+                        >
+                          + Add floor
+                        </button>
+                      {/if}
+                    {/if}
+                  {/if}
+                {:else}
+                  <p>Using an address override</p>
+                {/if}
+              </section>
+            {/if}
             {#if !place.facts}
               <LocationAccessibility standalone locationId={place.id} readOnly />
             {/if}
@@ -1673,7 +1759,9 @@ $effect(() => {
                 )}{@render locationParts('lifecycle')}
               </div>
             {/if}
-            {@render recordAddress()}
+            {#if !inherited}
+              {@render recordAddress()}
+            {/if}
             {#if communityClosed('location.address')}
               <div class="space-y-5 px-6">{@render editSections()}</div>
             {/if}
@@ -1738,7 +1826,7 @@ $effect(() => {
       locationKind={activeKind}
       {address}
       coordinates={point}
-      isEditing={editing}
+      isEditing={editing && !inherited}
       isLoading={busy || lookingUp}
       fixedMap={true}
       hideDetails={true}

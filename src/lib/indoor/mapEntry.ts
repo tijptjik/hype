@@ -10,3 +10,10 @@ export function indoorEntryNavigationKey(href: string): string {
   }
   return url.href
 }
+
+// The registered drawing has its own route outside the premises catalogue.
+export const wyndhamReview = {
+  code: 'WYNDHAM-33',
+  path: '/indoor/33-wyndham-street',
+  name: 'Wyndham Social',
+} as const

@@ -4,6 +4,7 @@ import { untrack } from 'svelte'
 // I18N
 import { getLocale } from '#lib/i18n.js'
 // DOMAIN
+import { wyndhamReview } from '#lib/indoor/mapEntry.js'
 import { premisesLabel, premisesTypography } from '#lib/indoor/premisesLabels.js'
 import { divisionHighlightColors } from '#lib/map/divisionHighlights.js'
 import type { MapMarkerTheme } from '#lib/map/styles/catalog.js'
@@ -23,6 +24,7 @@ let {
   theme,
   premisesMapId,
   contextOnly = false,
+  showWyndhamReview = false,
   showMtrStations = true,
   showComplexInteriorMaps = true,
   showBuildingInteriorMaps = true,
@@ -31,18 +33,67 @@ let {
   premisesMapId?: string
   contextOnly?: boolean
   theme: MapMarkerTheme
+  showWyndhamReview?: boolean
   showMtrStations?: boolean
   showComplexInteriorMaps?: boolean
   showBuildingInteriorMaps?: boolean
 } = $props()
 const locale = $derived(getLocale())
 let available = $state<string[]>([])
-let data = $state.raw<Collection | null>(null)
+const links = $derived(
+  available.map(code => {
+    const local = code === wyndhamReview.code
+    return {
+      code,
+      href: local ? wyndhamReview.path : premisesPath(code),
+      name: local ? wyndhamReview.name : premisesLabel(findPremises(code), locale),
+    }
+  }),
+)
+let published = $state.raw<Collection | null>(null)
+let review = $state.raw<Collection | null>(null)
+// Load only the bundled public model. Never query drafts or private Location geometry.
+$effect(() => {
+  if (!showWyndhamReview || !showBuildingInteriorMaps || contextOnly || premisesMapId)
+    return
+  let cancelled = false
+  void import('#lib/indoor/wyndham.js')
+    .then(({ data }) => {
+      if (!cancelled)
+        review = {
+          type: 'FeatureCollection',
+          features: data.venue_polygon.features.map(f => ({
+            ...f,
+            properties: {
+              premisesMapId: '33-wyndham-street',
+              stationCode: wyndhamReview.code,
+              indoorName: wyndhamReview.name,
+              indoorNameZh: '',
+              isStation: false,
+              indoorKind: 'building',
+            },
+          })),
+        }
+    })
+    .catch(error => {
+      if (!cancelled) console.error('Could not load Wyndham indoor map', error)
+    })
+  return () => {
+    cancelled = true
+    review = null
+  }
+})
+const data = $derived(
+  review
+    ? { ...review, features: [...(published?.features ?? []), ...review.features] }
+    : published,
+)
 $effect(() => {
   const controller = new AbortController()
   void loadPremisesCatalogue(controller.signal)
     .then(maps => {
-      data = {
+      if (controller.signal.aborted) return
+      published = {
         type: 'FeatureCollection',
         features: maps.flatMap(entry =>
           (entry.footprint?.features ?? []).map(feature => ({
@@ -101,6 +152,9 @@ $effect(() => {
     colour = divisionHighlightColors[theme],
     target = map
   if (!source) return
+  const hasReview = source.features.some(
+    f => f.properties.stationCode === wyndhamReview.code,
+  )
   return untrack(() => {
     let rendering = false
     // Rasterize the supplied official SVG at its original aspect ratio for MapLibre.
@@ -128,6 +182,7 @@ $effect(() => {
         target.getLayer('hype-station-footprint-fill') &&
         target.getLayer('hype-station-footprint-line') &&
         target.getLayer('hype-station-footprint-label') &&
+        (!hasReview || target.getLayer('hype-indoor-review-label')) &&
         (!logoReady || target.hasImage('hype-indoor-mtr'))
       )
         return
@@ -182,9 +237,13 @@ $effect(() => {
         const typography = premisesTypography(
           road?.type === 'symbol' ? road : undefined,
         )
-        if (!target.getLayer('hype-station-footprint-label'))
+        // Use a separate symbol layer so the venue offset and collision policy leave MTR unchanged.
+        for (const local of hasReview ? [false, true] : [false]) {
+          const id = local ? 'hype-indoor-review-label' : 'hype-station-footprint-label'
+          if (target.getLayer(id)) continue
           target.addLayer({
-            id: 'hype-station-footprint-label',
+            id,
+            filter: [local ? '==' : '!=', ['get', 'stationCode'], wyndhamReview.code],
             type: 'symbol',
             source: 'hype-station-labels',
             minzoom: 16.5,
@@ -206,8 +265,10 @@ $effect(() => {
               ],
               'text-max-width': 20,
               'text-anchor': 'bottom',
-              'text-offset': [0, -1],
-              'text-allow-overlap': contextOnly,
+              // Leave room for the stacked book covers at the centre of this small venue.
+              'text-offset': local ? [0, -9.5] : [0, -1],
+              ...(local ? { 'text-size': 14, 'text-ignore-placement': true } : {}),
+              'text-allow-overlap': local || contextOnly,
             },
             paint: {
               // Keep road typography, but use solid labels without an outlined dark interior.
@@ -218,6 +279,7 @@ $effect(() => {
               'text-opacity': ['interpolate', ['linear'], ['zoom'], 16.5, 0, 17.25, 1],
             },
           })
+        }
       } catch (error) {
         // Style metadata can arrive before it accepts sources; retry on styledata.
         if (
@@ -239,20 +301,25 @@ $effect(() => {
     let footprints: { code: string; extent: ReturnType<typeof bounds> }[] | undefined
     const updateAvailability = () => {
       if (contextOnly) return
-      const viewport = target.getZoom() >= 16 ? target.getBounds() : null
+      const close = target.getZoom() >= 16
+      const viewport = close ? target.getBounds() : null
       if (viewport) {
         footprints ??= source.features.map(feature => ({
           code: String(feature.properties.stationCode),
           extent: bounds(feature),
         }))
-        available = footprints
-          .filter(({ extent: b }) =>
-            viewport.intersects([
-              [b[0], b[1]],
-              [b[2], b[3]],
-            ]),
-          )
-          .map(({ code }) => code)
+        available = [
+          ...new Set(
+            footprints
+              .filter(({ extent: b }) =>
+                viewport.intersects([
+                  [b[0], b[1]],
+                  [b[2], b[3]],
+                ]),
+              )
+              .map(({ code }) => code),
+          ),
+        ]
       } else available = []
       preloadVisibleIndoorMaps(
         available.map(code => indoorSnapshots[code]).filter(Boolean),
@@ -262,24 +329,38 @@ $effect(() => {
     target.on('styledata', render)
     target.on('idle', render)
     target.on('moveend', updateAvailability)
+    target.on('resize', updateAvailability)
     updateAvailability()
     if (!contextOnly) {
+      target.on('mouseenter', 'hype-station-footprint-label', enter)
+      if (hasReview) target.on('mouseenter', 'hype-indoor-review-label', enter)
+      target.on('mouseleave', 'hype-station-footprint-label', leave)
+      if (hasReview) target.on('mouseleave', 'hype-indoor-review-label', leave)
       target.on('mouseenter', 'hype-station-footprint-fill', enter)
       target.on('mouseleave', 'hype-station-footprint-fill', leave)
     }
     render()
     return () => {
-      if (!contextOnly) preloadVisibleIndoorMaps([])
+      if (!contextOnly) {
+        available = []
+        preloadVisibleIndoorMaps([])
+      }
       disposed = true
       logo.onload = null
       target.off('style.load', render)
       target.off('styledata', render)
       target.off('idle', render)
       target.off('moveend', updateAvailability)
+      target.off('resize', updateAvailability)
+      target.off('mouseenter', 'hype-station-footprint-label', enter)
+      if (hasReview) target.off('mouseenter', 'hype-indoor-review-label', enter)
+      target.off('mouseleave', 'hype-station-footprint-label', leave)
+      if (hasReview) target.off('mouseleave', 'hype-indoor-review-label', leave)
       target.off('mouseenter', 'hype-station-footprint-fill', enter)
       target.off('mouseleave', 'hype-station-footprint-fill', leave)
       for (const id of [
         'hype-station-footprint-label',
+        'hype-indoor-review-label',
         'hype-station-footprint-line',
         'hype-station-footprint-fill',
       ])
@@ -294,10 +375,10 @@ $effect(() => {
 })
 </script>
 
-{#each available as code (code)}
+{#each links as { code, name, href } (code)}
   <a
-    href={premisesPath(code)}
+    {href}
     class="focus:bg-panel focus:text-primary sr-only focus:not-sr-only focus:absolute focus:right-4 focus:bottom-12 focus:z-50 focus:rounded-lg focus:p-3"
-    >Open {premisesLabel(findPremises(code), locale)} indoor map</a
+    >Open {name} indoor map</a
   >
 {/each}

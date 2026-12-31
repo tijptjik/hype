@@ -300,14 +300,14 @@ it.each([false, true])(
   },
 )
 
-it('keeps Add floor available when all one-time parts have been added', async () => {
+it('keeps the next floor action on the stack after adding all one-time parts', async () => {
   const view = render(FormFixture, { displayAddressInToolbar: true })
   const tray = view.container.querySelector<HTMLElement>('[data-address-additions]')!
-  // Visit each part once. The floor action remains available after every addition.
+  // Visit each part once. Subsequent floors are added from the floor column.
   for (const button of tray.querySelectorAll('fieldset button'))
     await fireEvent.click(button)
-  const add = within(tray).getByRole('button', { name: 'Add floor' })
-  expect(tray.parentElement).toHaveAttribute('aria-hidden', 'false')
+  expect(within(tray).queryByRole('button', { name: 'Add floor' })).toBeNull()
+  const add = view.getByRole('button', { name: '+ New' })
   await fireEvent.click(add)
   expect(view.getByLabelText('Venue level 2')).toBeTruthy()
 })
@@ -374,7 +374,7 @@ it('extracts a typed floor term on blur and expands additional floors', async ()
   expect(
     view.getByLabelText('Selected Basement and kept only the reference here.'),
   ).toBeTruthy()
-  await fireEvent.click(view.getByRole('button', { name: 'Add floor' }))
+  await fireEvent.click(view.getByRole('button', { name: '+ New' }))
   const next = view.getByLabelText('Venue level 2')
   await fireEvent.input(next, { target: { value: 'GF, 13, 40-50' } })
   await fireEvent.blur(next)

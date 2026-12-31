@@ -17,6 +17,7 @@ import {
   buildFeatureRollupConditions,
   featureQuerySignature,
   queryFeaturePage,
+  queryCategoryOptions,
 } from '#lib/db/services/featureQuery.js'
 import * as galleryPins from '#lib/db/services/featureGalleryRead.js'
 import { listFeatures } from '#lib/db/services/feature.js'
@@ -103,6 +104,7 @@ function setup(withOrphan = false) {
     ALTER TABLE featureLocation RENAME COLUMN placeId TO locationId;
     ALTER TABLE featureLocation RENAME COLUMN overrides TO acceptedOverrides;
     ALTER TABLE featureLocation ADD COLUMN acceptancePolicy TEXT NOT NULL DEFAULT '{}';
+    ALTER TABLE featureLocation ADD COLUMN acceptedGeometry TEXT;
     ALTER TABLE featurePlaceHistory RENAME TO featureLocationHistory;
     ALTER TABLE featureLocationHistory RENAME COLUMN placeId TO locationId;
     ALTER TABLE feature RENAME COLUMN localPlaceBrands TO localLocationBrands;
@@ -1295,3 +1297,44 @@ it.each([false, true])(
     }
   },
 )
+
+it('intersects event membership with divisions, categories and visibility before counting', async () => {
+  const { db } = setup()
+  const query = (eventFeatureIds: string[]) =>
+    queryFeaturePage(
+      db,
+      input({
+        filters: {
+          eventFeatureIds,
+          divisionIds: ['Central'],
+          properties: { layer: { kind: ['cafe'] } },
+        },
+      }),
+      base,
+      hub,
+    )
+  const matched = await query(['a', 'b', 'c', 'd'])
+  expect(matched.data.map(row => row.id)).toEqual(['a'])
+  expect(facetCounts(matched)).toEqual({ Central: 1 })
+  expect((await query([])).totalCount).toBe(0)
+})
+
+it('offers distinct eligible public choices across full layers, including multi-select values', async () => {
+  const { db, sqlite } = setup()
+  sqlite.exec(`
+    ALTER TABLE property ADD COLUMN audience TEXT DEFAULT 'public';
+    ALTER TABLE property ADD COLUMN type TEXT DEFAULT 'classifier';
+    CREATE TABLE layerProperty(layerId TEXT,propertyId TEXT,isVisible INTEGER);
+    INSERT INTO layerProperty VALUES ('layer','kind',1),('layer','private',1),('layer','hidden',0),('other','kind',1);
+    INSERT INTO property(id,audience) VALUES ('kind','public'),('private','internal'),('hidden','public');
+    INSERT INTO featureProperty(featureId,propertyId,propertyValueId,valueJson) VALUES
+      ('c','kind',NULL,'{"version":1,"propertyValueIds":["cafe","tea"]}'),
+      ('d','kind','unpublished',NULL),('e','kind','unselected',NULL),
+      ('a','private','secret',NULL),('a','hidden','invisible',NULL);
+  `)
+  const options = await queryCategoryOptions(db, [
+    ...base,
+    eq(feature.layerId, 'layer'),
+  ])
+  expect(options.map(row => row.valueId).sort()).toEqual(['bar', 'cafe', 'tea'])
+})

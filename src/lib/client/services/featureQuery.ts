@@ -12,6 +12,7 @@
 // 2. CACHED MATCHING
 // - matchesFeaturePrisms
 // - matchesFeatureQuery
+// - matchesFeatureProperties
 // ---
 
 // H3
@@ -172,6 +173,9 @@ export function matchesFeatureQuery(
   )
     return false
 
+  if (filters?.eventFeatureIds && !filters.eventFeatureIds.includes(row.id))
+    return false
+
   for (const field of ['isVisitable', 'isIntangible'] as const)
     if (typeof filters?.[field] === 'boolean' && row[field] !== filters[field])
       return false
@@ -194,10 +198,50 @@ export function matchesFeatureQuery(
   if (filters?.list && context.listMembership?.(row, filters.list) !== true)
     return false
 
+  if (!matchesFeatureProperties(row, filters?.properties)) return false
+
+  // Cached point geometry supplies H3 membership without another database request.
+  if (spatial) {
+    const point = getFeaturePointCoordinates(row.geometry)
+    if (!point) return false
+    const [longitude, latitude] = point
+    if (spatial.bounds) {
+      const [west, south, east, north] = spatial.bounds
+      if (latitude < south || latitude > north) return false
+      if (
+        west <= east
+          ? longitude < west || longitude > east
+          : longitude < west && longitude > east
+      )
+        return false
+    }
+    try {
+      if (
+        !spatial.cells.includes(latLngToCell(latitude, longitude, spatial.resolution))
+      )
+        return false
+    } catch {
+      return false
+    }
+  }
+  return true
+}
+
+// ---
+
+/**
+ * Check category and range membership before retaining markers for a new scope.
+ * @param row - Cached map row.
+ * @param properties - Per-layer category and range selections.
+ * @returns Whether all filters assigned to this layer match.
+ */
+export function matchesFeatureProperties(
+  row: FeatureFromCollection,
+  properties: FeatureQueryFilters['properties'],
+): boolean {
+  if (!properties?.[row.layerId]) return true
   // Every active property filter must match; layers without their own filters pass.
-  for (const [propertyId, filter] of Object.entries(
-    filters?.properties?.[row.layerId] ?? {},
-  )) {
+  for (const [propertyId, filter] of Object.entries(properties[row.layerId])) {
     if (Array.isArray(filter) && !filter.length) continue
     if (
       typeof filter === 'object' &&
@@ -250,31 +294,5 @@ export function matchesFeatureQuery(
       return false
   }
 
-  // Cached point geometry supplies H3 membership without another database request.
-  if (spatial) {
-    const point = getFeaturePointCoordinates(row.geometry)
-    if (!point) return false
-    const [longitude, latitude] = point
-    if (spatial.bounds) {
-      const [west, south, east, north] = spatial.bounds
-      if (latitude < south || latitude > north) return false
-      if (
-        west <= east
-          ? longitude < west || longitude > east
-          : longitude < west && longitude > east
-      )
-        return false
-    }
-    try {
-      if (
-        !spatial.cells.includes(latLngToCell(latitude, longitude, spatial.resolution))
-      )
-        return false
-    } catch {
-      return false
-    }
-  }
   return true
 }
-
-// ---

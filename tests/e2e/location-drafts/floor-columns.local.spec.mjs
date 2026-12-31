@@ -35,11 +35,17 @@ for (const kind of ['feature', 'location'])
     )
     if (kind === 'feature')
       await page.getByRole('button', { name: 'Edit', exact: true }).click()
-    const details = page.locator('[data-address-details]:visible').first()
+    const details = page
+      .locator(
+        kind === 'feature'
+          ? '[data-address-details]:visible'
+          : '[data-inherited-address]:visible',
+      )
+      .first()
     await expect(details).toBeVisible({ timeout: 45000 })
     const stack = details.locator('[data-venue-levels]:visible')
     const add = page.getByRole('button', { name: 'Add floor', exact: true })
-    await expect(add).toBeVisible({ timeout: 30000 })
+    if (kind === 'feature') await expect(add).toBeVisible({ timeout: 30000 })
     if (kind === 'feature') {
       await add.click()
       const input = stack.locator('input').last()
@@ -49,9 +55,7 @@ for (const kind of ['feature', 'location'])
     await expect(stack).toContainText('Ground floor')
     const references = stack.locator('input')
     await expect(references.nth(1)).toHaveValue('27')
-    const display = details
-      .locator('[data-display-locale]:visible [data-address-display-text]')
-      .first()
+    const display = details.locator('[data-address-display-text]:visible').first()
     const generated = () =>
       display.evaluate(
         node => node.querySelector('textarea')?.value ?? node.textContent,
@@ -59,7 +63,8 @@ for (const kind of ['feature', 'location'])
     await expect.poll(generated).toContain('G/F & 27/F')
     const reset = stack.getByRole('button', { name: 'Reset levels' })
     await expect(reset).toHaveCount(0)
-    await add.click()
+    await expect(add).toHaveCount(0)
+    await stack.getByRole('button', { name: '+ New', exact: true }).click()
     const entry = references.last()
     await entry.fill('1-4')
     await entry.blur()

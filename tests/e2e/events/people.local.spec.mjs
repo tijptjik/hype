@@ -121,11 +121,11 @@ test('list editor and saved bullet display', async ({ page }) => {
   await awards.fill(first + '\r\n\nExample award two')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await page
-    .getByRole('button', { name: 'Continue without accepting' })
+    .getByRole('button', { name: 'Continue without translation' })
     .click({ timeout: 6500 })
   for (let i = 0; i < 3; i++) {
     await page.waitForTimeout(600)
-    const dialog = page.getByRole('button', { name: 'Continue without accepting' })
+    const dialog = page.getByRole('button', { name: 'Continue without translation' })
     if (!(await dialog.isVisible())) break
     await dialog.click()
   }

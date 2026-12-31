@@ -5,6 +5,7 @@ import {
   getMenuClearanceHeight,
   getMenuReservedHeight,
 } from '#lib/bits/patterns/bars/appMenu/appMenu.layout.js'
+import { contentPadding } from '#lib/map/contentViewport.js'
 import { PANEL_WIDTH } from '#lib/constants.js'
 // CONTEXT
 import { PanelController } from './panels.svelte.js'
@@ -14,6 +15,7 @@ const SURFACE_LAYOUT_KEY = Symbol('surface-layout')
 
 /** Geometry belonging to one surface, independent of root measurement lifetime. */
 export class SurfaceLayout {
+  stackRadius = $state(0)
   main = $state({ width: 0, height: 0 })
   constructor(
     readonly responsive: ResponsiveCtx,
@@ -36,40 +38,38 @@ export class SurfaceLayout {
     )
   }
 
+  /** Desktop panels cover the map. Mobile sheets dismiss to reveal its full width. */
+  private get mapInsets(): { left: number; right: number } {
+    return {
+      left:
+        !this.responsive.isMobile && this.panels.isLeftPanelOpen() ? PANEL_WIDTH : 0,
+      right:
+        !this.responsive.isMobile && this.panels.isRightPanelOpen() ? PANEL_WIDTH : 0,
+    }
+  }
+
   /** Centers overlays in the space remaining beside panels. @returns Horizontal offset in pixels. */
   getAppMainOffsetX(): number {
-    if (this.responsive.isMobile) {
-      return 0
-    }
-
-    const leftPanelOpen = this.panels.isLeftPanelOpen()
-    const rightPanelOpen = this.panels.isRightPanelOpen()
-
-    if (leftPanelOpen && rightPanelOpen) {
-      return 0
-    }
-
-    if (leftPanelOpen) {
-      return PANEL_WIDTH / 2
-    }
-
-    if (rightPanelOpen) {
-      return -PANEL_WIDTH / 2
-    }
-
-    return 0
+    const { left, right } = this.mapInsets
+    return (left - right) / 2
   }
 
   /** Subtracts logical desktop panels from the measured main region. @returns Available content width in pixels. */
   getEffectiveAppMainWidth(): number {
-    if (this.responsive.isMobile) {
-      return this.main.width
-    }
+    const { left, right } = this.mapInsets
+    return Math.max(0, this.main.width - left - right)
+  }
 
-    const leftPanelWidth = this.panels.isLeftPanelOpen() ? PANEL_WIDTH : 0
-    const rightPanelWidth = this.panels.isRightPanelOpen() ? PANEL_WIDTH : 0
-
-    return Math.max(0, this.main.width - leftPanelWidth - rightPanelWidth)
+  /** Fits markers inside the same open area as the public map controls. */
+  get mapPadding(): ReturnType<typeof contentPadding> {
+    const { left, right } = this.mapInsets
+    return contentPadding(
+      this.main.width || this.responsive.window?.width || 0,
+      this.main.height || this.responsive.window?.height || 0,
+      left,
+      right,
+      this.stackRadius,
+    )
   }
 
   /** Updates this surface main region. @param width Measured width. @param height Measured height. @returns Nothing. */

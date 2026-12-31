@@ -399,6 +399,15 @@ describe('AppCtx user updates', () => {
     ] as unknown as FeatureFromCollection[]
     vi.spyOn(app.view.resources.featureQueries.map, 'rows', 'get').mockReturnValue(rows)
     expect(app.getVisibleFeatures()).toHaveLength(3)
+    // The previous query may still hold every point while a filter refresh is pending.
+    app.view.filters.featureQueryFilters.eventFeatureIds = []
+    expect(app.getVisibleFeatures()).toEqual([])
+    app.view.filters.featureQueryFilters.eventFeatureIds = ['inside']
+    expect(app.getVisibleFeatures().map(row => row.id)).toEqual(['inside'])
+    app.view.filters.values.feature.properties = { overlay: { country: ['uk'] } }
+    expect(app.getVisibleFeatures()).toEqual([])
+    app.view.filters.values.feature.properties = {}
+    delete app.view.filters.featureQueryFilters.eventFeatureIds
     include.add('district')
     expect(app.getVisibleFeatures().map(row => row.id)).toEqual(['inside'])
     include.clear()
@@ -566,6 +575,7 @@ it('fits feature bounds with full open-panel clearance and no forced center', ()
   const app = new AppCtx({} as DivisionCtx, new AccountState(null), {} as ResponsiveCtx)
   const fitBounds = vi.fn()
   app.mapController = { fitBounds } as unknown as NonNullable<typeof app.mapController>
+  app.view.layout.setMainDimensions(1280, 800)
   vi.spyOn(app.view.panels, 'isRightPanelOpen').mockReturnValue(true)
   vi.spyOn(app.view.panels, 'isLeftPanelOpen').mockReturnValue(false)
   app.zoomToFeatures([
@@ -578,8 +588,26 @@ it('fits feature bounds with full open-panel clearance and no forced center', ()
       [115, 23],
     ],
     expect.objectContaining({
-      padding: { top: 150, bottom: 50, right: 430, left: 50 },
+      padding: { top: 144, bottom: 144, right: 470, left: 90 },
+      maxZoom: 16,
     }),
   )
+  expect(fitBounds.mock.calls[0][1]).not.toHaveProperty('center')
+})
+
+it('uses the same centered fit for one coordinate and skips empty or invalid input', () => {
+  const app = new AppCtx({} as DivisionCtx, new AccountState(null), {} as ResponsiveCtx)
+  const fitBounds = vi.fn()
+  app.mapController = { fitBounds } as unknown as NonNullable<typeof app.mapController>
+  app.view.layout.setMainDimensions(1500, 900)
+  app.view.panels.setPanelOpen(Panel.prisms, true)
+  app.zoomToCoordinates([])
+  app.zoomToCoordinates([[NaN, 22]])
+  app.zoomToCoordinates([[114, 22]])
+  expect(fitBounds).toHaveBeenCalledTimes(1)
+  expect(fitBounds.mock.calls[0][1]).toMatchObject({
+    padding: { left: 476, right: 96, top: 144, bottom: 144 },
+    maxZoom: 16,
+  })
   expect(fitBounds.mock.calls[0][1]).not.toHaveProperty('center')
 })

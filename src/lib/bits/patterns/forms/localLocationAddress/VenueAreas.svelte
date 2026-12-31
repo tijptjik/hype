@@ -62,6 +62,12 @@ function edit(area?: Area): void {
   draft = area
     ? structuredClone($state.snapshot(area))
     : {
+        unitOverride: '',
+        partId: null,
+        partVersion: undefined,
+        unitId: undefined,
+        unit: undefined,
+        levelOverride: null,
         level: null,
         address: {},
         id: '',
@@ -74,8 +80,9 @@ function edit(area?: Area): void {
         expired: false,
         geometry: null,
       }
-  levelText = area?.level ? formatFloor(area.level, 'en') : ''
-  shape = area?.geometry ? JSON.stringify(area.geometry) : ''
+  const value = area?.partId ? area.levelOverride : area?.level
+  levelText = value ? formatFloor(value, 'en') : ''
+  shape = area?.geometry && !area.partId ? JSON.stringify(area.geometry) : ''
   failure = ''
 }
 async function save(): Promise<void> {
@@ -106,6 +113,9 @@ async function save(): Promise<void> {
       description: draft.description,
       geometry,
       occupancyId: draft.occupancyId,
+      partId: draft.partId,
+      unitOverride: draft.unitOverride,
+      partVersion: draft.partVersion,
     })
     draft = null
     await query.refresh()
@@ -195,7 +205,17 @@ async function save(): Promise<void> {
                 {area.description}
               </p>
             {/if}
-            {#if area.geometry}
+            {#if area.partId && !area.expired}
+              <a
+                class="text-primary text-sm hover:underline"
+                href={'/admin/locations/' +
+                  area.partId +
+                  (organisationId
+                    ? '?organisation=' + encodeURIComponent(organisationId)
+                    : '')}
+                >Edit physical part · {area.address.en || level || 'View'}</a
+              >
+            {:else if area.geometry}
               <p class="text-muted-foreground text-xs break-words">
                 {area.geometry.type} ·
                 {data.occupancies.find(o => o.id === area.occupancyId)?.label}
@@ -228,7 +248,7 @@ async function save(): Promise<void> {
             >
           {/each}
           <label class="grid gap-1"
-            >Level (optional)
+            >{draft.partId ? 'Override inherited level (optional)' : 'Level (optional)'}
             <input
               class="bg-panel rounded-md border px-3 py-2"
               maxlength="100"
@@ -243,7 +263,19 @@ async function save(): Promise<void> {
               bind:value={draft.description}
             ></textarea></label
           >
-          {#if data.occupancies.length}
+          {#if draft.partId}
+            <label class="grid gap-1"
+              >Override inherited unit (optional)<input
+                class="bg-panel rounded-md border px-3 py-2"
+                maxlength="100"
+                bind:value={draft.unitOverride}
+              ></label
+            >
+            <p>
+              Floor and marker come from the mapped part. Change the link in Physical
+              location.
+            </p>
+          {:else if data.occupancies.length}
             <label class="grid gap-1"
               >Physical occupancy<select
                 class="bg-panel rounded-md border px-3 py-2"

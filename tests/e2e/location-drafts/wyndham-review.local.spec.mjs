@@ -30,7 +30,7 @@ test('Wyndham Social review keeps the venue and book names separate', async ({
   const venue = page.locator('a[href*="/admin/locations/fH_D5BSkcrYj"]:visible')
   for (const whole of [true, false]) {
     await box.fill('Wyndham Social')
-    await expect(target.getByRole('group', { name: 'Choose areas' })).toBeVisible({
+    await expect(target.getByRole('group', { name: 'or choose areas' })).toBeVisible({
       timeout: 30000,
     })
     if (whole) {

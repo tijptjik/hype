@@ -165,6 +165,7 @@ const getLayersQuery = guardedQuery(ListQueryParamsSchema, async (params, ctx) =
     params.pagination,
     params.sorting,
     {
+      includePublicListings: !isAdminRequest && !params.meta?.publicationPreview,
       q: params.q,
       indexFilters: params.indexFilters,
       includeCount: params.includeCount,

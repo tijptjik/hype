@@ -68,6 +68,7 @@ let routeOpen = $state(false)
 const canPreviewRoute = $derived(
   appCtx.isSuperAdmin() &&
     station.active &&
+    !station.review &&
     Boolean(station.data) &&
     station.data?.coordinateSpace !== 'image-pixels',
 )

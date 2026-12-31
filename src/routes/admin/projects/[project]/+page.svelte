@@ -46,10 +46,12 @@ import ContentLocaleDefaults from '#lib/bits/patterns/forms/contentLocaleDefault
 import MultilingualDefaults from '#lib/bits/patterns/forms/contentLocaleDefaults/MultilingualDefaults.svelte'
 import type { MultilingualSettingKey } from '#lib/content-locales/settings.js'
 import { contentLocaleOptions } from '#lib/bits/patterns/forms/contentLocaleDefaults/contentLocaleOptions.js'
+import { contentLocaleFormIssues } from '#lib/bits/patterns/forms/contentLocaleDefaults/contentLocaleForm.js'
 import {
-  readContentLocaleForm,
-  contentLocaleFormIssues,
-} from '#lib/bits/patterns/forms/contentLocaleDefaults/contentLocaleForm.js'
+  DEFAULT_MARKER_SPACING,
+  MAX_MARKER_SPACING,
+  readProjectSettings,
+} from '#lib/projects/mapSettings.js'
 import { ContentLocaleSettingsSchema } from '#lib/content-locales/settings.js'
 import { normalizeContentLocales } from '#lib/content-locales/model.js'
 import { resolveContentLocales } from '#lib/content-locales/resolve.js'
@@ -670,7 +672,7 @@ const configuredProjectForm = configureForm(() => ({
 const formCtx = $derived(configuredProjectForm())
 const localeOptions = $derived(contentLocaleOptions(getLocaleKey()))
 const localeSettingsPatch = $derived(
-  readContentLocaleForm(formCtx.form.fields.value().data?.settings),
+  readProjectSettings(formCtx.form.fields.value().data?.settings),
 )
 
 /**
@@ -702,6 +704,18 @@ function setMultilingualDefaults(
   revalidateAfterProgrammaticChange()
 }
 
+/** Set the visual offset only. Geographic positions remain unchanged.
+ * @param percent Whole percentage of the marker diameter.
+ * @returns Nothing. The standard project form owns validation and saving.
+ */
+function setMarkerSpacing(percent: number): void {
+  updateFormData(projectEntityUpdaterForm, data => {
+    data.settings = { ...localeSettingsPatch, markerSpacingPercent: percent }
+    return data
+  })
+  revalidateAfterProgrammaticChange()
+}
+
 /** Register the settings patch, never the derived inherited array.
  * @returns Hidden JSON attributes consumed by the settings schema.
  */
@@ -714,6 +728,11 @@ function getHiddenLocaleSettingsAttrs(): Record<string, unknown> {
 // All locale controls edit the same Project authoring and presentation preferences.
 const projectFlags = $derived(
   ProjectFlagsSchema.parse(formCtx.form.fields.value().data?.flags ?? {}),
+)
+
+const historicalStatus = $derived(m.project_permanently_closed())
+const [beforeStatus, afterStatus] = $derived(
+  m.project_show_historical_layers().split(historicalStatus),
 )
 
 /**
@@ -1081,8 +1100,16 @@ const getInheritedTailSpecificity = (property: Property): number => {
 const getPropertyDisplayName = (property: Property): string =>
   (property.i18n?.en?.label ?? property.key ?? '').toString().toLowerCase()
 
+// Translation review can switch tabs before native FormData collects the edited controls.
+// Retain visited cards only for this edit session, keeping unrelated forms lightweight.
+let editingFieldsRef = $state<string | null>(null)
+$effect(() => {
+  if (!isEditing) editingFieldsRef = null
+  else if (isFieldsFacet) editingFieldsRef = projectRef
+})
+
 const projectFieldsInSection = $derived.by(() => {
-  if (!isFieldsFacet) return []
+  if (!isFieldsFacet && editingFieldsRef !== projectRef) return []
   const rows = [...currentProjectProperties]
 
   const sorted = rows.sort((left, right) => {
@@ -2704,8 +2731,26 @@ $effect(() => {
           adminCtx.setFacet(nextFacet, nextRef, FirstClassResource.project)
         })
       },
-      load: refreshProject,
-      commit: commitSettledProjectState,
+      load: async ref => {
+        // Codes take precedence. Only a missing code permits a second authorized lookup.
+        const result = await refreshProject(ref)
+        if (result?.data || ref === NEW_REF) return result
+        return (await getProject({
+          ref,
+          refKey: 'id',
+          meta: { ...adminCtx.view.resources.queryMeta, profile: 'admin' },
+        })) as ProjectGetState
+      },
+      commit: result => {
+        // Redirect only after the controller confirms this route and permission scope are current.
+        if (result?.data?.id === ref && result.data.code && result.data.code !== ref) {
+          const url = new URL(page.url.href)
+          url.pathname = `/admin/projects/${encodeURIComponent(result.data.code)}`
+          void goto(url, { replaceState: true })
+          return
+        }
+        commitSettledProjectState(result)
+      },
     }),
   )
 })
@@ -3511,7 +3556,7 @@ $effect(() => {
                 for="project-historical-layers"
                 class="flex min-w-0 flex-1 items-center px-5 py-3 text-sm font-semibold"
               >
-                {m.project_show_historical_layers()}
+                <span>{beforeStatus}<em>{historicalStatus}</em>{afterStatus}</span>
               </label>
               {@render settingHelp(
                 m.project_show_historical_layers(),
@@ -3603,6 +3648,45 @@ $effect(() => {
           <div
             class="mx-6 grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,max(480px,calc((100%_-_2rem)/2))),1fr))] gap-x-8 gap-y-3"
           >
+            <Card.Root
+              size="md"
+              class="border-border bg-foreground/4 min-h-14 rounded-lg border bg-none shadow-none before:hidden"
+            >
+              <label
+                for="project-marker-spacing"
+                class="flex min-w-0 flex-1 items-center px-5 py-3 text-sm font-semibold"
+                >{m.project_marker_spacing()}</label
+              >
+              {@render settingHelp(
+                m.project_marker_spacing(),
+                m.project_marker_spacing_help(),
+              )}
+              <Card.Actions
+                padding="md"
+                bg="none"
+                class="border-border/60 w-auto! min-w-0! shrink-0 border-l"
+              >
+                <input
+                  id="project-marker-spacing"
+                  type="range"
+                  min="0"
+                  max={MAX_MARKER_SPACING}
+                  step="1"
+                  value={localeSettingsPatch.markerSpacingPercent ??
+                    DEFAULT_MARKER_SPACING}
+                  aria-valuetext={`${localeSettingsPatch.markerSpacingPercent ?? DEFAULT_MARKER_SPACING}%`}
+                  class="accent-primary w-24 sm:w-32"
+                  disabled={!isEditing || formCtx.submitting}
+                  oninput={event => setMarkerSpacing(event.currentTarget.valueAsNumber)}
+                >
+                <output
+                  for="project-marker-spacing"
+                  class="w-10 text-right text-sm tabular-nums"
+                  >{localeSettingsPatch.markerSpacingPercent ??
+                    DEFAULT_MARKER_SPACING}%</output
+                >
+              </Card.Actions>
+            </Card.Root>
             {#each [
               {
                 key: 'showMtrStations' as const,

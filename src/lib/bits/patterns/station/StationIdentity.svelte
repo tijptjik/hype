@@ -56,7 +56,7 @@ const identity = $derived({
 {#if name}
   <div
     data-station-identity
-    class={`pointer-events-none absolute right-5 z-30 grid items-center text-[var(--station-ink)] opacity-55 sm:right-7 ${standalone ? 'top-5 max-w-[min(23rem,calc(100%-6rem))]' : 'top-24 max-w-[calc(100%-6rem)] lg:top-[var(--station-identity-top)] lg:max-w-[min(23rem,calc((100%-36rem)/2))]'}`}
+    class={`pointer-events-none absolute right-5 z-30 grid items-center text-[var(--station-legend-ink)] opacity-80 sm:right-7 ${standalone ? 'top-5 max-w-[min(23rem,calc(100%-6rem))]' : 'top-24 max-w-[calc(100%-6rem)] lg:top-[var(--station-identity-top)] lg:max-w-[min(23rem,calc((100%-36rem)/2))]'}`}
     style:--station-identity-top={`${top}px`}
   >
     {#each [identity] as item (item.key)}

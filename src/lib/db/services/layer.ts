@@ -317,6 +317,7 @@ export const listLayers = async (
     countOnly?: boolean
     searchColumns?: string[]
     ignoreHubFilter?: boolean
+    includePublicListings?: boolean
     filtersToApply?: QueryParams
     locale?: Locale
   },
@@ -324,7 +325,16 @@ export const listLayers = async (
   const startedAt = Date.now()
 
   if (!query?.ignoreHubFilter) {
-    conditions.push(sql`${layer.memberType} = 'feature'`)
+    // Empty Index layers have no map content. Leave feature-only callers unchanged.
+    conditions.push(
+      query?.includePublicListings
+        ? sql`(${layer.memberType} = 'feature' OR (
+      ${layer.id} in ('hypeNight001','hypeArts0001') AND EXISTS (
+        SELECT 1 FROM eventLayer el JOIN eventClaimable live ON live.id=el.eventId
+        WHERE el.layerId=${layer.id}
+      )))`
+        : sql`${layer.memberType} = 'feature'`,
+    )
     const hubFilter = getLayerHubFilter(db, opts)
     if (hubFilter) {
       conditions.push(hubFilter)

@@ -9,12 +9,12 @@ import { goto } from '$app/navigation'
 import { onDestroy, untrack } from 'svelte'
 import { watch } from 'runed'
 // I18N
-import { getLocale, m } from '#lib/i18n.js'
+import { getLocale, getI18n, m } from '#lib/i18n.js'
 // ANIMATION
 import { fade } from 'svelte/transition'
 import { cubicInOut } from 'svelte/easing'
 import { bounds as indoorBounds } from '#lib/indoor/model.js'
-import { indoorEntryNavigationKey } from '#lib/indoor/mapEntry.js'
+import { indoorEntryNavigationKey, wyndhamReview } from '#lib/indoor/mapEntry.js'
 import { prefersReducedMotion } from 'svelte/motion'
 // BITS COMPONENTS
 import { bridgeNativeTooltips } from '#lib/bits/core/tooltip/bridgeNativeTooltips.js'
@@ -39,6 +39,11 @@ import {
 import { getFeatureViewportQuery } from '#lib/map/featureSpatial.js'
 import { installLocationHeading } from '#lib/map/locationHeading.js'
 import { installLocationTracking } from '#lib/map/locationTracking.js'
+import { createMarkerStacks, listenToStacks } from '#lib/map/markerStacks.js'
+import {
+  DEFAULT_MARKER_SPACING,
+  MAX_MARKER_SPACING,
+} from '#lib/projects/mapSettings.js'
 import { getMarkerRetentionBudget } from '#lib/map/markerRetention.js'
 import { observeFirstMapFrame } from '#lib/map/firstFrame.js'
 import {
@@ -64,15 +69,13 @@ import { getAppCtx } from '#lib/context/app.svelte.js'
 import { getOmniCtx } from '#lib/context/omni.svelte.js'
 // ENUMS
 import { Panel } from '#lib/enums.js'
-import { PANEL_WIDTH } from '#lib/constants.js'
 // TYPES
 import type { Journey } from '#lib/routing/routing.types.js'
 import type {
-  LngLatLike,
+  FitBoundsOptions,
+  LngLatBoundsLike,
   Map as MaplibreMap,
   MapMouseEvent,
-  Point,
-  PointLike,
 } from 'maplibre-gl'
 
 import * as maplibregl from 'maplibre-gl'
@@ -139,9 +142,13 @@ const omniCtx = getOmniCtx()
 const surfaceLayout = appCtx.view.layout
 
 // STATE
-let lastHorizontalOffset = $state(0)
-
-let isAnimating = $state(false)
+// Retain only an explicit content fit until another camera intent takes over.
+let contentFit: {
+  bounds: LngLatBoundsLike
+  options: FitBoundsOptions
+  layers: string
+} | null = null
+let lastHorizontalOffset = 0
 let isTrackingMapUrl = $state(false)
 let detachMapUrlTracking: (() => void) | null = null
 // Keep camera URL writes from superseding an indoor navigation on the retained map.
@@ -385,6 +392,7 @@ function recenterActiveFeatureToPortal(
       return
     }
 
+    contentFit = null
     map.easeTo({
       center: [
         activeFeature.geometry.coordinates[0],
@@ -447,6 +455,43 @@ const layerMarkerThemes = $derived.by(() => {
   return palettes
 })
 // Marker settings travel with hierarchy data, independently of the basemap theme.
+const markerSpacing = $derived(
+  new Map(
+    [...appCtx.view.cache.project.values()].map(project => {
+      const n = project.settings?.markerSpacingPercent
+      return [
+        project.id,
+        typeof n === 'number' &&
+        Number.isInteger(n) &&
+        n >= 0 &&
+        n <= MAX_MARKER_SPACING
+          ? n
+          : DEFAULT_MARKER_SPACING,
+      ] as const
+    }),
+  ),
+)
+let picker: HTMLDialogElement
+let choices = $state.raw<FeatureFromCollection[]>([])
+const stacks = createMarkerStacks(n => m.map_stack_label({ n }), openGroup)
+
+function openGroup(rows: FeatureFromCollection[]): void {
+  choices = rows
+  picker.showModal()
+}
+function selectMarker(featureId: string, markerElement: HTMLElement | null): void {
+  const isCardAlreadyOpen = omniCtx.state.isCardOpen
+  if (!isCardAlreadyOpen) {
+    if (markerElement) omniCtx.prepareCardTransitionFromMarker(markerElement)
+    else omniCtx.resetCardTransition()
+  }
+  omniCtx.handleFeatureSelection(featureId, {
+    focus: false,
+    openCard: true,
+    openCardDelay: 0,
+    navOptions: { paramsToDrop: ['imageId'] },
+  })
+}
 const projectMarkerStyles = $derived(
   new Map(
     [...appCtx.view.cache.project.values()].map(
@@ -488,6 +533,7 @@ const setupMap = (map: MaplibreMap): void => {
           map,
           maplibregl,
           () => window.matchMedia('(pointer: coarse)').matches,
+          stacks,
         )
     markerRendererMap = map
   }
@@ -506,28 +552,22 @@ const setupMap = (map: MaplibreMap): void => {
     const featureId =
       markerElement?.dataset.featureId ?? markerRenderer?.getFeatureIdAt?.(event.point)
     if (featureId) {
-      const isCardAlreadyOpen = omniCtx.state.isCardOpen
-      if (!isCardAlreadyOpen) {
-        if (markerElement) omniCtx.prepareCardTransitionFromMarker(markerElement)
-        else omniCtx.resetCardTransition()
-      }
-      omniCtx.handleFeatureSelection(featureId, {
-        focus: false,
-        openCard: true,
-        openCardDelay: 0,
-        navOptions: { paramsToDrop: ['imageId'] },
-      })
+      selectMarker(featureId, markerElement)
       return
     }
     const indoorLayers = [
       'hype-station-footprint-fill',
       'hype-station-footprint-label',
+      'hype-indoor-review-label',
     ].filter(id => map.getLayer(id))
     const indoorFeature = indoorLayers.length
       ? map.queryRenderedFeatures(event.point, { layers: indoorLayers })[0]
       : undefined
     if (typeof indoorFeature?.properties?.stationCode === 'string') {
       const code = indoorFeature.properties.stationCode
+      const review = code === wyndhamReview.code
+      if (review && !appCtx.showWyndhamReview) return
+      const origin = review ? appCtx.mapController?.getCamera() : null
       const revision = ++indoorEntryRevision
       const originUrl = indoorEntryNavigationKey(window.location.href)
       pendingIndoorEntry = revision
@@ -536,14 +576,17 @@ const setupMap = (map: MaplibreMap): void => {
       const entryPitch = map.getPitch()
       const duration = prefersReducedMotion.current ? 0 : 1500
       // Load in parallel with the approach; retain the outdoor map until both are ready.
-      const ready = appCtx.station.prepareFromMap(code)
+      const ready = review
+        ? import('#lib/indoor/wyndham.js')
+        : appCtx.station.prepareFromMap(code)
+      contentFit = null
       map.fitBounds(
         [
           [extent[0], extent[1]],
           [extent[2], extent[3]],
         ],
         {
-          padding: 80,
+          padding: surfaceLayout.mapPadding,
           maxZoom: 20,
           duration,
           bearing: entryBearing,
@@ -552,6 +595,7 @@ const setupMap = (map: MaplibreMap): void => {
       )
       void Promise.all([
         ready,
+        import('#lib/bits/patterns/station/StationSurface.svelte'),
         new Promise(resolve => setTimeout(resolve, duration)),
         ...pendingMapUrlWrites,
       ])
@@ -564,6 +608,16 @@ const setupMap = (map: MaplibreMap): void => {
             return
           // End any remaining animation frame while camera URL writes are still suspended.
           map.stop()
+          if (review) {
+            if (!appCtx.showWyndhamReview) return
+            // Preserve framing before the approach and the actual orientation at handoff.
+            appCtx.station.reviewApproach = origin
+              ? { ...origin, bearing: map.getBearing(), pitch: map.getPitch() }
+              : null
+            return goto(wyndhamReview.path).finally(() => {
+              appCtx.station.reviewApproach = null
+            })
+          }
           // SVG rotates source coordinates; MapLibre rotates the camera in the opposite direction.
           appCtx.station.entryPose = {
             bearing: -map.getBearing(),
@@ -574,6 +628,7 @@ const setupMap = (map: MaplibreMap): void => {
         })
         .catch(async error => {
           console.error('Could not prepare indoor map', error)
+          if (review) return
           // Failed preparation must also wait for older camera writes before navigating.
           await Promise.all(pendingMapUrlWrites)
           // Fall back to the normal indoor loading/error UI so a failed prefetch is retryable.
@@ -622,10 +677,13 @@ const setupMap = (map: MaplibreMap): void => {
           !window.location.pathname.includes('/features/') &&
           !isTrackingMapUrl,
         onInitialFix: ({ coords: { latitude, longitude } }) => {
-          const offset = surfaceLayout.getAppMainOffsetX()
-          const point = map.project({ lng: longitude, lat: latitude })
-          const center = map.unproject([point.x + offset * -0.0215, point.y])
-          map.flyTo({ center, zoom: 17, duration: 2500 })
+          if (contentFit) return
+          map.flyTo({
+            center: [longitude, latitude],
+            offset: [surfaceLayout.getAppMainOffsetX(), 0],
+            zoom: 17,
+            duration: 2500,
+          })
         },
       })
     }
@@ -647,9 +705,47 @@ const setupMap = (map: MaplibreMap): void => {
 
 $effect(() => {
   const map = activeMapInstance
-  const controller = map ? createMapController(() => activeMapInstance ?? null) : null
+  if (!map) return
+  const controller = createMapController(() => activeMapInstance ?? null)
+  // A user gesture releases the fitted bounds. A renderer resize emits its own
+  // movestart and must not look like a manual pan.
+  const release = (): void => {
+    contentFit = null
+    appCtx.cancelFilterFit()
+  }
+  const onMove = (event: { originalEvent?: Event }): void => {
+    if (event.originalEvent && event.originalEvent.type !== 'resize') release()
+  }
+  map.on('movestart', onMove)
+  map.on('zoomstart', onMove)
+  map.on('dragstart', release)
+  map.on('boxzoomstart', release)
+  const applyBounds = controller.fitBounds
+  controller.fitBounds = (bounds, options = {}) => {
+    contentFit = { bounds, options, layers: appCtx.view.scope.prisms.layer.join('|') }
+    lastHorizontalOffset = surfaceLayout.getAppMainOffsetX()
+    applyBounds(bounds, {
+      ...options,
+      duration: prefersReducedMotion.current ? 0 : options.duration,
+    })
+  }
+  const ease = controller.easeTo
+  controller.easeTo = options => {
+    release()
+    ease(options)
+  }
+  const jump = controller.jumpTo
+  controller.jumpTo = options => {
+    release()
+    jump(options)
+  }
   onMapReady?.(controller)
   return () => {
+    release()
+    map.off('movestart', onMove)
+    map.off('zoomstart', onMove)
+    map.off('dragstart', release)
+    map.off('boxzoomstart', release)
     onMapReady?.(null)
   }
 })
@@ -692,7 +788,11 @@ $effect(() => {
 $effect(() => {
   const map = activeMapInstance
   if (map) setupMap(map)
+  const detachStacks = map
+    ? listenToStacks(map.getContainer(), stacks, selectMarker)
+    : undefined
   return () => {
+    detachStacks?.()
     if (map && mapListenersAttached) {
       mapListenersAttached = false
       if (mapClickHandler) map.off('click', mapClickHandler)
@@ -875,12 +975,11 @@ $effect(() => {
   const hasLayers = Boolean(input.prisms?.layer?.length)
   const pending = hasLayers && (!query.isCurrent(input) || query.loading)
   const counts = query.facets?.divisions ?? null
+  const scope = hasLayers ? JSON.stringify([input.prisms, input.meta]) : ''
 
   // Retain rows through the debounce and request; publish only the settled counts.
   untrack(() => {
-    appCtx.view.divisionCtx.countsLoading = pending
-    if (!hasLayers) appCtx.view.divisionCtx.setDivisionCounts(null)
-    else if (!pending) appCtx.view.divisionCtx.setDivisionCounts(counts)
+    appCtx.view.divisionCtx.updatePanelCounts(scope, pending, counts)
   })
 })
 
@@ -913,6 +1012,7 @@ watch(
     activeMarkerTheme,
     projectMarkerThemes,
     projectMarkerStyles,
+    markerSpacing,
     layerMarkerStyles,
     layerMarkerThemes,
     appCtx.selection.featureId,
@@ -931,6 +1031,7 @@ watch(
         markerTheme: activeMarkerTheme,
         markerThemesByProjectId: projectMarkerThemes,
         markerStylesByProjectId: projectMarkerStyles,
+        markerSpacingByProjectId: markerSpacing,
         markerStylesByLayerId: layerMarkerStyles,
         markerThemesByLayerId: layerMarkerThemes,
         selectedId: appCtx.selection.featureId,
@@ -938,6 +1039,16 @@ watch(
           appCtx.selection.collection?.items.map(item => item.id) ?? [],
         ),
       })
+      surfaceLayout.stackRadius = stacks.radius
+      // Never offer stale choices after the visible scope changes.
+      if (
+        choices.length &&
+        stacks
+          .get(choices[0].id)
+          ?.map(row => row.id)
+          .join(',') !== choices.map(row => row.id).join(',')
+      )
+        picker.close()
     }
   },
 )
@@ -1000,55 +1111,94 @@ $effect(() => {
   }
 })
 
-// STATE : DERIVED
-let horizontalOffset = $derived(surfaceLayout.getAppMainOffsetX())
-
 // Ensure that the center of the map is in the center of the viewport,
-// even after a panel is triggered.
+// even after a panel is triggered. A fit owns both scale and center, so never
+// follow it with a separate panel pan. Portal and route cameras own their offsets.
 $effect(() => {
   const map = activeMapInstance
-
-  // The route fit accounts for panel padding; do not also pan the camera for it.
-  if (journey) {
-    lastHorizontalOffset = horizontalOffset
+  if (!map) return
+  const layers = appCtx.view.scope.prisms.layer.join('|')
+  const padding = surfaceLayout.mapPadding
+  const offset = surfaceLayout.getAppMainOffsetX()
+  const previous = lastHorizontalOffset
+  lastHorizontalOffset = offset
+  if (journey || omniCtx.state.isCardOpen || appCtx.station.active) {
+    contentFit = null
     return
   }
-  if (horizontalOffset !== lastHorizontalOffset && map && !isAnimating) {
-    isAnimating = true
-    const coordinates = map.getCenter()
-    const centerInPx: Point = map.project(coordinates)
-    const newPoint: PointLike = [
-      centerInPx.x +
-        (horizontalOffset === 0 ? lastHorizontalOffset : -horizontalOffset),
-      centerInPx.y,
-    ]
-
-    const newCenter: LngLatLike = map.unproject(newPoint)
-
-    lastHorizontalOffset = horizontalOffset
-
-    // Set up one-time event listener for when animation completes
-    const onMoveEnd = () => {
-      isAnimating = false
-      map.off('moveend', onMoveEnd)
+  untrack(() => {
+    // Recompute an active fit when layers change. Do not fit the old layer set
+    // or start a new automatic flight after the user has taken camera control.
+    if (contentFit && contentFit.layers !== layers) {
+      contentFit = null
+      void appCtx.zoomToFilteredFeatures()
+      return
     }
-
-    map.on('moveend', onMoveEnd)
-
-    // Start the animation
-    map.easeTo({
-      center: newCenter,
-      duration: 300,
-    })
-
-    // Fallback timeout in case moveend doesn't fire
-    setTimeout(() => {
-      isAnimating = false
-      map.off('moveend', onMoveEnd)
-    }, 500)
+    if (contentFit) {
+      const { bounds, options } = contentFit
+      map.resize()
+      map.fitBounds(bounds, {
+        ...options,
+        padding,
+        duration: prefersReducedMotion.current ? 0 : 300,
+      })
+    } else if (previous !== offset) {
+      map.panBy([previous - offset, 0], {
+        duration: prefersReducedMotion.current ? 0 : 300,
+      })
+    }
+  })
+})
+// Keep the last outdoor frame underneath the incoming indoor fade.
+const cameraView = $derived.by(() => {
+  if (/^\/(?:indoor|premises|buildings)\//.test(page.url.pathname)) {
+    const frame = untrack(() => appCtx.mapController?.getCamera())
+    if (frame) return frame
   }
+  return isMapTrackingEnabled(page.url)
+    ? getTrackedMapViewFromUrl(page.url)
+    : DEFAULT_MAP_VIEW
 })
 </script>
+<dialog
+  bind:this={picker}
+  aria-label={m.map_stack_choose()}
+  closedby="any"
+  onclose={() => {
+    if (!picker.open) choices = []
+  }}
+  class="fixed inset-0 m-auto max-h-[65dvh] w-80 max-w-[90vw] rounded-2xl border border-white/20 bg-neutral-950 p-2 text-white shadow-xl backdrop:bg-black/30"
+>
+  <div
+    class="sticky top-0 flex items-center justify-between bg-neutral-950 pl-3 font-semibold"
+  >
+    {m.map_stack_choose()}
+    <button
+      type="button"
+      aria-label={m.map_stack_close()}
+      class="size-11 cursor-pointer text-2xl"
+      onclick={() => picker.close()}
+    >
+      ×
+    </button>
+  </div>
+  {#each choices as row, i (row.id)}
+    <button
+      type="button"
+      class="hover:bg-primary/15 focus-visible:bg-primary/15 flex min-h-12 w-full cursor-pointer items-center gap-3 rounded-xl p-3 text-left"
+      onclick={() => {
+        picker.close()
+        selectMarker(row.id, markerRenderer?.getElement(row.id) ?? null)
+      }}
+    >
+      <span
+        class="bg-primary text-primary-foreground grid size-7 shrink-0 place-items-center rounded-full text-sm font-bold"
+        >{i + 1}</span
+      >
+      {getI18n(row, 'title', appCtx.view.getUserPreferences(), row.id)}
+    </button>
+  {/each}
+</dialog>
 
 <div
   id="map"
@@ -1073,6 +1223,7 @@ $effect(() => {
       appCtx.showBuildingInteriorMaps}
       <StationFootprintLayer
         map={activeMapInstance}
+        showWyndhamReview={appCtx.showWyndhamReview}
         showMtrStations={appCtx.showMtrStations}
         showComplexInteriorMaps={appCtx.showComplexInteriorMaps}
         showBuildingInteriorMaps={appCtx.showBuildingInteriorMaps}
@@ -1087,18 +1238,7 @@ $effect(() => {
           ? null
           : (journey.segments[highlightedSegment]?.geometry ?? null)}
         theme={getMapStyleDefinition(resolvedMapStyleCode).markerTheme}
-        padding={{
-          top: 100,
-          bottom: 120,
-          left:
-            !surfaceLayout.responsive.isMobile && appCtx.view.panels.isLeftPanelOpen()
-              ? PANEL_WIDTH + 48
-              : 48,
-          right:
-            !surfaceLayout.responsive.isMobile && appCtx.view.panels.isRightPanelOpen()
-              ? PANEL_WIDTH + 48
-              : 48,
-        }}
+        padding={surfaceLayout.mapPadding}
       />
     {/if}
     <DivisionHighlightLayer
@@ -1119,22 +1259,10 @@ $effect(() => {
       bind:map={activeMapInstance}
       class="absolute inset-0"
       style={initialStyle}
-      center={(isMapTrackingEnabled(page.url)
-        ? getTrackedMapViewFromUrl(page.url)
-        : DEFAULT_MAP_VIEW
-      ).center}
-      bearing={(isMapTrackingEnabled(page.url)
-        ? getTrackedMapViewFromUrl(page.url)
-        : DEFAULT_MAP_VIEW
-      ).bearing}
-      zoom={(isMapTrackingEnabled(page.url)
-        ? getTrackedMapViewFromUrl(page.url)
-        : DEFAULT_MAP_VIEW
-      ).zoom}
-      pitch={(isMapTrackingEnabled(page.url)
-        ? getTrackedMapViewFromUrl(page.url)
-        : DEFAULT_MAP_VIEW
-      ).pitch}
+      center={cameraView.center}
+      bearing={cameraView.bearing}
+      zoom={cameraView.zoom}
+      pitch={cameraView.pitch}
       minZoom={MIN_MAP_ZOOM}
       maxPitch={75}
       hash={false}
@@ -1149,9 +1277,11 @@ $effect(() => {
           {...{
             position: 'bottom-right',
             positionOptions: {
-              timeout: 5000,
-              enableHighAccuracy: true,
-              maximumAge: 0,
+              // Allow laptop network fixes while retaining precise mobile tracking.
+              timeout: 15000,
+              enableHighAccuracy:
+                browser && window.matchMedia('(pointer: coarse)').matches,
+              maximumAge: 15000,
             },
             trackUserLocation: true,
             showUserLocation: true,

@@ -1,3 +1,4 @@
+import type { LocalLocationAddress } from '#lib/addresses/localLocationAddress.js'
 // ADDRESS
 import { formatFloor, parseFloorReference } from '#lib/addresses/address3d.js'
 import { VenueLevel, type Level } from '#lib/addresses/levels.js'
@@ -52,11 +53,13 @@ function streetLabel(label: string): string {
 
 /** Project an Area address without changing canonical evidence or carrying the parent floor.
  * @param draft Reviewed venue address. @param level Independent operational level.
+ * @param mappedUnit Physical unit or explicit Area override.
  * @returns Local structured address for this selection.
  */
 export function areaAddress(
   draft: FeatureAddress,
   level: Level | null,
+  mappedUnit?: LocalLocationAddress['unit'],
 ): FeatureAddress {
   const content = localAddressContent(draft)
   for (const row of Object.values(content.i18n))
@@ -64,7 +67,7 @@ export function areaAddress(
   for (const [tag, label] of Object.entries(draft.source.fallbackDisplay)) {
     if (!content.i18n[tag]) content.i18n[tag] = { formattedAddress: streetLabel(label) }
   }
-  const unit = content.unit
+  const unit = mappedUnit ?? content.unit
   content.unit =
     level || unit?.unitRef || unit?.unitPortion
       ? {
@@ -79,7 +82,7 @@ export function areaAddress(
     Object.entries(content.unit ? content.unitI18n : {}).map(([tag, row]) => [
       tag,
       {
-        unitExpression: row.unitExpression,
+        unitExpression: mappedUnit ? '' : row.unitExpression,
         floorExpression: level
           ? formatFloor(
               level,

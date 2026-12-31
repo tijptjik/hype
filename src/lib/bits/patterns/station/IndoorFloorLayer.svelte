@@ -14,11 +14,12 @@ import {
 } from '#lib/indoor/spatial.js'
 // TYPES
 import type { ConnectorRelief } from '#lib/indoor/connectorRelief.js'
-import type { ShopArtwork } from '#lib/indoor/artwork.js'
+import type { RegisteredPlan, ShopArtwork } from '#lib/indoor/artwork.js'
 let {
   level,
   reliefs,
   connections,
+  registeredPlan,
   artwork,
   artworkOpacity = 0,
   units,
@@ -45,6 +46,7 @@ let {
   level: IndoorFeature
   connections: Connection[]
   reliefs: Map<string, ConnectorRelief>
+  registeredPlan?: RegisteredPlan
   artwork?: { src: string; width: number; height: number }
   artworkOpacity?: number
   units: IndoorFeature[]
@@ -93,6 +95,10 @@ const floorClip = `${reliefMask}-floor`
 const floorBounds = $derived(projection.box([level]))
 const id = $derived(value(level.properties, 'level_id'))
 const artworkTransform = $derived.by(() => {
+  if (registeredPlan) {
+    const [a, b, d] = registeredPlan.frame.map(point => projection.project(point, id))
+    return `matrix(${b[0] - a[0]} ${b[1] - a[1]} ${d[0] - a[0]} ${d[1] - a[1]} ${a[0]} ${a[1]})`
+  }
   if (!artwork) return ''
   const a = projection.project([0, 0], id),
     b = projection.project([artwork.width, 0], id),
@@ -111,6 +117,7 @@ const facilityMarkers = $derived.by(() => {
     p =>
       p.levelId === id &&
       p.kind === 'facility' &&
+      !(registeredPlan && p.markerFeature?.properties.canonical_location_id) &&
       (p.markerFeature ?? p.feature).geometry.type === 'Point' &&
       (artwork || !isConnector(p.category)) &&
       !['platform', 'faregate', 'entry'].includes(p.category),
@@ -770,9 +777,10 @@ const facilityMarkers = $derived.by(() => {
       {/each}
     </g>
   {/if}
-  {#if artwork}
+  {#if artwork || registeredPlan}
     <image
-      href={artwork.src}
+      href={registeredPlan?.src ?? artwork?.src}
+      clip-path={registeredPlan?.clip}
       width="1"
       height="1"
       preserveAspectRatio="none"

@@ -205,6 +205,11 @@ export async function programme(
   if (!edition.admission && supplement) edition.admission = supplement.admission
   const base = '/' + code + (edition.year ? '/' + edition.year : '')
   const fallback = legacy.find(l => l.layer === edition.layer)
+  // Historical credits and venue snapshots belong to the matching annual edition.
+  const archive = legacy.find(
+    l =>
+      l.project === edition.project && edition.id === code + '-' + l.date.slice(0, 4),
+  )
   // Explicit programme choices override the configured legacy edition default.
   const template = siteTemplate(edition.project, edition.id, edition.micrositeTemplate)
   // Check schema capability for databases awaiting the additive People migration.
@@ -228,11 +233,6 @@ export async function programme(
       )
       .first()
   ) {
-    // Historical credits remain valid only for the original layer in its matching annual programme.
-    const archive = legacy.find(
-      l =>
-        l.project === edition.project && edition.id === code + '-' + l.date.slice(0, 4),
-    )
     // Pre-publication databases must fail closed for portrait discovery.
     const portraitGrants = await db
       .prepare(
@@ -462,9 +462,9 @@ export async function programme(
         reader === undefined
           ? p.readerBio || p.performerBio
           : (reader?.bio[locale] ?? reader?.bio.en),
-      // The archive retains its published address snapshot while awaiting a binding.
+      // Preserve the published historical address even after its layer becomes a programme.
       venue:
-        edition.project !== 'vGBvWfSZNELM' || fallback
+        edition.project !== 'vGBvWfSZNELM' || fallback || archive?.layer === row.layerId
           ? row.address
           : row.linked
             ? [row.venueName, row.venueAddress].filter(Boolean).join(', ')

@@ -9,6 +9,7 @@ import { DestructiveDialog } from '#lib/bits/core/dialog/index.js'
 import Tabs from '#lib/bits/core/tabs/Tabs.svelte'
 import * as Main from '#lib/bits/custom/main/index.js'
 import FormSurface from '#lib/bits/patterns/forms/formSurface/FormSurface.svelte'
+import PhysicalLocation from '#lib/bits/patterns/forms/localLocationAddress/PhysicalLocation.svelte'
 import VenueAreas from '#lib/bits/patterns/forms/localLocationAddress/VenueAreas.svelte'
 import LocalLocationAddressEditor from '#lib/bits/patterns/forms/localLocationAddress/LocalLocationAddressEditor.svelte'
 import LocationInteriorEditor from '#lib/bits/patterns/forms/localLocationAddress/LocationInteriorEditor.svelte'
@@ -56,7 +57,7 @@ bindAdminFacetHistorySync({
   getFacetOrder: () =>
     request.current?.kind === 'building'
       ? ['core', 'relationships', 'interior', 'exterior', 'features', 'updates']
-      : ['core', 'relationships', 'features', 'updates'],
+      : ['core', 'physical', 'relationships', 'features', 'updates'],
   getActiveFacet: () => admin.activeFacet,
   adminCtx: admin,
   resourceType: FirstClassResource.location,
@@ -64,6 +65,8 @@ bindAdminFacetHistorySync({
 })
 const facetTabs = $derived.by(() => {
   const tabs = getAdminFacetTabsForResource(FirstClassResource.location)
+  if (!['establishment', 'service_point'].includes(request.current?.kind ?? ''))
+    tabs.delete('physical')
   if (!request.current?.canEditAddress) tabs.delete('updates')
   if (request.current?.kind !== 'building') {
     tabs.delete('interior')
@@ -376,6 +379,14 @@ $effect(() => {
                       facts={place.state === 'manual'
                         ? place.facts
                         : (place.sharedFacts ?? place.facts)}
+                    />
+                  {:else if activeFacet === 'physical' &&
+                    ['establishment', 'service_point'].includes(place.kind)}
+                    <PhysicalLocation
+                      venueId={place.id}
+                      organisationId={place.editingOrganisationId ?? null}
+                      areasEnabled={place.kind === 'establishment'}
+                      editable={Boolean(place.canEditAddress)}
                     />
                   {:else if place.areaVenueId}
                     <div class="space-y-4 overflow-y-auto p-6">

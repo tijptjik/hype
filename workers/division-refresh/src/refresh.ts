@@ -42,7 +42,7 @@ const FENCE = 'EXISTS(SELECT 1 FROM divisionRefresh WHERE id=1 AND lease=?)'
  * @param db Environment's primary D1 binding.
  * @param api SaanSeoi connection.
  * @param now Clock for monthly discovery, leases and retry scheduling.
- * @param options Restrict local repair to catalogue work when requested.
+ * @param options Restrict local work to the catalogue or pending jobs when requested.
  * @returns Work phase or a competing-owner indication.
  * @remarks Frequent ticks drain local work; upstream release discovery occurs once per UTC month.
  */
@@ -50,7 +50,7 @@ export async function refreshDivisions(
   db: RefreshDatabase,
   api: ApiOptions,
   now = Date.now(),
-  options: { catalogueOnly?: boolean } = {},
+  options: { catalogueOnly?: boolean; jobsOnly?: boolean } = {},
 ): Promise<string> {
   const lease = crypto.randomUUID()
   const acquired = await db
@@ -68,6 +68,13 @@ export async function refreshDivisions(
       .prepare('SELECT * FROM divisionRefresh WHERE id=1')
       .first<State>()
     if (!state) throw new Error('DIVISION_REFRESH_STATE_MISSING')
+    // The dev server must never initiate a release scan, rebuild or catalogue update.
+    if (options.jobsOnly) {
+      if (state.phase !== 'idle' || !state.appliedRelease || state.targetRelease)
+        return 'unavailable'
+      await geocodeJobs(db, api, state, statement, now)
+      return 'idle'
+    }
     // Catalogue work is independent of queued Features, including an idle legacy mirror.
     if (state.phase === 'idle' || state.phase === 'geocode') {
       const release = state.targetRelease ?? state.appliedRelease

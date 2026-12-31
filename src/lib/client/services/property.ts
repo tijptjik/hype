@@ -232,6 +232,9 @@ export const getGroupedClassifierProperties = async (
   appCtx: ResourceViewCtx,
 ): Promise<
   Array<{
+    projectId: string
+    organisationId: string
+    organisationName: string | null
     hierarchy: {
       organisation: string | null
       project: string | null
@@ -254,13 +257,17 @@ export const getGroupedClassifierProperties = async (
     return order
   }
   const results = await Promise.all(
-    appCtx.scope.getPrism(FirstClassResource.layer).map(async layerId => {
+    [...new Set(appCtx.scope.getPrism(FirstClassResource.layer))].map(async layerId => {
       // Get layer
       const layer = await appCtx.getLayerById(layerId)
       if (!layer) return null
       // Get project and organisation for this layer
-      const { project, organisation } = await appCtx.getHierarchy(layer)
-      if (!project || !organisation) return null
+      // Layer responses carry allowed ancestor labels. A separate organisation detail
+      // request can be forbidden even when both the layer and its project are public.
+      const { project: ancestor, organisation } = appCtx.getHierarchySync(layer)
+      const project = ancestor ?? (await appCtx.getProjectById(layer.projectId))
+      // Public layers may belong to an unpublished organisation. Its label is optional.
+      if (!project) return null
 
       // Get sorted classifier properties from layerProperties
       const classifiers = await appCtx.getClassifierPropertiesForLayer(layer)
@@ -285,7 +292,9 @@ export const getGroupedClassifierProperties = async (
 
       // Construct hierarchy info without hiding single-child names: each filter group needs its own identity.
       const hierarchy = {
-        organisation: appCtx.getContextualOrganisationName(organisation, false),
+        organisation: organisation
+          ? appCtx.getContextualOrganisationName(organisation, false)
+          : null,
         // Use the full project name; its short name may be a contextual label such as 'All'.
         project:
           getI18n(project, 'name', appCtx.getUserPreferences()) ||
@@ -296,6 +305,9 @@ export const getGroupedClassifierProperties = async (
 
       return {
         projectId: project.id,
+        organisationId:
+          layer.organisationId ?? project.organisationId ?? organisation?.id,
+        organisationName: hierarchy.organisation,
         hierarchy,
         properties,
       }
@@ -314,7 +326,8 @@ export const getGroupedClassifierProperties = async (
     projects.add(group.projectId)
     projectsByName.set(name, projects)
   }
-  return groups.map(({ hierarchy, properties }) => ({
+  return groups.map(({ hierarchy, ...group }) => ({
+    ...group,
     hierarchy: {
       ...hierarchy,
       organisation:
@@ -323,7 +336,6 @@ export const getGroupedClassifierProperties = async (
           ? hierarchy.organisation
           : null,
     },
-    properties,
   }))
 }
 

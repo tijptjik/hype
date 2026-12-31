@@ -8,7 +8,7 @@ import { z } from 'zod'
 // IMAGE INTENT POLICY
 import { ImageIntentSettingsFormData } from '#lib/images/intents.js'
 // CONTENT LOCALES
-import { ContentLocaleSettingsFormSchema } from '#lib/content-locales/settings.js'
+import { ProjectSettingsFormSchema } from '#lib/projects/mapSettings.js'
 import { ProjectFlagsSchema } from '#lib/projects/flags.js'
 import { ProjectLocationPolicySchema } from '#lib/locations/model.js'
 import { MARKER_STYLE_CODES } from '#lib/features/markerStyle.js'
@@ -204,7 +204,7 @@ export const ProjectLocationPolicyFormData = z.preprocess(
 )
 
 export const ProjectEntityFormData = z.object({
-  settings: ContentLocaleSettingsFormSchema,
+  settings: ProjectSettingsFormSchema,
   featureIntentSettings: FeatureIntentSettingsFormData,
   imageIntentSettings: ImageIntentSettingsFormData,
   locationUpdatePolicy: ProjectLocationPolicyFormData,

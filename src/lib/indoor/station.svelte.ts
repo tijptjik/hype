@@ -1,3 +1,8 @@
+// TYPES
+import type { Snippet } from 'svelte'
+import type { RegisteredPlan } from './artwork'
+import type { StationProjection } from './scene'
+// INDOOR
 import { prepareIndoorData } from './preload'
 import { indexMatches } from './indexNavigation'
 import { visibleIndoorPlaces } from './visibility'
@@ -49,7 +54,9 @@ export class StationState {
     this.arrival = 0
     this.routeProgress = 0
     if (!preserveCamera) {
-      this.bearing = this.data?.coordinateSpace === 'image-pixels' ? 0 : -115
+      this.bearing =
+        this.review?.bearing ??
+        (this.data?.coordinateSpace === 'image-pixels' ? 0 : -115)
       this.tilt = 60
       this.spacing = 25
       this.fitRevision++
@@ -77,6 +84,17 @@ export class StationState {
   returnSceneReady = $state(false)
   returnMapReady = $state(false)
   returnFading = $state(false)
+  reviewOrigin: ReturnType<import('../map/controller').MapController['getCamera']> =
+    null
+  reviewApproach: StationState['reviewOrigin'] = null
+  /** Route-owned unpublished review. Never resolve its contents from the public catalogue. */
+  review = $state.raw<{
+    plans: Record<string, RegisteredPlan>
+    details: Snippet<[string, StationProjection, number]>
+    controls: Snippet
+    bearing: number
+    origin: NonNullable<StationState['reviewOrigin']>
+  } | null>(null)
   active = $state(false)
   code = $state('')
   isMtr = $derived(Boolean(findStation(this.code)))
@@ -105,6 +123,38 @@ export class StationState {
     private navigateSelection = true,
   ) {
     this.featuredUnits = featuredUnits
+  }
+  /** Open a route-owned draft and invalidate the previous published snapshot.
+   * @param data Preview geometry.
+   * @param metadata Draft identity.
+   * @param review Route-owned overlay and navigation hooks.
+   * @returns Cleanup for route disposal.
+   */
+  openReview(
+    data: IndoorData,
+    metadata: NonNullable<StationState['metadata']>,
+    review: NonNullable<StationState['review']>,
+  ): () => void {
+    this.close(false)
+    this.loadedCode = ''
+    this.code = metadata.id
+    this.metadata = metadata
+    this.artworkOpacity = 0
+    this.review = review
+    this.active = true
+    this.loadDraft(data)
+    return () => {
+      if (this.review !== review) return
+      this.review = null
+      if (this.code !== metadata.id) return
+      this.close(false)
+      this.data = null
+      this.metadata = undefined
+      this.code = ''
+      this.sourceEntries = []
+      this.artworkOpacity = 0
+      this.worldView = null
+    }
   }
   /** Load an authorized unpublished bundle into the shared scene without public catalogue navigation.
    * @param data Validated interior draft. @returns Nothing.
@@ -262,7 +312,8 @@ export class StationState {
   }
   /** Refresh published geometry and occupancy together on explicit reload or tab return. @returns Completion. */
   async refreshPublished(): Promise<void> {
-    if (!this.active || this.loading || this.routeMode === 'flying') return
+    if (this.review || !this.active || this.loading || this.routeMode === 'flying')
+      return
     const id = this.selected?.id
     this.loadedCode = ''
     this.clearRoute()
@@ -334,12 +385,12 @@ export class StationState {
     this.exploded = false
     this.selected = null
     if (!preserveCamera) this.fitRevision++
-    if (this.navigateSelection)
+    if (this.navigateSelection && !this.review)
       void goto(premisesPath(this.code), { replace: true, reset: false })
   }
   /** Opens a source space. @param place Selected record. @returns Nothing. */
   select(place: Place): void {
-    if (this.navigateSelection) {
+    if (this.navigateSelection && !this.review) {
       void goto(premisesPath(this.code, place.id), { reset: false })
     } else {
       this.floor = place.levelId
@@ -353,6 +404,18 @@ export class StationState {
     if (navigation) {
       if (this.returningToMap) return
       if (this.worldView && this.data) {
+        // Return to the review's original framing with the current indoor heading.
+        if (this.review) {
+          const { center, zoom } = this.review.origin
+          this.worldView = {
+            ...this.worldView,
+            center,
+            zoom,
+            metresPerPixel:
+              (40075016.686 * Math.cos((center[1] * Math.PI) / 180)) /
+              (512 * 2 ** zoom),
+          }
+        }
         this.returnSceneReady = false
         this.returnMapReady = false
         this.returnFading = false

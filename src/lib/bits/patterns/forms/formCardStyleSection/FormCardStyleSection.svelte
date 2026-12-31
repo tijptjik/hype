@@ -52,21 +52,25 @@ const options = $derived<StyleOption[]>(
     id: style.code,
     code: style.code,
     name:
-      style.code === 'breadline'
-        ? m.card_style__breadline()
-        : style.code === 'flexible'
-          ? m.card_style__flexible()
-          : style.code === 'full'
-            ? m.card_style__full()
-            : m.card_style__no_description(),
+      style.code === 'book-readings'
+        ? m.card_style__book_readings()
+        : style.code === 'breadline'
+          ? m.card_style__breadline()
+          : style.code === 'flexible'
+            ? m.card_style__flexible()
+            : style.code === 'full'
+              ? m.card_style__full()
+              : m.card_style__no_description(),
     description:
-      style.code === 'breadline'
-        ? m.card_style__breadline_description()
-        : style.code === 'flexible'
-          ? m.card_style__flexible_description()
-          : style.code === 'full'
-            ? m.card_style__full_description()
-            : m.card_style__no_description_description(),
+      style.code === 'book-readings'
+        ? m.card_style__book_readings_description()
+        : style.code === 'breadline'
+          ? m.card_style__breadline_description()
+          : style.code === 'flexible'
+            ? m.card_style__flexible_description()
+            : style.code === 'full'
+              ? m.card_style__full_description()
+              : m.card_style__no_description_description(),
     preview: style.preview,
   })),
 )

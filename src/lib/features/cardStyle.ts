@@ -7,6 +7,7 @@ export const CARD_STYLE_CODES = [
   'no-description',
   'flexible',
   'breadline',
+  'book-readings',
 ] as const
 export type CardStyleCode = (typeof CARD_STYLE_CODES)[number]
 
@@ -17,6 +18,11 @@ export const DEFAULT_CARD_STYLE: CardStyleCode = 'flexible'
 export const CARD_STYLE_CATALOG = [
   { code: 'full', cardType: 'standard', preview: '/cardStyles/full.svg' },
   { code: 'flexible', cardType: null, preview: '/cardStyles/flexible.svg' },
+  {
+    code: 'book-readings',
+    cardType: 'book-readings',
+    preview: '/cardStyles/book-readings.svg',
+  },
   { code: 'breadline', cardType: 'breadline', preview: '/cardStyles/breadline.svg' },
   {
     code: 'no-description',

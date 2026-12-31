@@ -8,13 +8,13 @@ import { SurfaceNavigation, setSurfaceNavigation } from './surfaceNavigation.sve
 import { ResourceViewCtx, setSurfaceCtx } from './resourceView.svelte.js'
 import { CacheCtx } from './cache.svelte.js'
 // RESOURCES
+import { matchesFeatureProperties } from '#lib/client/services/featureQuery.js'
 import { mapResourceProviders } from '#lib/resources/mapProviders.js'
 // NAVIGATION
 import { navigate } from '#lib/navigation/index.js'
 // MAP
 import { StationState } from '#lib/indoor/station.svelte.js'
 import { isFeaturePointWithinBounds } from '#lib/map/featureSpatial.js'
-import { isMobile, PANEL_WIDTH } from '#lib/constants.js'
 // ENUMS
 import { FirstClassResource } from '#lib/enums.js'
 // TYPES
@@ -133,14 +133,31 @@ export class AppCtx {
   }
 
   /** Project policies follow selected layers; any enabled project may expose stations. */
-  mtrProjectFlags = $derived.by(() => {
+  indoorProjectIds = $derived.by(() => {
     const ids = new Set<string>()
     for (const layer of this.view.scope.selectionLayers) {
       if (this.view.scope.prisms.layer.includes(layer.id)) ids.add(layer.projectId)
     }
     if (!ids.size) for (const id of this.view.scope.prisms.project) ids.add(id)
-    return [...ids].map(id => this.view.cache.project.get(id)?.flags)
+    return [...ids]
   })
+  mtrProjectFlags = $derived(
+    this.indoorProjectIds.map(id => this.view.cache.project.get(id)?.flags),
+  )
+  // Only authorized, selected ELN layers opt into the published venue.
+  showWyndhamReview = $derived(
+    this.indoorProjectIds.some(id => {
+      const project = this.view.cache.project.get(id)
+      return (
+        project?.code === 'eln' &&
+        project.flags?.showBuildingInteriorMaps !== false &&
+        this.view.scope.selectionLayers.some(
+          layer =>
+            layer.projectId === id && this.view.scope.prisms.layer.includes(layer.id),
+        )
+      )
+    }),
+  )
   showMtrStations = $derived(
     !this.mtrProjectFlags.length ||
       this.mtrProjectFlags.some(flags => flags?.showMtrStations !== false),
@@ -500,6 +517,11 @@ export class AppCtx {
 
   private filterFitRevision = 0
 
+  /** Prevent a pending filter response from moving the camera after a newer user gesture. */
+  cancelFilterFit = (): void => {
+    this.filterFitRevision++
+  }
+
   /**
    * Flies to every matching feature across the selected divisions and layers.
    * @returns Completion of the fit; empty or superseded collections leave the camera alone.
@@ -507,13 +529,14 @@ export class AppCtx {
    */
   zoomToFilteredFeatures = async (): Promise<void> => {
     const revision = ++this.filterFitRevision
+    const controller = this.mapController
     const input = this.view.filters.featureQueryInput({ includeCounts: false })
     if (!this.mapController || !input.prisms?.layer?.length) return
     const signature = JSON.stringify(input)
     /** @returns Whether this fit still matches the active filters and mounted camera. */
     const isCurrent = (): boolean =>
       revision === this.filterFitRevision &&
-      this.mapController !== null &&
+      this.mapController === controller &&
       signature ===
         JSON.stringify(this.view.filters.featureQueryInput({ includeCounts: false }))
     const query = this.view.cacheCtx.createFeatureQuery()
@@ -542,8 +565,18 @@ export class AppCtx {
       // Remove offscreen points, disabled layers and excluded divisions before the debounced page has settled.
       const { include, exclude } =
         this.view.divisionCtx.state.filters.feature.neighbourhood
+      // Scope changes invalidate parked markers immediately. Do not re-admit old rows
+      // during the debounce before the new query delivers its first page.
+      const ids = this.view.filters.featureQueryFilters.eventFeatureIds
+      const events = ids ? new Set(ids) : null
+      const properties = this.view.filters.values.feature.properties
       return this.view.resources.featureQueries.map.rows
         .filter(row => this.view.scope.prisms.layer.includes(row.layerId))
+        .filter(
+          row =>
+            (!events || events.has(row.id)) &&
+            matchesFeatureProperties(row, properties),
+        )
         .filter(row => {
           const selected =
             row.divisionMemberships?.filter(member => member.selected) ?? []
@@ -579,34 +612,9 @@ export class AppCtx {
         properties: f.properties,
       })) as GeoJSONFeature[],
     }
-    const padding = isMobile()
-      ? {
-          top: 48,
-          bottom: 50,
-          right: 50,
-          left: 50,
-        }
-      : {
-          top: 150,
-          bottom: 50,
-          right: 50 + (this.view.panels.isRightPanelOpen() ? PANEL_WIDTH : 0),
-          left: 50 + (this.view.panels.isLeftPanelOpen() ? PANEL_WIDTH : 0),
-        }
     try {
       // Convert to WGS84 and get bounds
-      const bounds = bbox(featureCollection)
-
-      this.mapController.fitBounds(
-        [
-          [bounds[0], bounds[1]], // southwestern corner
-          [bounds[2], bounds[3]], // northeastern corner
-        ],
-        {
-          padding,
-          maxZoom: 18,
-          duration: 2500,
-        },
-      )
+      this.fitContent(bbox(featureCollection))
     } catch (error) {
       console.error('Error zooming to features:', error)
     }
@@ -616,36 +624,25 @@ export class AppCtx {
   zoomToCoordinates = (coordinates: [number, number][]): void => {
     if (!this.mapController) return
 
-    // Create a FeatureCollection
-    const featureCollection: FeatureCollection = {
-      type: 'FeatureCollection',
-      features: coordinates.map(c => ({
-        type: 'Feature',
-        geometry: {
-          type: 'Point',
-          coordinates: c,
-        },
-        properties: {},
-      })) as GeoJSONFeature[],
-    }
+    // Create a FeatureCollection equivalent without allocating a feature per point.
+    if (!coordinates.length) return
+    this.fitContent(bbox({ type: 'MultiPoint', coordinates }))
+  }
 
-    const bounds = bbox(featureCollection)
-
-    this.mapController.fitBounds(
+  /** Keep MapLibre's calculated center so asymmetric panel padding applies exactly once. */
+  private fitContent([west, south, east, north]: number[]): void {
+    if (![west, south, east, north].every(Number.isFinite)) return
+    this.mapController?.fitBounds(
       [
-        [bounds[0], bounds[1]], // southwestern corner
-        [bounds[2], bounds[3]], // northeastern corner
+        [west, south],
+        [east, north],
       ],
       {
-        center: { lon: (bounds[0] + bounds[2]) / 2, lat: (bounds[1] + bounds[3]) / 2 },
-        padding: {
-          top: 150,
-          bottom: 150,
-          right: 50,
-          left: 50,
-        },
-        maxZoom: 20,
-        duration: 2500,
+        padding: this.view.layout.mapPadding,
+        maxZoom: 16,
+        pitch: 0,
+        bearing: 0,
+        duration: 750,
       },
     )
   }

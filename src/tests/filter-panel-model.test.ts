@@ -59,7 +59,7 @@ it('orders each layer by its project assignments, including range fields', async
   const app = {
     scope: { getPrism: () => ['one', 'two'] },
     getLayerById: async (id: string) => layers.find(layer => layer.id === id),
-    getHierarchy: async (layer: (typeof layers)[number]) => ({
+    getHierarchySync: (layer: (typeof layers)[number]) => ({
       project: { id: layer.id },
       organisation: {},
     }),
@@ -93,7 +93,7 @@ it('hydrates categories after definitions arrive and updates them without a laye
     cache: { property: cache },
     scope: { getPrism: () => ['ghosts'] },
     getLayerById: vi.fn(async () => layer),
-    getHierarchy: async () => ({ project: {}, organisation: {} }),
+    getHierarchySync: () => ({ project: {}, organisation: {} }),
     getContextualOrganisationName: vi.fn((_record, hideIfOnly = true) =>
       hideIfOnly ? null : 'Ghost Signs',
     ),
@@ -170,7 +170,7 @@ it('uses full project names and only qualifies distinct projects with matching n
   const app = {
     scope: { getPrism: () => layers.map(layer => layer.id) },
     getLayerById: async (id: string) => layers.find(layer => layer.id === id),
-    getHierarchy: async (layer: (typeof layers)[number]) => ({
+    getHierarchySync: (layer: (typeof layers)[number]) => ({
       project: projects.get(layer.projectId),
       organisation: { id: layer.projectId },
     }),
@@ -227,7 +227,7 @@ it('includes public temporal specifiers and uses their service-day domain and fo
     cache: { property: cache },
     scope: { getPrism: () => ['events'] },
     getLayerById: async () => layer,
-    getHierarchy: async () => ({ project: {}, organisation: {} }),
+    getHierarchySync: () => ({ project: {}, organisation: {} }),
     getContextualOrganisationName: () => '',
     getContextualProjectName: () => '',
     getContextualLayerName: () => '',
@@ -250,4 +250,116 @@ it('includes public temporal specifiers and uses their service-day domain and fo
       hours: { globalMin: 0, globalMax: 2160, rangeMin: 1440, rangeMax: 1530 },
     },
   })
+})
+
+it('groups by definition, orders hub first and keeps exact layer membership', async () => {
+  const { categoryGroups } = await import('#lib/adapters/panels/categoryGroups.js')
+  const rows = [
+    ['a', 'p', 'x', ['local', 'shared', 'org', 'grade']],
+    ['b', 'p', 'x', ['shared', 'org']],
+    ['c', 'q', 'x', ['org', 'other']],
+    ['d', 'r', 'y', ['grade']],
+  ] as const
+  const groups = categoryGroups(
+    rows.map(([layerId, projectId, organisationId, ids]) => ({
+      hierarchy: { layerId, layer: layerId, project: projectId, organisation: null },
+      projectId,
+      organisationId,
+      organisationName: organisationId,
+      properties: ids.map(
+        id =>
+          ({
+            id,
+            key: 'same label',
+            scope: id === 'grade' ? 'hub' : 'project',
+          }) as Property,
+      ),
+    })),
+  )
+  expect(groups.map(group => group.key)).toEqual([
+    'hub',
+    'org:x',
+    'project:p',
+    'layer:a',
+    'layer:c',
+  ])
+  expect(groups.map(group => [...group.targets])).toEqual([
+    [['grade', ['a', 'd']]],
+    [['org', ['a', 'b', 'c']]],
+    [['shared', ['a', 'b']]],
+    [['local', ['a']]],
+    [['other', ['c']]],
+  ])
+})
+
+it('keeps public editions without a readable organisation and toggles all once', async () => {
+  vi.useRealTimers()
+  const country = { id: 'country', key: 'country', type: 'classifier' } as Property
+  const app = {
+    cache: { property: new SvelteMap([['country', country]]) },
+    scope: { getPrism: () => ['a', 'b', 'a'] },
+    getLayerById: async (id: string) => ({ id, organisationId: 'org' }),
+    getHierarchySync: () => ({ project: { id: 'project', name: 'ELN' } }),
+    getUserPreferences: () => ({}),
+    getClassifierPropertiesForLayer: async () => [country],
+    getContextualLayerName: () => 'edition',
+    filters: { values: { feature: { properties: {} } } },
+  } as unknown as ResourceViewCtx
+  let model!: ReturnType<typeof useFilterPanelModel>
+  render(Fixture, {
+    app,
+    onModel: value => {
+      model = value
+    },
+  })
+  await waitFor(() => expect(model.categories).toHaveLength(1))
+  expect(model.categories[0].hierarchy.layer).toBeNull()
+  const filter = model.propertyFilter(country, 'a')
+  filter.toggle('uk')
+  expect(app.filters.values.feature.properties).toEqual({
+    a: { country: ['uk'] },
+    b: { country: ['uk'] },
+  })
+  filter.toggle('uk')
+  expect(filter.selectedIds).toEqual([])
+})
+
+it('updates used values when editions change without narrowing the shared catalogue', async () => {
+  vi.useRealTimers()
+  const property = {
+    id: 'country',
+    key: 'country',
+    type: 'classifier',
+    values: [{ id: 'be' }, { id: 'cz' }, { id: 'unused' }],
+  } as Property
+  const layers = new SvelteMap([['a', true]])
+  const app = {
+    scope: { getPrism: () => [...layers.keys()] },
+    cache: { property: new SvelteMap([['country', property]]) },
+    getHierarchySync: () => ({ project: { id: 'p', name: 'ELN' } }),
+    getLayerById: async (id: string) => ({ id, organisationId: 'org' }),
+    getClassifierPropertiesForLayer: async () => [property],
+    getUserPreferences: () => ({}),
+    getContextualLayerName: () => 'edition',
+    filters: { values: { feature: { properties: {} } } },
+  } as unknown as ResourceViewCtx
+  let model!: ReturnType<typeof useFilterPanelModel>
+  render(Fixture, {
+    app,
+    onModel: value => {
+      model = value
+    },
+    readOptions: async ids =>
+      ids.map(id => ({ propertyId: 'country', valueId: id === 'a' ? 'be' : 'cz' })),
+  })
+  const choices = () => model.categories[0]?.properties[0].values?.map(v => v.id)
+  await waitFor(() => expect(choices()).toEqual(['be']))
+  model.propertyFilter(property, 'a').toggle('be')
+  layers.set('b', true)
+  await waitFor(() => expect(choices()).toEqual(['be', 'cz']))
+  expect(app.filters.values.feature.properties?.b).toEqual({ country: ['be'] })
+  layers.delete('a')
+  await waitFor(() => expect(choices()).toEqual(['cz']))
+  expect(app.filters.values.feature.properties?.b).toEqual({})
+  expect(property.values).toHaveLength(3)
 })

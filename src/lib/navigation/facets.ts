@@ -28,6 +28,7 @@ export const ADMIN_FACETS = {
   share: 'share',
   core: 'core',
   relationships: 'relationships',
+  physical: 'physical',
   interior: 'interior',
   exterior: 'exterior',
   capabilities: 'capabilities',
@@ -79,6 +80,7 @@ export type LayerFacet =
 
 export const ADMIN_FACET_DEFINITIONS = {
   events: { label: () => 'Events', icon: CalendarIcon },
+  physical: { label: () => 'Physical location', icon: MapPinIcon },
   interior: { label: () => 'Interior', icon: Layers3Icon },
   exterior: { label: () => 'Exterior', icon: MapPinIcon },
   relationships: {
@@ -123,6 +125,7 @@ export const ADMIN_FACET_DEFINITIONS = {
 
 export const ADMIN_FACET_ACTION_LABEL_DEFINITIONS = {
   events: () => 'Events',
+  physical: () => 'Physical location',
   interior: () => 'Interior',
   exterior: () => 'Exterior',
   relationships: () => m.location_record_relationships(),
@@ -229,6 +232,7 @@ export const ADMIN_SUPPORTED_FACETS_BY_RESOURCE: Partial<
   ],
   location: [
     ADMIN_FACETS.core,
+    ADMIN_FACETS.physical,
     ADMIN_FACETS.relationships,
     ADMIN_FACETS.interior,
     ADMIN_FACETS.exterior,

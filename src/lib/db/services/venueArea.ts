@@ -1,6 +1,7 @@
 // DRIZZLE
 import { sql } from 'drizzle-orm'
 // ADDRESS
+import { parseUnitReference } from '#lib/addresses/address3d.js'
 import { areaAddress, VenueLevel, VenueLevelEdits } from '#lib/locations/venueLevel.js'
 // IDENTITY
 import { nanoid } from 'nanoid'
@@ -12,6 +13,7 @@ import { serializeLocationFacts } from '#lib/locations/factsSnapshot.js'
 // DB
 import { location, locationRevisionInput } from '#lib/db/schema/location.js'
 import { locationMembership } from '#lib/db/schema/locationRelationships.js'
+import { mappedParts, tenancy } from './tenancy'
 import { listLocationResources } from './locationDirectory'
 // TYPES
 import type { Database } from '#lib/types.js'
@@ -32,6 +34,9 @@ export const VenueAreaInput = VenueScope.extend({
   names: LocationNamesEditSchema,
   level: VenueLevel.nullable().optional(),
   description: z.string().trim().max(4000),
+  unitOverride: z.string().trim().max(100).optional(),
+  partId: z.string().min(1).nullable().optional(),
+  partVersion: z.number().int().positive().optional(),
   occupancyId: z.string().min(1).nullable(),
   geometry: z
     .union([
@@ -45,7 +50,12 @@ export const VenueAreaInput = VenueScope.extend({
       }),
     ])
     .nullable(),
-}).refine(v => !v.geometry || v.occupancyId, 'Choose a current occupancy for geometry')
+})
+  .refine(
+    v => !v.partId || (!!v.occupancyId && !v.geometry && !!v.partVersion),
+    'Choose a current physical part',
+  )
+  .refine(v => !v.geometry || v.occupancyId, 'Choose a current occupancy for geometry')
 
 type AreaRow = {
   areaId: string
@@ -74,27 +84,60 @@ export async function venueAreas(
     WHERE a.venueId IN (SELECT value FROM json_each(${JSON.stringify(venueIds)}))
       AND (a.organisationId IS NULL OR a.organisationId=${organisationId})
     ORDER BY a.areaId`)
-  return rows.map(row => {
-    const source = JSON.parse(row.rawSource) as z.infer<typeof VenueAreaInput>
-    const translations = JSON.parse(row.facts).i18n as Record<string, { name: string }>
-    const names = Object.fromEntries(
-      Object.entries(translations)
-        .filter(([, t]) => Boolean(t.name))
-        .map(([tag, t]) => [tag, t.name]),
-    )
-    return {
-      id: row.areaId,
-      venueId: row.venueId,
-      organisationId: row.organisationId,
-      version: row.version,
-      names,
-      description: source.description,
-      level: row.occupancyId && !row.placed ? null : (source.level ?? null),
-      occupancyId: row.occupancyId,
-      expired: Boolean(row.occupancyId && !row.placed),
-      geometry: row.placed ? source.geometry : null,
-    }
-  })
+  return Promise.all(
+    rows.map(async row => {
+      const source = JSON.parse(row.rawSource) as z.infer<typeof VenueAreaInput>
+      const part =
+        source.partId && row.placed && row.occupancyId
+          ? (await mappedParts(db, row.occupancyId, organisationId, source.partId))[0]
+          : undefined
+      const expired = Boolean(
+        row.occupancyId && (!row.placed || (source.partId && !part)),
+      )
+      const physicalUnit =
+        part?.position.address.authored?.unit ??
+        part?.position.address.canonical?.content.unit
+      const override =
+        part && source.unitOverride
+          ? parseUnitReference(source.unitOverride, 'X')
+          : null
+      const translations = JSON.parse(row.facts).i18n as Record<
+        string,
+        { name: string }
+      >
+      const names = Object.fromEntries(
+        Object.entries(translations)
+          .filter(([, t]) => Boolean(t.name))
+          .map(([tag, t]) => [tag, t.name]),
+      )
+      return {
+        id: row.areaId,
+        venueId: row.venueId,
+        organisationId: row.organisationId,
+        version: row.version,
+        names,
+        description: source.description,
+        partId: source.partId ?? null,
+        partVersion: part?.version,
+        unitId: part?.unitId,
+        unitOverride: source.unitOverride ?? '',
+        unit: override
+          ? {
+              floorType: physicalUnit?.floorType ?? ('X' as const),
+              floorRef: physicalUnit?.floorRef ?? '',
+              unitType: override.unitType,
+              unitRef: override.unitRef,
+              unitPortion: null,
+            }
+          : physicalUnit,
+        levelOverride: source.level ?? null,
+        level: expired ? null : (source.level ?? part?.level ?? null),
+        occupancyId: row.occupancyId,
+        expired,
+        geometry: part?.position.geometry ?? (row.placed ? source.geometry : null),
+      }
+    }),
+  )
 }
 
 /** Read the venue and available physical occupancy choices in the same scope.
@@ -110,7 +153,11 @@ export async function venueContext(db: Database, scope: z.infer<typeof VenueScop
       organisationId: organisationId ?? undefined,
     })
   ).data[0]
-  if (!venue?.facts || venue.kind !== 'establishment' || venue.state === 'redirect')
+  if (
+    !venue?.facts ||
+    !['establishment', 'service_point'].includes(venue.kind) ||
+    venue.state === 'redirect'
+  )
     throw new Error('Venue unavailable')
   const occupancies = await db.all<{
     id: string
@@ -123,6 +170,8 @@ export async function venueContext(db: Database, scope: z.infer<typeof VenueScop
     AND (o.effectiveFrom IS NULL OR o.effectiveFrom<=date('now')) AND (o.effectiveTo IS NULL OR o.effectiveTo>date('now'))
     AND (o.scopeOrganisationId=${organisationId} OR (o.scopeOrganisationId IS NULL AND NOT EXISTS(
       SELECT 1 FROM locationOccupancyHead x WHERE x.relationshipId=o.relationshipId AND x.scopeOrganisationId=${organisationId})))`)
+  const host = await tenancy(db, venueId, organisationId)
+  const parts = host ? await mappedParts(db, host.lease, organisationId) : []
   // Prefer a scoped list, falling back to the shared venue when there is no local edit.
   const head = await db.get<{
     levels: string
@@ -134,7 +183,15 @@ export async function venueContext(db: Database, scope: z.infer<typeof VenueScop
   return {
     levels: head ? z.array(VenueLevel).parse(JSON.parse(head.levels)) : [],
     levelVersion: head?.organisationId === organisationId ? head.version : 0,
-    venue: { ...venue, facts: venue.facts },
+    host,
+    parts,
+    venue: {
+      ...venue,
+      facts: {
+        ...venue.facts,
+        location: host && !host.custom ? host.position : venue.facts.location,
+      },
+    },
     occupancies,
     areas: await venueAreas(db, [venueId], organisationId),
   }
@@ -160,14 +217,22 @@ export async function saveArea(
     description,
     geometry,
   } = input
-  const { venue, areas, occupancies } = await venueContext(db, input)
+  const { venue, areas, occupancies, parts, host } = await venueContext(db, input)
+  if (venue.kind !== 'establishment') throw new Error('Areas require an establishment')
+  if (
+    input.partId &&
+    (!host ||
+      host.lease !== occupancyId ||
+      !parts.some(p => p.id === input.partId && p.version === input.partVersion))
+  )
+    throw new Error('Mapped part changed or unavailable')
   const prior = areas.find(a => a.id === existing?.id)
   if (
     existing &&
     (!prior ||
       prior.organisationId !== organisationId ||
       prior.version !== existing.version ||
-      prior.expired)
+      (prior.expired && !prior.partId))
   )
     throw new Error('Area changed or unavailable')
   if (occupancyId && !occupancies.some(o => o.id === occupancyId))
@@ -185,9 +250,13 @@ export async function saveArea(
     throw new Error('Area already exists')
   const id = existing?.id ?? nanoid(12)
   const edge = nanoid(12)
-  const level = input.level === undefined ? (prior?.level ?? null) : input.level
+  const level = input.level === undefined ? (prior?.levelOverride ?? null) : input.level
   const rawSource = {
     level,
+    partId: input.partId ?? null,
+    previousPartId: prior?.partId ?? null,
+    unitOverride: input.unitOverride ?? prior?.unitOverride,
+    partVersion: input.partVersion,
     kind: 'venue-area',
     actorId,
     venueId,

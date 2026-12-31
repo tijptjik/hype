@@ -11,8 +11,7 @@ import {
 } from '../workers/division-refresh/src/api'
 import { refreshDivisions } from '../workers/division-refresh/src/refresh'
 import { divisionRoles } from '../workers/division-refresh/src/roles'
-// TYPES
-import type { D1Database } from '@cloudflare/workers-types'
+import { divisionDatabase } from './dev/division-database'
 
 /**
  * Reads an explicit command-line option without printing credential values.
@@ -141,33 +140,7 @@ try {
         .run(probe.meta.release.apiReleaseSet, new Date().toISOString().slice(0, 7))
     })()
   }
-  /**
-   * Implements the worker's prepared-statement subset on the explicit local database.
-   * @param sql Parameterized SQL produced by the production worker.
-   * @param values Bound values.
-   * @returns D1-compatible methods and a synchronous batch operation.
-   */
-  const prepare = (sql: string, values: unknown[] = []) => {
-    const runSync = () => ({
-      success: true,
-      meta: { changes: sqlite.query(sql).run(...(values as never[])).changes },
-    })
-    return {
-      bind: (...args: unknown[]) => prepare(sql, args),
-      first: async () => sqlite.query(sql).get(...(values as never[])) ?? null,
-      all: async () => ({
-        success: true,
-        results: sqlite.query(sql).all(...(values as never[])),
-      }),
-      run: async () => runSync(),
-      runSync,
-    }
-  }
-  const db = {
-    prepare,
-    batch: async (statements: ReturnType<typeof prepare>[]) =>
-      sqlite.transaction(() => statements.map(statement => statement.runSync()))(),
-  } as unknown as D1Database
+  const db = divisionDatabase(sqlite)
   for (let step = 0; step < maxSteps; step++) {
     // Existing failures must reach their retry turn instead of stopping every resumed run.
     const attemptsBefore = new Map(

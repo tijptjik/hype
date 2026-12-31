@@ -15,6 +15,7 @@ import { getContext, onDestroy, setContext } from 'svelte'
 import { calculateJourney, warmRouting } from '#lib/api/routing.remote.js'
 // SERVICES
 import { NavigationRouting } from '#lib/client/services/navigationRouting.svelte.js'
+import { browserLocation } from '#lib/routing/browserLocation.js'
 import { developmentOrigin } from '#lib/routing/developmentOrigin.js'
 // ENUMS
 import { Panel } from '#lib/enums.js'
@@ -32,31 +33,7 @@ function locate(): Promise<RoutingPoint> {
   if (developmentOrigin) {
     return Promise.resolve({ lat: developmentOrigin.lat, lon: developmentOrigin.lon })
   }
-  return new Promise((resolve, reject) => {
-    if (!navigator.geolocation) {
-      reject(
-        new Error(
-          'Location is unavailable in this browser. Use a browser with location access over HTTPS.',
-        ),
-      )
-      return
-    }
-    navigator.geolocation.getCurrentPosition(
-      position =>
-        resolve({ lat: position.coords.latitude, lon: position.coords.longitude }),
-      failure =>
-        reject(
-          new Error(
-            failure.code === 1
-              ? 'Location permission was denied. Allow location access in your browser, then try again.'
-              : failure.code === 3
-                ? 'Finding your location timed out. Please try again.'
-                : 'Your current location could not be found. Check location services and try again.',
-          ),
-        ),
-      { enableHighAccuracy: true, maximumAge: 30000, timeout: 15000 },
-    )
-  })
+  return browserLocation(navigator.geolocation)
 }
 
 /**

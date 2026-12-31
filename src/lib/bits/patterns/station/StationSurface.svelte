@@ -54,6 +54,12 @@ $effect(() => {
 })
 
 $effect(() => {
+  if (pathname === '/indoor/33-wyndham-street') {
+    venueOpacity = 1
+    resolving = false
+    resolutionError = ''
+    return
+  }
   const match = indoorMatch
   resolutionRetry
   resolving = Boolean(match) && untrack(() => !station.active)
@@ -153,7 +159,7 @@ $effect(() => {
         bearing: String(view.bearing),
         pitch: String(view.pitch),
       })
-      void goto(`/?${query}`)
+      void goto(`/?${query}`, { replace: Boolean(station.review) })
     },
     prefersReducedMotion.current ? 0 : 420,
   )
@@ -162,7 +168,7 @@ $effect(() => {
 </script>
 {#if station.active || indoorMatch}
   <section
-    in:fade={{ duration: prefersReducedMotion.current ? 0 : 420 }}
+    in:fade|global={{ duration: prefersReducedMotion.current ? 0 : 420 }}
     class="absolute inset-0 z-10 overflow-hidden bg-[var(--station-canvas)] select-none [&_*]:select-none"
     aria-label={`${premisesLabel(station.metadata, getLocale()) || 'Premises'} indoor layout`}
     style:opacity={station.returnFading ? 0 : 1}
@@ -178,7 +184,8 @@ $effect(() => {
     <div
       class={[
         'absolute inset-0',
-        station.data?.sourceDataset?.startsWith('gbp:') && 'md:right-56 md:left-40',
+        (station.review || station.data?.sourceDataset?.startsWith('gbp:')) &&
+          'md:right-56 md:left-40',
       ]}
       data-station-venue-content
       style:opacity={venueOpacity}
@@ -216,6 +223,8 @@ $effect(() => {
         <StationScene
           {station}
           data={station.data}
+          plans={station.review?.plans}
+          details={station.review?.details}
           onSelect={() => app.view.panels.openPanel(Panel.prisms, false)}
         />
       {:else}
@@ -261,7 +270,12 @@ $effect(() => {
     />
     <StationIdentity {station} />
     {#if station.data && (!resolving || hasCurrentScene) && !station.loading}
-      {#if station.data.sourceDataset?.startsWith('gbp:')}
+      {#if station.review}
+        <span
+          class="absolute right-3 bottom-20 z-10 rounded-lg bg-[var(--station-canvas)] px-2 py-1 text-xs text-[var(--station-legend-ink)] sm:bottom-2"
+          >Estimated · Brochure pp. 3, 9 · Access unverified</span
+        >
+      {:else if station.data.sourceDataset?.startsWith('gbp:')}
         <span class="text-muted-foreground absolute right-2 bottom-1 z-10 text-[9px]"
           >General building plan · Schematic, not to scale</span
         >

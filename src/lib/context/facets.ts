@@ -6,6 +6,7 @@
 
 const Facets = [
   'core',
+  'physical',
   'relationships',
   'interior',
   'exterior',

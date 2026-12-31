@@ -2,6 +2,7 @@
 // ADAPTERS
 import { useProfilePanelModel } from '#lib/adapters/panels/useProfilePanelModel.svelte.js'
 import { useSavedFeatureListModel } from '#lib/adapters/panels/useSavedFeatureListModel.svelte.js'
+import { useEventPeriod } from '#lib/adapters/panels/useEventPeriod.svelte.js'
 import { useFilterPanelModel } from '#lib/adapters/panels/useFilterPanelModel.svelte.js'
 import { usePanelShellModel } from '#lib/adapters/panels/usePanelShellModel.svelte.js'
 import { useSettingsPanelModel } from '#lib/adapters/panels/useSettingsPanelModel.svelte.js'
@@ -10,6 +11,8 @@ import { getThemeModel } from '#lib/themes/theme.svelte.js'
 // SVELTE
 import { browser } from '$app/env'
 import { onMount, untrack, type Snippet } from 'svelte'
+// API
+import { getMapCategoryOptions } from '#lib/api/featureQueries.remote.js'
 // NAVIGATION
 import { goto, beforeNavigate } from '$app/navigation'
 import { page } from '$app/state'
@@ -52,6 +55,7 @@ import {
 } from '#lib/client/services/map.js'
 import MapCanvas from '#lib/bits/patterns/maps/LazyMapCanvas.svelte'
 import MapLoading from '#lib/bits/patterns/maps/MapLoading.svelte'
+import MapSelectionFooter from '#lib/bits/patterns/resourcePanel/MapSelectionFooter.svelte'
 import { useResourcePanelModel } from '#lib/adapters/panels/useResourcePanelModel.svelte.js'
 // import Plan from '#lib/bits/patterns/planPanel/PlanPanel.svelte'
 // import Passport from '#lib/bits/patterns/passportPanel/PassportPanel.svelte'
@@ -129,9 +133,10 @@ const responsiveCtx = getResponsiveCtx()
 const surfaceLayout = appCtx.view.layout
 // Decide from the URL before the asynchronous indoor catalogue resolves.
 const isIndoorRoute = $derived(
-  /^\/(?:premises|buildings)\/[a-z0-9-]+(?:\/places\/[^/]+)?\/?$/.test(
-    page.url.pathname,
-  ),
+  page.url.pathname === '/indoor/33-wyndham-street' ||
+    /^\/(?:premises|buildings)\/[a-z0-9-]+(?:\/places\/[^/]+)?\/?$/.test(
+      page.url.pathname,
+    ),
 )
 let hasRequestedOverworld = $state(false)
 // Retain the outdoor camera after its first use, including subsequent indoor visits.
@@ -205,11 +210,34 @@ const starsModel = {
   },
 }
 
+const events = useEventPeriod(
+  appCtx,
+  () => dataReady && filtersShell.open,
+  appCtx.zoomToFilteredFeatures,
+)
 const filtersModel = useFilterPanelModel(
   appCtx.view,
   omniCtx,
-  appCtx.zoomToFilteredFeatures,
+  () => {
+    // Refresh the current marker set before the camera flight can defer viewport discovery.
+    const view = appCtx.view
+    if (view.featureViewport && view.scope.prisms.layer.length) {
+      const input = view.filters.featureQueryInput({
+        spatial: view.featureViewport,
+        includeCounts: false,
+      })
+      void view.queries
+        .loadFeatureQuery('map', input)
+        .catch(error => console.error('[FiltersPanel] Marker refresh failed', error))
+    }
+    void appCtx.zoomToFilteredFeatures()
+  },
   () => dataReady && filtersShell.open,
+  async layers =>
+    getMapCategoryOptions({
+      layers,
+      meta: appCtx.view.filters.featureQueryInput().meta,
+    }),
 )
 // Warm only the current surface once its controls and canvas are available.
 $effect(() => {
@@ -299,6 +327,13 @@ beforeNavigate(({ from, to, shallow }) => {
   if (shallow) return
   if (!from || !to) return
 
+  // Snapshot the live map before its route-driven defaults replace the camera.
+  if (to.url.pathname === '/indoor/33-wyndham-street') {
+    appCtx.station.reviewOrigin =
+      from.url.pathname === '/'
+        ? (appCtx.station.reviewApproach ?? appCtx.mapController?.getCamera() ?? null)
+        : null
+  }
   const fromIsAdmin = from.route.id?.startsWith('/admin')
   const toIsAdmin = to.route.id?.startsWith('/admin')
 
@@ -643,7 +678,9 @@ $effect(() => {
         load={() => import('#lib/bits/patterns/station/StationSurface.svelte')}
       >
         {#snippet pending()}
-          <MapLoading />
+          {#if !hasPaintedMap}
+            <MapLoading />
+          {/if}
         {/snippet}
         {#snippet children(StationSurface)}
           <StationSurface />
@@ -667,7 +704,16 @@ $effect(() => {
           load={publicPanelModules.prisms}
         >
           {#snippet children(ResourcePanel)}
-            <ResourcePanel model={prismsModel} />
+            <ResourcePanel model={prismsModel}>
+              {#snippet footer()}
+                {#if !appCtx.view.publicationPreview}
+                  <MapSelectionFooter
+                    sections={prismsModel.sections}
+                    prisms={appCtx.view.scope.prisms}
+                  />
+                {/if}
+              {/snippet}
+            </ResourcePanel>
           {/snippet}
         </DeferredPanel>
       {/if}
@@ -703,7 +749,7 @@ $effect(() => {
         load={publicPanelModules.filters}
       >
         {#snippet children(Filters)}
-          <Filters shell={filtersShell} model={filtersModel} />
+          <Filters shell={filtersShell} model={filtersModel} {events} />
         {/snippet}
       </DeferredPanel>
       <DeferredPanel

@@ -78,7 +78,7 @@ for (const state of ['manual', 'unresolved']) {
       ).toBeVisible()
       await banner.getByRole('button', { name: 'Save', exact: true }).click()
       const continueSave = page.getByRole('button', {
-        name: 'Continue without accepting',
+        name: 'Continue without translation',
       })
       await expect(edit.or(continueSave)).toBeVisible({ timeout: 30_000 })
       if (await continueSave.isVisible()) await continueSave.click()

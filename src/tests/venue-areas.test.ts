@@ -38,6 +38,18 @@ it('keeps an Area operational without granting independent occupancy', () => {
     existing: null,
   }
   expect(VenueAreaInput.safeParse(form).success).toBe(true)
+  const mapped = { ...form, partId: 'part', partVersion: 1 }
+  expect(VenueAreaInput.safeParse(mapped).success).toBe(false)
+  expect(VenueAreaInput.safeParse({ ...mapped, occupancyId: 'lease' }).success).toBe(
+    true,
+  )
+  expect(
+    VenueAreaInput.safeParse({
+      ...mapped,
+      occupancyId: 'lease',
+      geometry: { type: 'Point', coordinates: [114, 22] },
+    }).success,
+  ).toBe(false)
   expect(VenueAreaInput.safeParse({ ...form, names: { en: ' ' } }).success).toBe(false)
   expect(
     VenueAreaInput.safeParse({
@@ -67,6 +79,7 @@ it('keeps both Area targets after tenancy ends without carrying placement to ano
  INSERT INTO location(id,class,state,ownerOrganisationId) VALUES('venue','establishment','linked',NULL),('replacement','establishment','linked',NULL),('building','building','linked',NULL),('hall','area','manual','org'),('gallery','area','manual','org');
  INSERT INTO locationOccupancy(id,relationshipId,establishmentLocationId,containerLocationId,occupancyState) VALUES ('lease','lease','venue','building','current');
  ${migration.slice(migration.indexOf('CREATE TRIGGER locationMembership_kinds'))}`)
+    db.exec(readFileSync('migrations/0334_mapped_venue_parts.sql', 'utf8'))
     const membership = db.prepare(
       'INSERT INTO locationMembership(id,relationshipId,parentLocationId,childLocationId,scopeOrganisationId) VALUES (?,?,?,?,?)',
     )
@@ -93,12 +106,43 @@ it('keeps both Area targets after tenancy ends without carrying placement to ano
     link.run('party', 'venue', both)
     const placed = db.prepare('SELECT areaId FROM venueArea WHERE placed')
     expect(placed.all()).toHaveLength(2)
+    db.exec(`INSERT INTO location(id,class,state) VALUES ('room','building_part','linked'),('elsewhere','building','linked'),('next-room','building_part','linked');
+    INSERT INTO locationRevision VALUES('r1','room',1,'{}','{}'),('r2','next-room',1,'{}','{}');`)
+    membership.run('room', 'room', 'building', 'room', null)
+    membership.run('next-room', 'next-room', 'elsewhere', 'next-room', null)
+    const map = (
+      partId: string,
+      partVersion: number,
+      occupancyId = 'lease',
+      previousPartId?: string,
+    ) =>
+      db
+        .prepare(
+          `INSERT INTO locationRevision VALUES('mapping','hall',?,?,'{"kind":"area"}')`,
+        )
+        .run(
+          occupancyId === 'lease' ? 2 : 3,
+          JSON.stringify({
+            kind: 'venue-area',
+            venueId: 'venue',
+            partId,
+            partVersion,
+            occupancyId,
+            previousPartId,
+          }),
+        )
+    expect(() => map('room', 2)).toThrow()
+    expect(() => map('next-room', 1)).toThrow()
+    map('room', 1)
     db.exec(
       `INSERT INTO locationOccupancy(id,relationshipId,previousRevisionId,establishmentLocationId,containerLocationId,occupancyState) VALUES ('end','lease','lease','venue','building','former'),('next','next',NULL,'replacement','building','current'),('move','move',NULL,'venue','elsewhere','current')`,
     )
     expect(placed.all()).toHaveLength(0)
     expect(db.prepare('SELECT * FROM featureVenueArea').all()).toHaveLength(2)
     expect(() => link.run('party', 'venue', both)).toThrow()
+    expect(() => map('next-room', 1, 'move', 'wrong')).toThrow()
+    map('next-room', 1, 'move', 'room')
+    expect(placed.all()).toEqual([{ areaId: 'hall' }])
   } finally {
     db.close()
   }

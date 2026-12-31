@@ -15,9 +15,11 @@ import {
   getGroupedClassifierProperties,
   propertyValuesToLocalisedOptions,
   setRangePropertyFilter,
-  toggleCategoricalPropertyValue,
+  resetCategoricalPropertyFilter,
+  setCategoricalPropertyFilter,
 } from '#lib/client/services/property.js'
 import { filterDivisions, getDivisionName } from '#lib/client/services/geospatial.js'
+import { categoryGroups } from './categoryGroups.js'
 // ENUMS
 import { FirstClassResource, OmniMode } from '#lib/enums.js'
 // TYPES
@@ -47,6 +49,7 @@ function getPropertyFilterMap(
  * @param omni - Route-owned search/map presentation context.
  * @param zoomToVisible - Fits the map after filter changes.
  * @param isOpen - Whether classifier groups are visible and need hydration.
+ * @param readOptions - Route-owned reader for options used across the selected layers.
  * @returns Filter panel data and callbacks for controlled Bits patterns.
  */
 export function useFilterPanelModel(
@@ -54,10 +57,71 @@ export function useFilterPanelModel(
   omni: OmniCtx,
   zoomToVisible: () => void,
   isOpen: () => boolean,
+  readOptions?: (
+    layers: Id[],
+  ) => Promise<Array<{ propertyId: string; valueId: string }>>,
 ) {
   let searchTerm = $state('')
   let groups = $state<ClassifierGroup[]>([])
+  const sections = $derived(categoryGroups(groups))
   let categoriesSettled = $state(false)
+
+  /** Carry a shared choice to newly selected editions and drop options that no longer exist. */
+  function reconcileChoices(rows: ClassifierGroup[]): void {
+    const filters = getPropertyFilterMap(app)
+    if (!filters) return
+    for (const section of categoryGroups(rows)) {
+      for (const property of section.properties) {
+        if (property.component === 'RangeField' || isRangeProperty(property)) continue
+        const layers = section.targets.get(property.id) ?? []
+        const selected = sharedSelection(property.id, layers)
+        if (!Array.isArray(selected)) continue
+        const next = selected.filter(id =>
+          property.values?.some(value => value.id === id),
+        )
+        for (const layer of layers) {
+          const current = filters[layer]?.[property.id]
+          if (
+            Array.isArray(current) &&
+            current.length === next.length &&
+            next.every(id => current.includes(id))
+          )
+            continue
+          if (next.length)
+            setCategoricalPropertyFilter(app, layer, property.id, [...next])
+          else resetCategoricalPropertyFilter(app, layer, property.id)
+        }
+      }
+    }
+  }
+
+  /** Keep range domains intact and filter localised options without mutating the shared catalogue. */
+  async function loadGroups(): Promise<ClassifierGroup[]> {
+    const layers = [...new Set(app.scope.getPrism(FirstClassResource.layer))]
+    if (!layers.length) return []
+    if (!readOptions) return getGroupedClassifierProperties(app)
+    const [rows, options] = await Promise.all([
+      getGroupedClassifierProperties(app),
+      readOptions(layers),
+    ])
+    const used = new Map<Id, Set<Id>>()
+    for (const { propertyId, valueId } of options) {
+      const ids = used.get(propertyId) ?? new Set<Id>()
+      ids.add(valueId)
+      used.set(propertyId, ids)
+    }
+    return rows.map(row => ({
+      ...row,
+      properties: row.properties.map(property => {
+        if (property.component === 'RangeField' || isRangeProperty(property))
+          return property
+        const values = property.values?.filter(option =>
+          used.get(property.id)?.has(option.id),
+        )
+        return { ...property, values: values ?? [] }
+      }),
+    }))
+  }
 
   // Invalidate speculative data lazily, without fetching again while closed.
   const inputs = $derived.by(() => {
@@ -65,18 +129,20 @@ export function useFilterPanelModel(
     // SvelteMap reads must happen before the async boundary to track hydration.
     Array.from(app.cache.property.values())
     app.getUserPreferences()
-    return { prismSignature }
+    return { prismSignature, role: app.getRoleScopeQueryKey?.() }
   })
   let warmed:
     | { key: typeof inputs; expires: number; result: Promise<ClassifierGroup[]> }
     | undefined
   let opened = false
+  let lastSignature = ''
+  let settledSignature = ''
 
   /** Prime the first open only. Never start a second fetch after early interaction. */
   async function preload(): Promise<void> {
     if (opened || warmed || isOpen()) return
     const key = inputs
-    const result = getGroupedClassifierProperties(app)
+    const result = loadGroups()
     warmed = { key, result, expires: Date.now() + 60000 }
     try {
       await result
@@ -87,10 +153,23 @@ export function useFilterPanelModel(
 
   // Refresh after definitions arrive as well as when the active selection changes.
   $effect(() => {
-    if (!isOpen()) {
+    const visible = isOpen()
+    if (!visible) {
       groups = []
       categoriesSettled = false
-      return
+      // Selections can outlive the panel. Reconcile them on map changes without
+      // hydrating a never-opened panel or fetching on every toggle.
+      if (
+        !opened ||
+        !readOptions ||
+        inputs.prismSignature === settledSignature ||
+        !untrack(() =>
+          Object.values(getPropertyFilterMap(app) ?? {}).some(row =>
+            Object.values(row).some(value => Array.isArray(value) && value.length),
+          ),
+        )
+      )
+        return
     }
     opened = true
     const current = inputs
@@ -100,19 +179,35 @@ export function useFilterPanelModel(
     warmed = undefined
     let cancelled = false
     untrack(() => {
-      groups = groups.filter(group =>
-        app.scope.getPrism(FirstClassResource.layer).includes(group.hierarchy.layerId),
-      )
-      void (
-        cached?.catch(() => getGroupedClassifierProperties(app)) ??
-        getGroupedClassifierProperties(app)
-      )
+      // A partial old group cannot safely accept clicks on behalf of a new selection.
+      if (lastSignature !== prismSignature) {
+        lastSignature = prismSignature
+        groups = []
+        categoriesSettled = false
+      }
+      void (cached?.catch(() => loadGroups()) ?? loadGroups())
         .then(nextGroups => {
           if (
             !cancelled &&
             prismSignature === app.scope.getPrism(FirstClassResource.layer).join('|')
-          )
-            groups = nextGroups
+          ) {
+            settledSignature = prismSignature
+            if (readOptions) reconcileChoices(nextGroups)
+            if (!visible) return
+            groups = readOptions
+              ? nextGroups
+                  .map(group => ({
+                    ...group,
+                    properties: group.properties.filter(
+                      property =>
+                        property.component === 'RangeField' ||
+                        isRangeProperty(property) ||
+                        property.values?.length,
+                    ),
+                  }))
+                  .filter(group => group.properties.length)
+              : nextGroups
+          }
         })
         .catch(error => {
           if (!cancelled)
@@ -128,13 +223,41 @@ export function useFilterPanelModel(
   })
 
   const selectedNeighbourhoodRefs = $derived(app.divisionCtx.getFilteredDivisions())
-  const visibleNeighbourhoodCount = $derived(filterDivisions(app, '').length)
+  const visibleNeighbourhoodCount = $derived(
+    filterDivisions(app, '', false, app.divisionCtx.panelRanks).length,
+  )
+
+  /** Read existing selections without mutating filters when maps are added or removed. */
+  function sharedSelection(
+    propertyId: Id,
+    layerIds: Id[],
+  ): SelectedPropertyFilter | undefined {
+    const filters = getPropertyFilterMap(app)
+    const ids = new Set<Id>()
+    for (const id of layerIds) {
+      const value = filters?.[id]?.[propertyId]
+      if (!value) continue
+      if (Array.isArray(value)) {
+        for (const option of value) ids.add(option)
+      } else if (
+        value.rangeMin !== value.globalMin ||
+        value.rangeMax !== value.globalMax
+      )
+        return value
+    }
+    return ids.size ? [...ids] : undefined
+  }
 
   /** Builds label, selection and mutation data for one classifier control. */
   function propertyFilter(property: Property, layerId: Id) {
     const domain = rangeDomain(property)
     const values = (property.values as PropertyValue[]) || []
-    const getSelection = () => getPropertyFilterMap(app)?.[layerId]?.[property.id]
+    // Property identity, never the heading or label, determines the participating layers.
+    const targets = () =>
+      sections
+        .find(section => section.targets.has(property.id))
+        ?.targets.get(property.id) ?? [layerId]
+    const getSelection = () => sharedSelection(property.id, targets())
     return {
       get label() {
         return getI18n(property, 'label', app.getUserPreferences(), property.key)
@@ -181,11 +304,17 @@ export function useFilterPanelModel(
       min: domain.min,
       max: domain.max,
       toggle: (valueId: Id) => {
-        toggleCategoricalPropertyValue(app, layerId, property.id, valueId)
+        const current = getSelection()
+        const ids = new Set(Array.isArray(current) ? current : [])
+        if (!ids.delete(valueId)) ids.add(valueId)
+        for (const id of targets()) {
+          if (ids.size) setCategoricalPropertyFilter(app, id, property.id, [...ids])
+          else resetCategoricalPropertyFilter(app, id, property.id)
+        }
         zoomToVisible()
       },
       setRange: (range: [number, number]) => {
-        setRangePropertyFilter(app, layerId, property.id, range)
+        for (const id of targets()) setRangePropertyFilter(app, id, property.id, range)
         zoomToVisible()
       },
     }
@@ -196,7 +325,7 @@ export function useFilterPanelModel(
     get divisionClasses() {
       return [
         ...new Set(
-          filterDivisions(app, '', true).map(
+          filterDivisions(app, '', true, app.divisionCtx.panelRanks).map(
             ([, division]) => division.class ?? 'division',
           ),
         ),
@@ -227,10 +356,7 @@ export function useFilterPanelModel(
       return app.divisionCtx.countsLoading
     },
     get divisionsLoading() {
-      return (
-        app.divisionCtx.countsLoading &&
-        app.divisionCtx.divisionFeatureCounts.size === 0
-      )
+      return app.divisionCtx.countsLoading && app.divisionCtx.panelRanks.size === 0
     },
     get categoriesLoading() {
       return isOpen() && !categoriesSettled && groups.length === 0
@@ -238,16 +364,18 @@ export function useFilterPanelModel(
     get neighbourhoods() {
       const counts = app.divisionCtx.divisionFeatureCounts
       const preferences = app.getUserPreferences()
-      return filterDivisions(app, searchTerm).map(([id, i18n]) => ({
-        id,
-        i18n,
-        count: counts.get(id) ?? 0,
-        selected: selectedNeighbourhoodRefs.includes(id),
-        name: getDivisionName(i18n, preferences),
-        level: i18n.level,
-        category: i18n.category,
-        class: i18n.class,
-      }))
+      return filterDivisions(app, searchTerm, false, app.divisionCtx.panelRanks).map(
+        ([id, i18n]) => ({
+          id,
+          i18n,
+          count: counts.get(id) ?? 0,
+          selected: selectedNeighbourhoodRefs.includes(id),
+          name: getDivisionName(i18n, preferences),
+          level: i18n.level,
+          category: i18n.category,
+          class: i18n.class,
+        }),
+      )
     },
     get selectedNeighbourhoods() {
       const preferences = app.getUserPreferences()
@@ -257,15 +385,19 @@ export function useFilterPanelModel(
       })
     },
     get categories() {
-      const filters = getPropertyFilterMap(app)
-      return groups.map(group => ({
-        ...group,
-        selectedSummary: displaySelectedFilters(
-          app,
-          filters?.[group.hierarchy.layerId],
-          group.properties,
-        ),
-      }))
+      return sections.map(({ key, hierarchy, properties, targets }) => {
+        const active: Record<Id, SelectedPropertyFilter> = {}
+        for (const [propertyId, ids] of targets) {
+          const selection = sharedSelection(propertyId, ids)
+          if (selection) active[propertyId] = selection
+        }
+        return {
+          key,
+          hierarchy,
+          properties,
+          selectedSummary: displaySelectedFilters(app, active, properties),
+        }
+      })
     },
     propertyFilter,
     get filterCount() {

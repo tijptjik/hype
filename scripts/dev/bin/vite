@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# dev-server keys on basename "vite" and forwards the full argument list.
+set -euo pipefail
+runtime=${XDG_RUNTIME_DIR:?}
+state=.wrangler/state/v3
+if [[ -n ${HYPE_DEV_PERSONA:-} && -n ${HYPE_DEV_STATE:-} ]]; then
+    state=$HYPE_DEV_STATE
+fi
+key=$(realpath -m -- "$state" | sha256sum | cut -d ' ' -f1)
+
+# The next server waiting on each lock takes over when its owner exits.
+# The asset listener is host-wide, whereas independent D1 mirrors have distinct jobs.
+flock -F "$runtime/hype-assets-8790.lock" bash scripts/dev/assets.sh &
+vars=()
+if [[ -f .dev.vars ]]; then vars=(--env-file=.dev.vars); fi
+flock -F "$runtime/hype-divisions-$key.lock" bun "${vars[@]}" scripts/dev/division-queue.ts "$state" &
+exec 7<&0
+"$PWD/node_modules/.bin/vite" "$@" <&7 &
+app=$!
+cleanup() {
+    trap - EXIT INT TERM HUP
+    # Only current children are ours. A helper may already have exited on its own.
+    local pid
+    for pid in $(jobs -pr); do kill -TERM "$pid" 2>/dev/null || true; done
+    wait || true
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM HUP
+wait "$app"
