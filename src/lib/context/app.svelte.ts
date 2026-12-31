@@ -8,6 +8,7 @@ import { SurfaceNavigation, setSurfaceNavigation } from './surfaceNavigation.sve
 import { ResourceViewCtx, setSurfaceCtx } from './resourceView.svelte.js'
 import { CacheCtx } from './cache.svelte.js'
 // RESOURCES
+import { matchesFeatureProperties } from '#lib/client/services/featureQuery.js'
 import { mapResourceProviders } from '#lib/resources/mapProviders.js'
 // NAVIGATION
 import { navigate } from '#lib/navigation/index.js'
@@ -542,8 +543,18 @@ export class AppCtx {
       // Remove offscreen points, disabled layers and excluded divisions before the debounced page has settled.
       const { include, exclude } =
         this.view.divisionCtx.state.filters.feature.neighbourhood
+      // Scope changes invalidate parked markers immediately. Do not re-admit old rows
+      // during the debounce before the new query delivers its first page.
+      const ids = this.view.filters.featureQueryFilters.eventFeatureIds
+      const events = ids ? new Set(ids) : null
+      const properties = this.view.filters.values.feature.properties
       return this.view.resources.featureQueries.map.rows
         .filter(row => this.view.scope.prisms.layer.includes(row.layerId))
+        .filter(
+          row =>
+            (!events || events.has(row.id)) &&
+            matchesFeatureProperties(row, properties),
+        )
         .filter(row => {
           const selected =
             row.divisionMemberships?.filter(member => member.selected) ?? []

@@ -15,6 +15,8 @@ export type FeatureQueryFilters = {
   properties?: Record<string, Record<string, string[] | RangeFilterValue | boolean>>
   /** Stable SaanSeoi IDs at any level, including landform; matches any selected membership. */
   divisionIds?: string[]
+  /** An empty set is a real zero-result event period. */
+  eventFeatureIds?: string[]
   excludeDivisionIds?: string[]
   list?: { userId?: string; listId: 'wishlist' | 'visited' }
   isVisitable?: boolean

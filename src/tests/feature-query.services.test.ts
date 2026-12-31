@@ -1295,3 +1295,24 @@ it.each([false, true])(
     }
   },
 )
+
+it('intersects event membership with divisions, categories and visibility before counting', async () => {
+  const { db } = setup()
+  const query = (eventFeatureIds: string[]) =>
+    queryFeaturePage(
+      db,
+      input({
+        filters: {
+          eventFeatureIds,
+          divisionIds: ['Central'],
+          properties: { layer: { kind: ['cafe'] } },
+        },
+      }),
+      base,
+      hub,
+    )
+  const matched = await query(['a', 'b', 'c', 'd'])
+  expect(matched.data.map(row => row.id)).toEqual(['a'])
+  expect(facetCounts(matched)).toEqual({ Central: 1 })
+  expect((await query([])).totalCount).toBe(0)
+})

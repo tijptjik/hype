@@ -56,6 +56,7 @@ const inputSchema = z.object({
         )
         .optional(),
       divisionIds: strings.optional(),
+      eventFeatureIds: z.array(z.string().min(1).max(200)).max(10000).optional(),
       excludeDivisionIds: strings.optional(),
       list: z
         .object({

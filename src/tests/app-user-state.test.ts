@@ -399,6 +399,15 @@ describe('AppCtx user updates', () => {
     ] as unknown as FeatureFromCollection[]
     vi.spyOn(app.view.resources.featureQueries.map, 'rows', 'get').mockReturnValue(rows)
     expect(app.getVisibleFeatures()).toHaveLength(3)
+    // The previous query may still hold every point while a filter refresh is pending.
+    app.view.filters.featureQueryFilters.eventFeatureIds = []
+    expect(app.getVisibleFeatures()).toEqual([])
+    app.view.filters.featureQueryFilters.eventFeatureIds = ['inside']
+    expect(app.getVisibleFeatures().map(row => row.id)).toEqual(['inside'])
+    app.view.filters.values.feature.properties = { overlay: { country: ['uk'] } }
+    expect(app.getVisibleFeatures()).toEqual([])
+    app.view.filters.values.feature.properties = {}
+    delete app.view.filters.featureQueryFilters.eventFeatureIds
     include.add('district')
     expect(app.getVisibleFeatures().map(row => row.id)).toEqual(['inside'])
     include.clear()

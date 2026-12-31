@@ -851,3 +851,11 @@ it.each([
   expect(results.rows.map(entry => entry.id)).toEqual(['current'])
   expect(results.loading).toBe(false)
 })
+
+it('narrows retained markers to event matches including an empty result', () => {
+  const matches = (eventFeatureIds: string[]) =>
+    matchesFeatureQuery(row('a'), { ...input, filters: { eventFeatureIds } })
+  expect(matches(['a'])).toBe(true)
+  expect(matches(['b'])).toBe(false)
+  expect(matches([])).toBe(false)
+})

@@ -8,6 +8,7 @@ import Header from '#lib/bits/patterns/panels/components/common/Header.svelte'
 import Info from '#lib/bits/patterns/panels/components/info/Filters.svelte'
 import Reset from '#lib/bits/patterns/panels/components/controls/Reset.svelte'
 import Divisions from '#lib/bits/patterns/panels/sections/divisions/DivisionsSection.svelte'
+import Events from '#lib/bits/patterns/panels/sections/events/EventsSection.svelte'
 import Categories from '#lib/bits/patterns/panels/sections/categories/CategoriesSection.svelte'
 // CONTEXT
 
@@ -16,6 +17,7 @@ import { Panel as PanelType, PanelSide } from '#lib/enums.js'
 // TYPES
 import type { PanelProps } from '#lib/bits/patterns/panels/panel.types.js'
 import type { usePanelShellModel } from '#lib/adapters/panels/usePanelShellModel.svelte.js'
+import type { useEventPeriod } from '#lib/adapters/panels/useEventPeriod.svelte.js'
 import type { FilterPanelModel } from '#lib/adapters/panels/useFilterPanelModel.svelte.js'
 
 // CONTEXT
@@ -23,7 +25,9 @@ import type { FilterPanelModel } from '#lib/adapters/panels/useFilterPanelModel.
 let {
   shell,
   model,
+  events,
 }: {
+  events?: ReturnType<typeof useEventPeriod>
   shell: ReturnType<typeof usePanelShellModel>
   model: FilterPanelModel
 } = $props()
@@ -63,9 +67,19 @@ const panelProps = $derived(shell.panel)
     <div class="flex max-h-[40vh] min-h-0 shrink-0 grow flex-col">
       <Divisions {model} {...panelProps} />
     </div>
+    {#if events?.available}
+      <Events {events} {...panelProps} />
+    {/if}
     <div class="flex min-h-0 shrink-0 flex-col">
       <Categories {model} {...panelProps} />
     </div>
   </div>
-  <Reset text={model.resetText} active={model.hasActiveFilters} onReset={model.reset} />
+  <Reset
+    text={events?.active ? m.filters__reset() : model.resetText}
+    active={model.hasActiveFilters || !!events?.active}
+    onReset={() => {
+      events?.clear(false)
+      model.reset()
+    }}
+  />
 </Panel>

@@ -2,6 +2,7 @@
 // ADAPTERS
 import { useProfilePanelModel } from '#lib/adapters/panels/useProfilePanelModel.svelte.js'
 import { useSavedFeatureListModel } from '#lib/adapters/panels/useSavedFeatureListModel.svelte.js'
+import { useEventPeriod } from '#lib/adapters/panels/useEventPeriod.svelte.js'
 import { useFilterPanelModel } from '#lib/adapters/panels/useFilterPanelModel.svelte.js'
 import { usePanelShellModel } from '#lib/adapters/panels/usePanelShellModel.svelte.js'
 import { useSettingsPanelModel } from '#lib/adapters/panels/useSettingsPanelModel.svelte.js'
@@ -206,6 +207,11 @@ const starsModel = {
   },
 }
 
+const events = useEventPeriod(
+  appCtx,
+  () => dataReady && filtersShell.open,
+  appCtx.zoomToFilteredFeatures,
+)
 const filtersModel = useFilterPanelModel(
   appCtx.view,
   omniCtx,
@@ -713,7 +719,7 @@ $effect(() => {
         load={publicPanelModules.filters}
       >
         {#snippet children(Filters)}
-          <Filters shell={filtersShell} model={filtersModel} />
+          <Filters shell={filtersShell} model={filtersModel} {events} />
         {/snippet}
       </DeferredPanel>
       <DeferredPanel

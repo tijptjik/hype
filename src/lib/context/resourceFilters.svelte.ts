@@ -273,6 +273,7 @@ export class ResourceFilters {
   }
 
   resetFilters = (): void => {
+    delete this.featureQueryFilters.eventFeatureIds
     this.values = {
       organisation: { text: '', properties: {} },
       project: { text: '', properties: {} },

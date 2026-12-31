@@ -364,6 +364,12 @@ export function buildFeatureQueryConditions(
     )`)
   }
 
+  // Event membership only narrows the independently authorised query.
+  if (filters?.eventFeatureIds)
+    conditions.push(
+      sql`${feature.id} in (select value from json_each(${JSON.stringify(filters.eventFeatureIds)}))`,
+    )
+
   // Membership lookup uses one JSON bind and never doubles features across selected ancestors.
   if (filters?.divisionIds?.length)
     conditions.push(sql`${feature.id} in (
@@ -399,6 +405,7 @@ export function buildFeatureRollupConditions(
     input.q ||
     input.spatial ||
     input.filters?.list ||
+    input.filters?.eventFeatureIds ||
     input.filters?.divisionIds?.length ||
     serializeActivePropertyFilters(input.filters?.properties)
   )

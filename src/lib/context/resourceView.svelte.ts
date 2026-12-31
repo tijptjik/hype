@@ -1832,11 +1832,14 @@ export class ResourceViewCtx {
     }
 
     const activeLayerIds = new Set(this.scope.prisms.layer)
+    const matches = this.filters.featureQueryFilters.eventFeatureIds
+    const eventIds = matches ? new Set(matches) : null
     return Array.from(
       new Set(this.featuresForNeighbourhoods).intersection(
         new Set(this.featuresForProperties),
       ),
     ).filter(featureId => {
+      if (eventIds && !eventIds.has(featureId)) return false
       const layerId = this.features.get(featureId)?.layerId
       return layerId !== undefined && activeLayerIds.has(layerId)
     })
