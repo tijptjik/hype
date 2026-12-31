@@ -1,7 +1,7 @@
 <script lang="ts">
 import { paintedIndoorUnits, exposedIndoorUnits } from '#lib/indoor/exposure.js'
 // SVELTE
-import { onDestroy, untrack } from 'svelte'
+import { onDestroy, untrack, type Snippet } from 'svelte'
 import { fade } from 'svelte/transition'
 import { prefersReducedMotion } from 'svelte/motion'
 // DATA
@@ -28,13 +28,19 @@ import { stationProjection } from '#lib/indoor/scene.js'
 import { connectionCandidates, stairTreads } from '#lib/indoor/spatial.js'
 import type { GalleryCamera } from '#lib/indoor/galleryCamera.svelte.js'
 import type { StationState } from '#lib/indoor/station.svelte.js'
+import type { RegisteredPlan } from '#lib/indoor/artwork.js'
+import type { StationProjection } from '#lib/indoor/scene.js'
 let {
+  plans,
+  details,
   station,
   data,
   onSelect,
   allowSelection = true,
   galleryCamera,
 }: {
+  plans?: Record<string, RegisteredPlan>
+  details?: Snippet<[string, StationProjection]>
   station: StationState
   data: IndoorData
   onSelect: () => void
@@ -126,6 +132,11 @@ const box = $derived(targetProjection.box(focused))
 // Leave room at the map edge for labels beside their individual floors.
 const labelGutter = $derived(station.exploded ? Math.max(60, box[2] * 0.35) : 18)
 const fittedView = $derived.by(() => {
+  if (plans) {
+    const pad = station.selected ? 6 : 3,
+      left = station.exploded ? 10 : pad
+    return [box[0] - left, box[1] - pad, box[2] + left + pad, box[3] + 2 * pad]
+  }
   const bounds = [
     box[0] - labelGutter,
     box[1] - 24,
@@ -594,8 +605,8 @@ function move(event: PointerEvent): void {
       return
     }
     if (zoom > MIN_PLAN_ZOOM) pinchCanExplode = false
-    // A flat plan has no 3D rotation gesture; reserve two-finger twist for buildings.
-    if (station.exploded)
+    // Registered plans also support twist while inspecting a single level.
+    if (station.exploded || plans)
       station.bearing =
         pinch.bearing +
         ((Math.atan2(b.y - a.y, b.x - a.x) - pinch.angle) * 180) / Math.PI
@@ -849,6 +860,7 @@ function chooseFloor(id: string): void {
           {reliefs}
           {connections}
           artworkOpacity={station.artworkOpacity}
+          registeredPlan={plans?.[id]}
           artwork={data.coordinateSpace === 'image-pixels' &&
           value(level.properties, 'image_url') &&
           Number(level.properties.image_width) > 0 &&
@@ -890,6 +902,7 @@ function chooseFloor(id: string): void {
             onSelect()
           }}
         />
+        {@render details?.(id, projection)}
       </g>
     {/each}
     <g opacity={1 - station.arrival}>

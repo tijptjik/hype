@@ -4,8 +4,12 @@ Open [Wyndham Social](http://hype.localhost/indoor/33-wyndham-street) on the Hyp
 development server. Use Plan, 3D, Both floors or Site. Selecting a coloured room updates
 the shareable query, for example
 [27/F Studio](http://hype.localhost/indoor/33-wyndham-street?area=social-studio&view=3d).
-The dedicated route uses the shared IndoorData collections, place directory, level
-picker options and station projection. It does not register a published premises map,
+The route loads a draft into the same StationScene and StationCameraControls used by MTR
+and TKO Plaza. Drag to pan a single floor, right-drag to orbit and scroll to zoom. On
+touchscreens pinch and twist. In Both floors, drag to orbit or Shift-drag to pan. The
+Brochure overlay switch and opacity slider operate on the sheet for each visible level.
+Three geographic corners register each image to the moving floor. The images come from
+the development server only. The preview does not register a published premises map,
 assign Features to Areas or write to Location records.
 
 ## Registration
@@ -26,8 +30,8 @@ retain the name LKF Tower. Use podium 3402615728P20060312 for G/F and tower
 3402715727T20050430 for 27/F. The source lists 6 podium and 23 tower storeys. The 27/F
 label comes from the venue. Neither storey count establishes its elevation. Only those
 two plates are drawn. The nominal 94.5 m offset assumes 27 × 3.5 m, with no correction
-for skipped floor numbers. The exploded view compresses this to 16 projection units.
-Wall relief is a 1.25 m cutaway. The grid denotes unknown space.
+for skipped floor numbers. The exploded view compresses this to 25 projection units by
+default. Wall relief is a 1.25 m cutaway. Untraced space remains blank.
 
 The street lines are from the Hype Hong Kong local basemap tile 15/26774/14302 (©
 OpenStreetMap contributors, [ODbL](https://www.openstreetmap.org/copyright)). The

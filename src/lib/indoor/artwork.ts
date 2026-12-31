@@ -1,5 +1,12 @@
 // TYPES
 import type { Place } from './model'
+import type { Point } from './scene'
+/** Top left, top right and bottom left in the same coordinate system as the floor. */
+export type RegisteredPlan = {
+  src: string
+  frame: [Point, Point, Point]
+  clip?: string
+}
 export type ShopArtwork = {
   src: string
   aspect: number

@@ -7,15 +7,19 @@ import RotateCcwIcon from 'virtual:icons/proicons/arrow-counterclockwise'
 import type { StationState } from '#lib/indoor/station.svelte.js'
 // STYLES
 import { sliderClasses } from './StationCameraControls.styles'
-let { station, comparison = false }: { station: StationState; comparison?: boolean } =
-  $props()
+let {
+  station,
+  comparison = false,
+  planBearing,
+}: { station: StationState; comparison?: boolean; planBearing?: number } = $props()
 // Match the compass heading while keeping the scene's clockwise rotation convention.
 const rotationHeading = $derived(((-station.bearing % 360) + 360) % 360)
 </script>
 <div class="grid w-60 max-w-full gap-3 text-sm" oninput={() => station.stopFly()}>
-  {#if !comparison &&
-    station.data?.coordinateSpace === 'image-pixels' &&
-    station.data.level_polygon.features.some(level => level.properties.image_url)}
+  {#if planBearing !== undefined ||
+    (!comparison &&
+      station.data?.coordinateSpace === 'image-pixels' &&
+      station.data.level_polygon.features.some(level => level.properties.image_url))}
     <label class="grid min-w-0 gap-1">
       Original plan opacity · {Math.round(station.artworkOpacity * 100)}%
       <input
@@ -94,7 +98,8 @@ const rotationHeading = $derived(((-station.bearing % 360) + 360) % 360)
       onclick={() => {
         station.stopFly()
         station.clearRoute()
-        station.bearing = station.data?.coordinateSpace === 'image-pixels' ? 0 : -115
+        station.bearing =
+          planBearing ?? (station.data?.coordinateSpace === 'image-pixels' ? 0 : -115)
         station.tilt = 60
         station.planTilt = 0
         station.spacing = 25
@@ -105,7 +110,7 @@ const rotationHeading = $derived(((-station.bearing % 360) + 360) % 360)
       <RotateCcwIcon class="size-4" aria-hidden="true" />
       Reset
     </button>
-    {#if !comparison}
+    {#if !comparison && planBearing === undefined}
       <button
         class="text-primary inline-flex items-center gap-1.5 aria-[pressed=false]:opacity-50"
         type="button"

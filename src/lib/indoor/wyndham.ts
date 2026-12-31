@@ -77,7 +77,7 @@ export const footprints: Record<Floor, Point[]> = {
  * @param y Vertical coordinate in the 720px reference.
  * @returns Local metres.
  */
-function trace(floor: Floor, x: number, y: number): Point {
+export function trace(floor: Floor, x: number, y: number): Point {
   const ground = floor === 'G'
   return [
     registration.lift[0] + ((x - (ground ? 482 : 378)) * registration.liftPitch) / 61.5,
@@ -361,7 +361,12 @@ export function wyndhamData(fit: Fit = registration): IndoorData {
         polygon(shape, {
           ...common,
           unit_id: `${floor}-${name.toLowerCase()}`,
-          unit_name_en: name,
+          unit_name_en:
+            name === 'Entrance'
+              ? 'Wyndham Street entry'
+              : name === 'Lobby'
+                ? 'Lift lobby'
+                : name,
           unit_category: 'walkway',
         }),
       )
@@ -521,3 +526,15 @@ export function relief(
 }
 export const data = wyndhamData()
 export const directory = places(data).filter(p => p.markerFeature)
+
+/** Register the page's top left, top right and bottom left in geographic space.
+ * @param floor Brochure level.
+ * @returns Affine frame for a unit image.
+ */
+export function planFrame(floor: Floor): [Point, Point, Point] {
+  return [
+    toWorld(trace(floor, 0, 0)),
+    toWorld(trace(floor, 720, 0)),
+    toWorld(trace(floor, 0, 510)),
+  ]
+}
