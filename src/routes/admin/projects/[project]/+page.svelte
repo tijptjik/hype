@@ -2709,8 +2709,26 @@ $effect(() => {
           adminCtx.setFacet(nextFacet, nextRef, FirstClassResource.project)
         })
       },
-      load: refreshProject,
-      commit: commitSettledProjectState,
+      load: async ref => {
+        // Codes take precedence. Only a missing code permits a second authorized lookup.
+        const result = await refreshProject(ref)
+        if (result?.data || ref === NEW_REF) return result
+        return (await getProject({
+          ref,
+          refKey: 'id',
+          meta: { ...adminCtx.view.resources.queryMeta, profile: 'admin' },
+        })) as ProjectGetState
+      },
+      commit: result => {
+        // Redirect only after the controller confirms this route and permission scope are current.
+        if (result?.data?.id === ref && result.data.code && result.data.code !== ref) {
+          const url = new URL(page.url.href)
+          url.pathname = `/admin/projects/${encodeURIComponent(result.data.code)}`
+          void goto(url, { replaceState: true })
+          return
+        }
+        commitSettledProjectState(result)
+      },
     }),
   )
 })
