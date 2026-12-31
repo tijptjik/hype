@@ -1,5 +1,9 @@
 import { expect, it } from 'vitest'
-import { matchingEventFeatures } from '#lib/events/mapWindow.js'
+import {
+  eventBounds,
+  eventInterval,
+  matchingEventFeatures,
+} from '#lib/events/mapWindow.js'
 
 it('matches direct and repeated slots in Hong Kong time without filling gaps', () => {
   const local = (clock: string) => '2027-02-20T' + clock
@@ -41,4 +45,37 @@ it('matches a direct listing or any act at its actual venue, excluding gaps', as
     ),
   ).toEqual(['direct'])
   expect(matchingListings(rows, { from: '', to: '' })).toHaveLength(2)
+})
+
+it('uses inclusive HKT dates for all-day events and restores the exclusive end', () => {
+  const start = Date.parse('2028-02-28T16:00Z') / 1000
+  const row = { start, end: start + 86400, dateOnly: true }
+  const bounds = eventBounds([row])
+  expect(bounds).toEqual({ from: '2028-02-29', to: '2028-02-29', timed: false })
+  expect(eventInterval(bounds)).toEqual({
+    from: '2028-02-29T00:00',
+    to: '2028-03-01T00:00',
+  })
+  expect(eventBounds([row, { ...row, end: start + 172800 }]).to).toBe('2028-03-01')
+})
+
+it('retains minute precision for timed and mixed programmes', () => {
+  const start = Date.parse('2027-02-20T10:00Z') / 1000
+  const slot = { start, end: start + 15000 }
+  expect(eventBounds([])).toEqual({ from: '', to: '', timed: false })
+  expect(eventBounds([slot])).toEqual({
+    from: '2027-02-20T18:00',
+    to: '2027-02-20T22:10',
+    timed: true,
+  })
+  const mixed = eventBounds([
+    slot,
+    { start: start + 21600, end: start + 108000, dateOnly: true },
+  ])
+  expect(mixed).toEqual({
+    from: '2027-02-20T18:00',
+    to: '2027-02-22T00:00',
+    timed: true,
+  })
+  expect(eventInterval(mixed)).toEqual(mixed)
 })

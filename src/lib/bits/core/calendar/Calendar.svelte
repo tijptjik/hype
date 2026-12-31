@@ -8,12 +8,14 @@ import ChevronLeft from 'virtual:icons/proicons/chevron-left'
 import ChevronRight from 'virtual:icons/proicons/chevron-right'
 let {
   value = '',
+  navigation,
   initialMonth,
   min,
   max,
   onChange,
 }: {
   value?: string
+  navigation?: { locale: string; previous: string; next: string }
   initialMonth?: string
   min?: string
   max?: string
@@ -34,6 +36,7 @@ const parsed = $derived.by(() => {
 })
 </script>
 <Calendar.Root
+  locale={navigation?.locale}
   type="single"
   value={parsed}
   placeholder={initialMonth ? (parsed ?? parseDate(initialMonth)) : undefined}
@@ -48,21 +51,25 @@ const parsed = $derived.by(() => {
   {#snippet children({ months, weekdays })}
     <Calendar.Header class="mb-3 flex items-center gap-2">
       <Calendar.PrevButton
-        aria-label="Previous month"
+        aria-label={navigation?.previous ?? 'Previous month'}
         class="hover:bg-primary/10 flex size-8 items-center justify-center rounded disabled:opacity-30"
         ><ChevronLeft class="size-4" /></Calendar.PrevButton
       >
-      <Calendar.MonthSelect
-        aria-label="Month"
-        class="border-border bg-panel min-w-0 flex-1 rounded border p-1 text-sm"
-      />
-      <Calendar.YearSelect
-        {years}
-        aria-label="Year"
-        class="border-border bg-panel rounded border p-1 text-sm"
-      />
+      {#if navigation}
+        <Calendar.Heading class="flex-1 text-center text-sm font-semibold" />
+      {:else}
+        <Calendar.MonthSelect
+          aria-label="Month"
+          class="border-border bg-panel min-w-0 flex-1 rounded border p-1 text-sm"
+        />
+        <Calendar.YearSelect
+          {years}
+          aria-label="Year"
+          class="border-border bg-panel rounded border p-1 text-sm"
+        />
+      {/if}
       <Calendar.NextButton
-        aria-label="Next month"
+        aria-label={navigation?.next ?? 'Next month'}
         class="hover:bg-primary/10 flex size-8 items-center justify-center rounded disabled:opacity-30"
         ><ChevronRight class="size-4" /></Calendar.NextButton
       >

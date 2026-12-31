@@ -5,6 +5,8 @@ import { getMapEventWindows, getMapListings } from '#lib/api/mapEvents.remote.js
 import { runRemoteQuery } from '#lib/remote/index.js'
 // EVENTS
 import {
+  eventBounds,
+  eventInterval,
   listingLayers,
   matchingListings,
   type ListingWindow,
@@ -19,21 +21,32 @@ import type { AppCtx } from '#lib/context/app.svelte.js'
  * Keep event availability independent of the map viewport and the selected period.
  * @param context - Public map context.
  * @param open - Whether the Filters panel is showing.
- * @param fit - Fit the complete filtered result after a deliberate change.
+ * @param fitResults - Fit the complete filtered result after a deliberate change.
  * @returns Period controls for event-bearing layers.
  */
-export function useEventPeriod(context: AppCtx, open: () => boolean, fit: () => void) {
+export function useEventPeriod(
+  context: AppCtx,
+  open: () => boolean,
+  fitResults: () => void,
+) {
   const app = context.view
   let listings = $state.raw<ListingWindow[]>([])
   let applied = $state.raw<EventPeriod>({ from: '', to: '' })
   let windows = $state.raw<EventWindow[]>([])
   let period = $state<EventPeriod>({ from: '', to: '' })
+  const bounds = $derived(eventBounds([...windows, ...listings]))
+  const display = $derived(period.from ? period : bounds)
   const invalid = $derived(
-    Boolean(period.from && period.to && period.from >= period.to),
+    Boolean(
+      display.from &&
+        (bounds.timed ? display.from >= display.to : display.from > display.to),
+    ),
   )
   const scope = $derived(
     JSON.stringify([app.getRoleScopeQueryKey(), app.scope.prisms.layer]),
   )
+  let listingsLoaded = $state('')
+  let windowsFailed = $state(false)
   let loaded = $state('')
   const active = $derived(app.filters.featureQueryFilters.eventFeatureIds !== undefined)
 
@@ -41,6 +54,8 @@ export function useEventPeriod(context: AppCtx, open: () => boolean, fit: () => 
   $effect(() => {
     void scope
     untrack(() => {
+      listingsLoaded = ''
+      windowsFailed = false
       loaded = ''
       windows = []
       listings = []
@@ -51,7 +66,10 @@ export function useEventPeriod(context: AppCtx, open: () => boolean, fit: () => 
   $effect(() => {
     const key = scope
     const layers = listingLayers.filter(id => app.scope.prisms.layer.includes(id))
-    if (!layers.length) return
+    if (!layers.length) {
+      listingsLoaded = key
+      return
+    }
     let cancelled = false
     void runRemoteQuery(getMapListings({ layers }))
       .then(rows => {
@@ -59,6 +77,9 @@ export function useEventPeriod(context: AppCtx, open: () => boolean, fit: () => 
       })
       .catch(error => {
         if (!cancelled) console.error('[FiltersPanel] Public listings failed', error)
+      })
+      .finally(() => {
+        if (!cancelled && key === scope) listingsLoaded = key
       })
     return () => {
       cancelled = true
@@ -106,7 +127,10 @@ export function useEventPeriod(context: AppCtx, open: () => boolean, fit: () => 
         loaded = key
       })
       .catch(error => {
-        if (!cancelled) console.error('[FiltersPanel] Event availability failed', error)
+        if (!cancelled) {
+          windowsFailed = true
+          console.error('[FiltersPanel] Event availability failed', error)
+        }
       })
     return () => {
       cancelled = true
@@ -118,12 +142,16 @@ export function useEventPeriod(context: AppCtx, open: () => boolean, fit: () => 
     period = { from: '', to: '' }
     applied = { from: '', to: '' }
     delete app.filters.featureQueryFilters.eventFeatureIds
-    if (refit) fit()
+    if (refit) fitResults()
   }
 
   return {
     get available() {
-      return windows.length > 0 || listings.length > 0
+      return (
+        listingsLoaded === scope &&
+        (loaded === scope || windowsFailed) &&
+        Boolean(bounds.from)
+      )
     },
     get active() {
       return active
@@ -132,33 +160,24 @@ export function useEventPeriod(context: AppCtx, open: () => boolean, fit: () => 
       return invalid
     },
     get from() {
-      return period.from
+      return display.from
     },
     get to() {
-      return period.to
+      return display.to
     },
     get bounds() {
-      let start = Infinity,
-        end = -Infinity
-      for (const row of [...windows, ...listings]) {
-        start = Math.min(start, row.start)
-        end = Math.max(end, row.end)
-      }
-      const minute = (seconds: number) =>
-        new Date((seconds + 28800) * 1000).toISOString().slice(0, 16)
-      return windows.length || listings.length
-        ? { from: minute(start), to: minute(end) }
-        : { from: '', to: '' }
+      return bounds
     },
     clear,
     set(next: EventPeriod) {
+      if (next.from === bounds.from && next.to === bounds.to) return clear()
       period = next
       if (invalid) return
-      applied = next
-      const ids = matchingEventFeatures(windows, next)
+      applied = eventInterval(next)
+      const ids = matchingEventFeatures(windows, applied)
       if (ids) app.filters.featureQueryFilters.eventFeatureIds = ids
       else delete app.filters.featureQueryFilters.eventFeatureIds
-      fit()
+      fitResults()
     },
   }
 }

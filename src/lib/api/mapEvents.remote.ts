@@ -69,6 +69,10 @@ export const getMapEventWindows = guardedBatchQuery(
       return db
         .selectDistinct({
           featureId: feature.id,
+          dateOnly:
+            sql<boolean>`coalesce(json_extract(e.content,'$.dateOnly'),0)`.mapWith(
+              Boolean,
+            ),
           start: sql<number>`i.startUtc`,
           end: sql<number>`i.endUtc`,
         })
@@ -106,6 +110,10 @@ export const getMapListings = guardedBatchQuery(
           name: sql<string>`v.name`,
           lng: sql<number>`v.lng`,
           lat: sql<number>`v.lat`,
+          dateOnly:
+            sql<boolean>`coalesce(json_extract(e.content,'$.dateOnly'),0)`.mapWith(
+              Boolean,
+            ),
           start: sql<number>`i.startUtc`,
           end: sql<number>`i.endUtc`,
         })

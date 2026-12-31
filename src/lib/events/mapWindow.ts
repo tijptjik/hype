@@ -1,4 +1,9 @@
-export type EventWindow = { featureId: string; start: number; end: number }
+export type EventWindow = {
+  featureId: string
+  dateOnly?: boolean
+  start: number
+  end: number
+}
 export type EventPeriod = { from: string; to: string }
 
 /**
@@ -32,6 +37,7 @@ function overlaps(
 export const listingLayers = ['hypeNight001', 'hypeArts0001']
 export type ListingWindow = {
   id: string
+  dateOnly?: boolean
   venue: string
   name: string
   lng: number
@@ -55,4 +61,34 @@ export function matchingListings(
     if (overlaps(slot, period)) active.set(JSON.stringify([slot.id, slot.venue]), slot)
   }
   return [...active.values()]
+}
+
+/**
+ * @param rows - All selected Feature and listing occurrences.
+ * @returns HKT picker defaults with inclusive dates for all-day programmes.
+ */
+export function eventBounds(
+  rows: Pick<EventWindow, 'start' | 'end' | 'dateOnly'>[],
+): EventPeriod & { timed: boolean } {
+  const timed = rows.some(row => !row.dateOnly)
+  if (!rows.length) return { from: '', to: '', timed }
+  let start = Infinity,
+    end = -Infinity
+  for (const row of rows) {
+    start = Math.min(start, row.start)
+    end = Math.max(end, row.end)
+  }
+  const local = (seconds: number) =>
+    new Date((seconds + 28800) * 1000).toISOString().slice(0, timed ? 16 : 10)
+  return { from: local(start), to: local(timed ? end : end - 1), timed }
+}
+
+/**
+ * @param value - Picker values in HKT, including the last displayed day.
+ * @returns A half-open period for matching actual occurrences.
+ */
+export function eventInterval(value: EventPeriod): EventPeriod {
+  if (value.to.length !== 10) return value
+  const tomorrow = new Date(Date.parse(value.to + 'T00:00Z') + 86400000)
+  return { from: value.from + 'T00:00', to: tomorrow.toISOString().slice(0, 16) }
 }
