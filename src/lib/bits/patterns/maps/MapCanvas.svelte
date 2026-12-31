@@ -1149,9 +1149,11 @@ $effect(() => {
           {...{
             position: 'bottom-right',
             positionOptions: {
-              timeout: 5000,
-              enableHighAccuracy: true,
-              maximumAge: 0,
+              // Allow laptop network fixes while retaining precise mobile tracking.
+              timeout: 15000,
+              enableHighAccuracy:
+                browser && window.matchMedia('(pointer: coarse)').matches,
+              maximumAge: 15000,
             },
             trackUserLocation: true,
             showUserLocation: true,
