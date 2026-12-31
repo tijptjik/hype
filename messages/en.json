@@ -37,7 +37,7 @@
   "translation_hub_english": "Translate from English",
   "translation_hub_missing": "Some translations are missing. Suggested translations are provided in the highlighted fields. Translate the remaining empty fields, review the suggestions, then accept all.",
   "translation_hub_title": "Missing translations",
-  "translation_hub_skip": "Continue without accepting",
+  "translation_hub_skip": "Continue without translation",
   "translation_hub_or": "OR",
   "translation_hub_accept_available": "Accept available AI translations",
   "translation_hub_ready": "Suggestions ready to review.",

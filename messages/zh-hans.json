@@ -37,7 +37,7 @@
   "translation_hub_english": "从英文翻译",
   "translation_hub_missing": "部分翻译尚未填写。高亮字段中已提供建议翻译。请翻译其余空白字段，查看建议后再全部接受。",
   "translation_hub_title": "缺少翻译",
-  "translation_hub_skip": "继续而不接受",
+  "translation_hub_skip": "跳过翻译并继续",
   "translation_hub_or": "或",
   "translation_hub_accept_available": "接受现有 AI 翻译",
   "translation_hub_ready": "翻译建议已准备好，请检查。",

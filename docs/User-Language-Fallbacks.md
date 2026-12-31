@@ -141,7 +141,7 @@ Existing generated values remain ordinary fields, without missing-value outlines
 accept/reject controls. Only new suggestions for empty values need review. Legacy AI
 origin is preserved without inventing unknown source or provider metadata. Accepting
 available suggestions keeps unresolved fields on the current tab; only a fully resolved
-tab advances automatically. “Continue without accepting” explicitly skips the current
+tab advances automatically. “Continue without translation” explicitly skips the current
 tab without confirming its generated values.
 
 Acceptance and human verification are separate. Accepting unchanged AI text publishes it

@@ -54,8 +54,8 @@ test('Project ID links preserve Fields and translation review retains new proper
   await expect(tabs.getByRole('button', { name: /^Profile/ })).toBeVisible()
   await expect(tabs.getByRole('button', { name: /^Fields/ })).toBeVisible()
   // Each missing tab requires its own decision before the original save resumes.
-  await button('Continue without accepting').click()
-  await button('Continue without accepting').click()
+  await button('Continue without translation').click()
+  await button('Continue without translation').click()
   await expect(button('Edit')).toBeVisible({ timeout: 20000 })
   for (const url of [canonical.href, alias]) {
     await page.goto(url)

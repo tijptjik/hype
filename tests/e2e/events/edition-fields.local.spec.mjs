@@ -33,7 +33,7 @@ test('ELN edition fields and title-only reading names', async ({ page }) => {
   for (let i = 0; i < 5; i++) {
     await page.waitForTimeout(1000)
     if (await button('Edit').isVisible()) break
-    const skip = page.getByRole('button', { name: 'Continue without accepting' })
+    const skip = page.getByRole('button', { name: 'Continue without translation' })
     if (await skip.isVisible()) await skip.click()
   }
   await expect(button('Edit')).toBeVisible({ timeout: 10000 })

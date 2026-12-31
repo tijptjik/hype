@@ -25,7 +25,7 @@ try {
   const code = process.argv[2] || `identicon-check-${Date.now()}`
   const name = `Identicon check ${code.replace('identicon-check-', '')}`
   const skip = page.getByRole('button', {
-    name: 'Continue without accepting',
+    name: 'Continue without translation',
     exact: true,
   })
   if (!process.argv[2]) {

@@ -56,7 +56,7 @@ test('new event links existing and newly created features on its detail page', a
   await title.fill(name)
   await title.blur()
   await page.getByRole('button', { name: 'Save', exact: true }).click()
-  await page.getByRole('button', { name: 'Continue without accepting' }).click()
+  await page.getByRole('button', { name: 'Continue without translation' }).click()
   await expect(page).toHaveURL(
     /\/admin\/events\/new\?.*feature=eln2027BookCZ&feature=/,
     { timeout: 15000 },

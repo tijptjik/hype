@@ -69,7 +69,9 @@ try {
       if ((await outlines.count()) !== 2)
         throw Error('Missing catalogue names were not highlighted')
       if (action === 'skip') {
-        await dialog.getByRole('button', { name: 'Continue without accepting' }).click()
+        await dialog
+          .getByRole('button', { name: 'Continue without translation' })
+          .click()
       } else {
         await dialog.getByRole('button', { name: 'Translate from English' }).click()
         await dialog.getByRole('button', { name: 'Accept all and continue' }).click()
