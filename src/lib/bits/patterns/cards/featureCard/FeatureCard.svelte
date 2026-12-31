@@ -1,4 +1,7 @@
 <script lang="ts">
+// BOOK READINGS
+import BookReadingContent from './components/BookReadingContent.svelte'
+import type { ReadingCredit } from '#lib/features/bookReadings.js'
 // BREADLINE
 import BreadlineCardContent from './components/BreadlineCardContent.svelte'
 import OrganisationOnboarding from '#lib/bits/patterns/organisationUsers/OrganisationOnboarding.svelte'
@@ -46,6 +49,10 @@ type FeatureCardProps = {
 
 let { feature, cardType = 'standard', breadlineRun }: FeatureCardProps = $props()
 
+let portrait = $state.raw<ReadingCredit | null>(null)
+const isReading = $derived(
+  cardType === 'book-readings' && feature.featureType === 'reading',
+)
 const cardCtx = getCardCtx()
 const omniCtx = getOmniCtx()
 // HMR can temporarily remount this subtree before the root layout context is
@@ -58,6 +65,11 @@ const responsiveCtx = (() => {
   }
 })()
 const surfaceLayout = getSurfaceLayoutCtx() ?? new SurfaceLayout(responsiveCtx)
+const readingId = $derived(isReading ? feature.id : null)
+$effect(() => {
+  void readingId
+  portrait = null
+})
 const mode = $derived(cardCtx.state.mode)
 const isPortalBand = $derived(cardType === 'portal-band' && cardCtx.isDisplayMode)
 const responsiveWidth = $derived(
@@ -77,7 +89,9 @@ const layout = $derived(
 const preferredViewerMinHeightPx = $derived(
   cardCtx.isDisplayMode && responsiveWidth < 768 && !cardCtx.shareTarget
     ? Math.min(layout.viewerMinHeightPx, 200)
-    : layout.viewerMinHeightPx,
+    : isReading && !cardCtx.shareTarget
+      ? Math.min(layout.viewerMinHeightPx, 260)
+      : layout.viewerMinHeightPx,
 )
 let viewerFitReductionPx = $state(0)
 const viewerMinHeightPx = $derived(preferredViewerMinHeightPx - viewerFitReductionPx)
@@ -412,6 +426,9 @@ $effect(() => {
         class="pointer-events-none flex min-h-0 w-full shrink-0 flex-col items-stretch"
       >
         <FeatureCardViewerContent
+          reading={isReading}
+          portrait={isReading ? portrait : null}
+          onReturn={() => (portrait = null)}
           showImagePips={isPortalBand}
           scrollable={containerScrollable}
           minHeightPx={viewerMinHeightPx}
@@ -458,7 +475,18 @@ $effect(() => {
             ></div>
           </div>
           <div bind:this={contentShellElement}>
-            {#if cardType === 'breadline'}
+            {#if isReading}
+              {#key feature.id}
+                <BookReadingContent
+                  {feature}
+                  {portrait}
+                  onSelect={credit => {
+                    portrait = credit
+                    viewport?.scrollTo({ top: 0, behavior: 'instant' })
+                  }}
+                />
+              {/key}
+            {:else if cardType === 'breadline'}
               <BreadlineCardContent {feature} run={breadlineRun} />
             {:else}
               <FeatureCardContent

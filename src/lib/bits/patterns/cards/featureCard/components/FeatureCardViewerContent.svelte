@@ -1,6 +1,7 @@
 <script lang="ts">
 import { useImageEditorGalleryModel } from '#lib/adapters/image/index.js'
-import { getLocaleKey } from '#lib/i18n.js'
+import type { ReadingCredit } from '#lib/features/bookReadings.js'
+import { getLocaleKey, m } from '#lib/i18n.js'
 import { isSupportedUploadImageContentType } from '#lib/images/accept.js'
 import { galleryText } from '#lib/images/galleryText.js'
 import { getURLfromImage } from '#lib/client/services/image.js'
@@ -24,6 +25,9 @@ let lockedViewerHeight = $state<number | null>(null)
 let viewerRoot = $state<HTMLDivElement | null>(null)
 
 let {
+  reading = false,
+  portrait = null,
+  onReturn,
   showImagePips = false,
   scrollable = false,
   minHeightPx = 320,
@@ -32,6 +36,9 @@ let {
   targetHeightPx = null,
   onOverlayHeightChange,
 }: {
+  reading?: boolean
+  portrait?: ReadingCredit | null
+  onReturn?: () => void
   showImagePips?: boolean
   scrollable?: boolean
   minHeightPx?: number
@@ -276,11 +283,26 @@ const viewerStyle = $derived.by(() => {
         imageCtx.unstageImage(item.id)
       }}
     />
+  {:else if portrait?.portrait}
+    <div class="relative h-full w-full">
+      <img
+        class="size-full object-contain"
+        src={`/api/images/revisions/${encodeURIComponent(portrait.portrait)}?t=c_fit,h_1024,w_1024`}
+        alt={portrait.name}
+      >
+      <button
+        type="button"
+        class="absolute bottom-2 left-3 min-h-11 cursor-pointer rounded-full bg-black/85 px-4 text-sm font-semibold text-white"
+        onclick={onReturn}
+      >
+        ← {m.reading_back()}
+      </button>
+    </div>
   {:else}
     <Viewer
       items={model.state.items}
       activeId={model.state.activeId}
-      viewerFit={model.state.presentationMode === 'cover' ? 'cover' : 'fit'}
+      viewerFit={!reading && model.state.presentationMode === 'cover' ? 'cover' : 'fit'}
       enableStageViewTransitions={false}
       wrapNavigation={true}
       showNavButtons={false}

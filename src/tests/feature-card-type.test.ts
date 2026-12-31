@@ -132,6 +132,12 @@ describe('saved feature card presentation', () => {
       expect(db.prepare('SELECT metadata FROM layer').get()).toEqual({
         metadata: '{"cardStyleCode":"flexible","other":1}',
       })
+      // The renderer registration is independent of the subsequent ELN data migration.
+      db.exec(
+        readFileSync('migrations/0333_book_readings.sql', 'utf8').split(
+          'CREATE TABLE _bookReadingRun',
+        )[0],
+      )
       expect(
         db
           .prepare('SELECT code FROM cardStyle ORDER BY code')
