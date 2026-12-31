@@ -141,7 +141,11 @@ export function hypeConfig(
     worker: {
       name: selected.name,
       compatibilityDate: root.compatibility_date,
-      compatibilityFlags: root.compatibility_flags,
+      // Hosted Places requests must reject redirects before forwarding credentials.
+      // The pinned local workerd predates this opt-in flag.
+      compatibilityFlags: target
+        ? [...new Set([...root.compatibility_flags, 'fetch_redirect_error'])]
+        : root.compatibility_flags,
       workersDev: root.workers_dev,
       previewUrls: root.preview_urls,
       observability: root.observability,
