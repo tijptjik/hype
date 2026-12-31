@@ -15,9 +15,11 @@ import {
   getGroupedClassifierProperties,
   propertyValuesToLocalisedOptions,
   setRangePropertyFilter,
-  toggleCategoricalPropertyValue,
+  resetCategoricalPropertyFilter,
+  setCategoricalPropertyFilter,
 } from '#lib/client/services/property.js'
 import { filterDivisions, getDivisionName } from '#lib/client/services/geospatial.js'
+import { categoryGroups } from './categoryGroups.js'
 // ENUMS
 import { FirstClassResource, OmniMode } from '#lib/enums.js'
 // TYPES
@@ -57,6 +59,7 @@ export function useFilterPanelModel(
 ) {
   let searchTerm = $state('')
   let groups = $state<ClassifierGroup[]>([])
+  const sections = $derived(categoryGroups(groups))
   let categoriesSettled = $state(false)
 
   // Invalidate speculative data lazily, without fetching again while closed.
@@ -130,11 +133,37 @@ export function useFilterPanelModel(
   const selectedNeighbourhoodRefs = $derived(app.divisionCtx.getFilteredDivisions())
   const visibleNeighbourhoodCount = $derived(filterDivisions(app, '').length)
 
+  /** Read existing selections without mutating filters when maps are added or removed. */
+  function sharedSelection(
+    propertyId: Id,
+    layerIds: Id[],
+  ): SelectedPropertyFilter | undefined {
+    const filters = getPropertyFilterMap(app)
+    const ids = new Set<Id>()
+    for (const id of layerIds) {
+      const value = filters?.[id]?.[propertyId]
+      if (!value) continue
+      if (Array.isArray(value)) {
+        for (const option of value) ids.add(option)
+      } else if (
+        value.rangeMin !== value.globalMin ||
+        value.rangeMax !== value.globalMax
+      )
+        return value
+    }
+    return ids.size ? [...ids] : undefined
+  }
+
   /** Builds label, selection and mutation data for one classifier control. */
   function propertyFilter(property: Property, layerId: Id) {
     const domain = rangeDomain(property)
     const values = (property.values as PropertyValue[]) || []
-    const getSelection = () => getPropertyFilterMap(app)?.[layerId]?.[property.id]
+    // Property identity, never the heading or label, determines the participating layers.
+    const targets = () =>
+      sections
+        .find(section => section.targets.has(property.id))
+        ?.targets.get(property.id) ?? [layerId]
+    const getSelection = () => sharedSelection(property.id, targets())
     return {
       get label() {
         return getI18n(property, 'label', app.getUserPreferences(), property.key)
@@ -181,11 +210,17 @@ export function useFilterPanelModel(
       min: domain.min,
       max: domain.max,
       toggle: (valueId: Id) => {
-        toggleCategoricalPropertyValue(app, layerId, property.id, valueId)
+        const current = getSelection()
+        const ids = new Set(Array.isArray(current) ? current : [])
+        if (!ids.delete(valueId)) ids.add(valueId)
+        for (const id of targets()) {
+          if (ids.size) setCategoricalPropertyFilter(app, id, property.id, [...ids])
+          else resetCategoricalPropertyFilter(app, id, property.id)
+        }
         zoomToVisible()
       },
       setRange: (range: [number, number]) => {
-        setRangePropertyFilter(app, layerId, property.id, range)
+        for (const id of targets()) setRangePropertyFilter(app, id, property.id, range)
         zoomToVisible()
       },
     }
@@ -257,15 +292,19 @@ export function useFilterPanelModel(
       })
     },
     get categories() {
-      const filters = getPropertyFilterMap(app)
-      return groups.map(group => ({
-        ...group,
-        selectedSummary: displaySelectedFilters(
-          app,
-          filters?.[group.hierarchy.layerId],
-          group.properties,
-        ),
-      }))
+      return sections.map(({ key, hierarchy, properties, targets }) => {
+        const active: Record<Id, SelectedPropertyFilter> = {}
+        for (const [propertyId, ids] of targets) {
+          const selection = sharedSelection(propertyId, ids)
+          if (selection) active[propertyId] = selection
+        }
+        return {
+          key,
+          hierarchy,
+          properties,
+          selectedSummary: displaySelectedFilters(app, active, properties),
+        }
+      })
     },
     propertyFilter,
     get filterCount() {

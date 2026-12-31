@@ -251,3 +251,75 @@ it('includes public temporal specifiers and uses their service-day domain and fo
     },
   })
 })
+
+it('groups by definition, orders hub first and keeps exact layer membership', async () => {
+  const { categoryGroups } = await import('#lib/adapters/panels/categoryGroups.js')
+  const rows = [
+    ['a', 'p', 'x', ['local', 'shared', 'org', 'grade']],
+    ['b', 'p', 'x', ['shared', 'org']],
+    ['c', 'q', 'x', ['org', 'other']],
+    ['d', 'r', 'y', ['grade']],
+  ] as const
+  const groups = categoryGroups(
+    rows.map(([layerId, projectId, organisationId, ids]) => ({
+      hierarchy: { layerId, layer: layerId, project: projectId, organisation: null },
+      projectId,
+      organisationId,
+      organisationName: organisationId,
+      properties: ids.map(
+        id =>
+          ({
+            id,
+            key: 'same label',
+            scope: id === 'grade' ? 'hub' : 'project',
+          }) as Property,
+      ),
+    })),
+  )
+  expect(groups.map(group => group.key)).toEqual([
+    'hub',
+    'org:x',
+    'project:p',
+    'layer:a',
+    'layer:c',
+  ])
+  expect(groups.map(group => [...group.targets])).toEqual([
+    [['grade', ['a', 'd']]],
+    [['org', ['a', 'b', 'c']]],
+    [['shared', ['a', 'b']]],
+    [['local', ['a']]],
+    [['other', ['c']]],
+  ])
+})
+
+it('keeps public editions without a readable organisation and toggles all once', async () => {
+  vi.useRealTimers()
+  const country = { id: 'country', key: 'country', type: 'classifier' } as Property
+  const app = {
+    cache: { property: new SvelteMap([['country', country]]) },
+    scope: { getPrism: () => ['a', 'b', 'a'] },
+    getLayerById: async (id: string) => ({ id, organisationId: 'org' }),
+    getHierarchy: async () => ({ project: { id: 'project', name: 'ELN' } }),
+    getUserPreferences: () => ({}),
+    getClassifierPropertiesForLayer: async () => [country],
+    getContextualLayerName: () => 'edition',
+    filters: { values: { feature: { properties: {} } } },
+  } as unknown as ResourceViewCtx
+  let model!: ReturnType<typeof useFilterPanelModel>
+  render(Fixture, {
+    app,
+    onModel: value => {
+      model = value
+    },
+  })
+  await waitFor(() => expect(model.categories).toHaveLength(1))
+  expect(model.categories[0].hierarchy.layer).toBeNull()
+  const filter = model.propertyFilter(country, 'a')
+  filter.toggle('uk')
+  expect(app.filters.values.feature.properties).toEqual({
+    a: { country: ['uk'] },
+    b: { country: ['uk'] },
+  })
+  filter.toggle('uk')
+  expect(filter.selectedIds).toEqual([])
+})

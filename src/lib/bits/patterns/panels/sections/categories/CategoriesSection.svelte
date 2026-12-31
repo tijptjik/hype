@@ -57,8 +57,8 @@ let {
   </Section>
 {/if}
 
-{#each model.categories as group, index (group.hierarchy.layerId)}
-  <!-- Animate the whole keyed layer group as its selection enters or leaves. -->
+{#each model.categories as group, index (group.key)}
+  <!-- Animate the whole keyed scope group as its selection enters or leaves. -->
   <div
     class="shrink-0"
     transition:slide={{

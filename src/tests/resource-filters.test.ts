@@ -60,3 +60,13 @@ describe('resource filters', () => {
     view.dispose()
   })
 })
+
+it('counts a shared filter once without losing unrelated filters', () => {
+  const view = setup()
+  view.filters.values.feature.properties = {
+    a: { country: ['uk'] },
+    b: { country: ['uk'], other: ['uk'] },
+  }
+  expect(view.filters.getFilterCount().properties).toBe(2)
+  view.dispose()
+})

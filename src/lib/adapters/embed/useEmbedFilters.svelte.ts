@@ -185,6 +185,7 @@ export function useEmbedFilters(
     get categories() {
       return groups.map(group => ({
         ...group,
+        key: group.hierarchy.layerId,
         selectedSummary: group.properties
           .map(property => propertyFilter(property, group.hierarchy.layerId))
           .filter(filter => filter.selectedIds.length > 0)
