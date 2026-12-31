@@ -1086,8 +1086,16 @@ const getInheritedTailSpecificity = (property: Property): number => {
 const getPropertyDisplayName = (property: Property): string =>
   (property.i18n?.en?.label ?? property.key ?? '').toString().toLowerCase()
 
+// Translation review can switch tabs before native FormData collects the edited controls.
+// Retain visited cards only for this edit session, keeping unrelated forms lightweight.
+let editingFieldsRef = $state<string | null>(null)
+$effect(() => {
+  if (!isEditing) editingFieldsRef = null
+  else if (isFieldsFacet) editingFieldsRef = projectRef
+})
+
 const projectFieldsInSection = $derived.by(() => {
-  if (!isFieldsFacet) return []
+  if (!isFieldsFacet && editingFieldsRef !== projectRef) return []
   const rows = [...currentProjectProperties]
 
   const sorted = rows.sort((left, right) => {
