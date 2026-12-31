@@ -273,6 +273,7 @@ export function useResourcePanelModel(
           name,
           shortName: getResourcePanelShortName(record, app.getUserPreferences(), name),
           breadcrumbs,
+          published: resource.isPublished,
           selected: pinned,
           active,
           enabled,

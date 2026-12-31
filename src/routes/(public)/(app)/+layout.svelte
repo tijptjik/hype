@@ -52,6 +52,7 @@ import {
 } from '#lib/client/services/map.js'
 import MapCanvas from '#lib/bits/patterns/maps/LazyMapCanvas.svelte'
 import MapLoading from '#lib/bits/patterns/maps/MapLoading.svelte'
+import MapSelectionFooter from '#lib/bits/patterns/resourcePanel/MapSelectionFooter.svelte'
 import { useResourcePanelModel } from '#lib/adapters/panels/useResourcePanelModel.svelte.js'
 // import Plan from '#lib/bits/patterns/planPanel/PlanPanel.svelte'
 // import Passport from '#lib/bits/patterns/passportPanel/PassportPanel.svelte'
@@ -667,7 +668,16 @@ $effect(() => {
           load={publicPanelModules.prisms}
         >
           {#snippet children(ResourcePanel)}
-            <ResourcePanel model={prismsModel} />
+            <ResourcePanel model={prismsModel}>
+              {#snippet footer()}
+                {#if !appCtx.view.publicationPreview}
+                  <MapSelectionFooter
+                    sections={prismsModel.sections}
+                    prisms={appCtx.view.scope.prisms}
+                  />
+                {/if}
+              {/snippet}
+            </ResourcePanel>
           {/snippet}
         </DeferredPanel>
       {/if}
