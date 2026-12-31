@@ -48,9 +48,9 @@ const range = $derived.by(() => {
   )
 })
 const units = $derived([
-  { label: m.filters__event_hour(), offset: 11, count: 24 },
-  { label: m.filters__event_minute(), offset: 14, count: 60 },
-])
+  { label: m.filters__event_hour(), offset: 11, column: 'hours' },
+  { label: m.filters__event_minute(), offset: 14, column: 'minutes' },
+] as const)
 function update(key: 'from' | 'to', value: string): void {
   events.set({ from: events.from, to: events.to, [key]: value })
 }
@@ -102,6 +102,12 @@ function center(node: HTMLElement): void {
               }}
             >
               <Popover.Trigger
+                onkeydown={event => {
+                  if (opened === id && event.key === 'Escape') {
+                    event.stopPropagation()
+                    opened = ''
+                  }
+                }}
                 aria-label={field.label + ' ' + text}
                 aria-invalid={events.invalid}
                 aria-describedby={events.invalid ? errorId : undefined}
@@ -136,6 +142,7 @@ function center(node: HTMLElement): void {
                       }}
                     />
                   {:else}
+                    {@const options = events.clockOptions(value)}
                     <div class="divide-border grid w-48 grid-cols-2 divide-x py-2">
                       {#each units as unit}
                         <fieldset class="min-w-0 px-2">
@@ -146,9 +153,9 @@ function center(node: HTMLElement): void {
                           </legend>
                           <div
                             use:center
-                            class="relative h-52 overflow-y-auto overscroll-contain"
+                            class="relative h-60 overflow-y-auto overscroll-contain"
                           >
-                            {#each Array(unit.count) as _, i}
+                            {#each options[unit.column] as i (i)}
                               {@const digits = String(i).padStart(2, '0')}
                               <label
                                 class="hover:bg-primary/10 has-checked:bg-primary has-checked:text-primary-foreground has-focus-visible:ring-primary flex h-10 cursor-pointer items-center justify-center rounded-lg text-sm font-medium tabular-nums has-focus-visible:ring-2 has-focus-visible:ring-inset"

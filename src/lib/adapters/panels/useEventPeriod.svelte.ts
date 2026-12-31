@@ -6,6 +6,7 @@ import { runRemoteQuery } from '#lib/remote/index.js'
 // EVENTS
 import {
   eventBounds,
+  eventClockOptions,
   eventInterval,
   listingLayers,
   matchingListings,
@@ -164,6 +165,9 @@ export function useEventPeriod(
     },
     get to() {
       return display.to
+    },
+    clockOptions(value: string) {
+      return eventClockOptions([...windows, ...listings], value)
     },
     get bounds() {
       return bounds

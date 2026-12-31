@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import {
   eventBounds,
+  eventClockOptions,
   eventInterval,
   matchingEventFeatures,
 } from '#lib/events/mapWindow.js'
@@ -78,4 +79,33 @@ it('retains minute precision for timed and mixed programmes', () => {
     timed: true,
   })
   expect(eventInterval(mixed)).toEqual(mixed)
+})
+
+it('limits hours to actual slots and includes both start and end minute offsets', () => {
+  const day = Date.parse('2027-02-20T00:00+08:00') / 1000
+  const slots = [
+    { start: day + 22 * 3600, end: day + 22 * 3600 + 600 },
+    { start: day + 18 * 3600 + 300, end: day + 19 * 3600 },
+    { start: day, end: day + 86400, dateOnly: true },
+  ]
+  expect(eventClockOptions(slots, '2027-02-20T18:05')).toEqual({
+    hours: [18, 19, 22],
+    minutes: [0, 5, 10, 15, 30, 45],
+  })
+})
+
+it('clips overnight slots to each local day and retains the selected minute across dates', () => {
+  const midnight = Date.parse('2027-02-21T00:00+08:00') / 1000
+  const rows = [{ start: midnight - 1200, end: midnight + 4200 }]
+  expect(eventClockOptions(rows, '2027-02-20T23:40')).toEqual({
+    hours: [23],
+    minutes: [0, 15, 30, 40, 45],
+  })
+  expect(eventClockOptions(rows, '2027-02-21T00:25')).toEqual({
+    hours: [0, 1],
+    minutes: [0, 10, 15, 25, 30, 45],
+  })
+  const empty = eventClockOptions(rows, '2027-02-22T01:10')
+  expect(empty.hours).toHaveLength(24)
+  expect(empty.minutes).toEqual([0, 10, 15, 30, 45])
 })

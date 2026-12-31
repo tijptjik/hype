@@ -92,3 +92,38 @@ export function eventInterval(value: EventPeriod): EventPeriod {
   const tomorrow = new Date(Date.parse(value.to + 'T00:00Z') + 86400000)
   return { from: value.from + 'T00:00', to: tomorrow.toISOString().slice(0, 16) }
 }
+
+/**
+ * Build the two clock columns for one end of the selected range.
+ * @param rows - Scheduled Feature and listing occurrences, independent of map filters.
+ * @param value - Current HKT date and time for this endpoint.
+ * @returns Scheduled hours and quarter hours plus that day's actual minute offsets.
+ * @remarks Endpoints are selectable even at exact hour boundaries. An unscheduled
+ * day can still be used as a range boundary, so allow every hour on that day.
+ */
+export function eventClockOptions(
+  rows: Pick<EventWindow, 'start' | 'end' | 'dateOnly'>[],
+  value: string,
+): { hours: number[]; minutes: number[] } {
+  const midnight = Date.parse(`${value.slice(0, 10)}T00:00+08:00`) / 1000
+  const hours = new Set<number>()
+  const minutes = new Set([0, 15, 30, 45, Number(value.slice(14, 16))])
+  for (const row of rows) {
+    if (row.dateOnly) continue
+    const start = row.start - midnight
+    const end = row.end - midnight
+    if (start >= 86400 || end < 0) continue
+    // Clip each occurrence separately to avoid filling gaps between performances.
+    const first = Math.max(0, Math.floor(start / 3600))
+    const last = Math.min(23, Math.floor(end / 3600))
+    for (let hour = first; hour <= last; hour++) hours.add(hour)
+    if (start >= 0) minutes.add(Math.floor(start / 60) % 60)
+    if (end < 86400) minutes.add(Math.floor(end / 60) % 60)
+  }
+  return {
+    hours: hours.size
+      ? [...hours].sort((a, b) => a - b)
+      : Array.from({ length: 24 }, (_, i) => i),
+    minutes: [...minutes].sort((a, b) => a - b),
+  }
+}
