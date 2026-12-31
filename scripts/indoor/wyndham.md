@@ -101,3 +101,12 @@ IDs at each elevation. Review provenance and unknown accessibility explicitly be
 using the Lands Department adapter, which otherwise assumes government sourcing and
 binary wheelchair status. Follow
 [the native routing boundary](../../docs/maps/indoor-valhalla.md).
+
+## ELN release verification
+
+Check that ELN uses the Book Readings card and has building interiors enabled. Verify
+the public map with an ELN edition selected, then open the geographic building label,
+switch to 27/F and return via Surroundings. Check both brochure images with the overlay
+enabled. Confirm all three Wyndham Social Areas retain their identities when linked to
+the mapped parts. Historical reading times come from the programme archive where event
+rows are absent. Showing the times requires no change to historical venue placements.
