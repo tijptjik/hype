@@ -262,7 +262,10 @@ export const getGroupedClassifierProperties = async (
       const layer = await appCtx.getLayerById(layerId)
       if (!layer) return null
       // Get project and organisation for this layer
-      const { project, organisation } = await appCtx.getHierarchy(layer)
+      // Layer responses carry allowed ancestor labels. A separate organisation detail
+      // request can be forbidden even when both the layer and its project are public.
+      const { project: ancestor, organisation } = appCtx.getHierarchySync(layer)
+      const project = ancestor ?? (await appCtx.getProjectById(layer.projectId))
       // Public layers may belong to an unpublished organisation. Its label is optional.
       if (!project) return null
 

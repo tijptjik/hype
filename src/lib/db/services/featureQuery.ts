@@ -65,6 +65,7 @@ import type { FeatureListDBRaw } from '#lib/db/zod/schema/feature.types.js'
 // - serializeActivePropertyFilters
 // - buildFeatureSearchMatch
 // - buildFeatureQueryConditions
+// - queryCategoryOptions
 // - buildFeatureRollupConditions
 // 2. PAGED READS
 // - queryFeaturePage
@@ -382,6 +383,42 @@ export function buildFeatureQueryConditions(
       and divisionId in (select value from json_each(${JSON.stringify(filters.excludeDivisionIds)}))
     )`)
   return conditions
+}
+
+/**
+ * Resolve distinct public choices across the complete authorised map selection.
+ * @param db - Request database.
+ * @param conditions - Authorised, hub-scoped feature and layer predicates.
+ * @returns Used classifier IDs and option IDs, without feature payloads or labels.
+ */
+export async function queryCategoryOptions(
+  db: Database,
+  conditions: SQL[],
+): Promise<Array<{ propertyId: string; valueId: string }>> {
+  // Treat legacy single values and versioned multiple selections as the same relation.
+  return db
+    .selectDistinct({
+      propertyId: featureProperty.propertyId,
+      valueId: sql<string>`choice.value`,
+    })
+    .from(feature)
+    .innerJoin(featureProperty, eq(featureProperty.featureId, feature.id))
+    .innerJoin(
+      sql`layerProperty lp`,
+      sql`lp.layerId=${feature.layerId} AND lp.propertyId=${featureProperty.propertyId} AND lp.isVisible=1`,
+    )
+    .innerJoin(
+      sql`property definition`,
+      sql`definition.id=lp.propertyId AND definition.type='classifier' AND definition.audience='public'`,
+    )
+    .innerJoin(
+      sql`json_each(CASE
+      WHEN ${featureProperty.propertyValueId} IS NOT NULL THEN json_array(${featureProperty.propertyValueId})
+      WHEN json_valid(${featureProperty.valueJson}) THEN json_extract(${featureProperty.valueJson},'$.propertyValueIds')
+      ELSE '[]' END) choice`,
+      sql`choice.type='text'`,
+    )
+    .where(and(...conditions))
 }
 
 /**

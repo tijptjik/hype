@@ -11,6 +11,8 @@ import { getThemeModel } from '#lib/themes/theme.svelte.js'
 // SVELTE
 import { browser } from '$app/env'
 import { onMount, untrack, type Snippet } from 'svelte'
+// API
+import { getMapCategoryOptions } from '#lib/api/featureQueries.remote.js'
 // NAVIGATION
 import { goto, beforeNavigate } from '$app/navigation'
 import { page } from '$app/state'
@@ -215,8 +217,26 @@ const events = useEventPeriod(
 const filtersModel = useFilterPanelModel(
   appCtx.view,
   omniCtx,
-  appCtx.zoomToFilteredFeatures,
+  () => {
+    // Refresh the current marker set before the camera flight can defer viewport discovery.
+    const view = appCtx.view
+    if (view.featureViewport && view.scope.prisms.layer.length) {
+      const input = view.filters.featureQueryInput({
+        spatial: view.featureViewport,
+        includeCounts: false,
+      })
+      void view.queries
+        .loadFeatureQuery('map', input)
+        .catch(error => console.error('[FiltersPanel] Marker refresh failed', error))
+    }
+    void appCtx.zoomToFilteredFeatures()
+  },
   () => dataReady && filtersShell.open,
+  async layers =>
+    getMapCategoryOptions({
+      layers,
+      meta: appCtx.view.filters.featureQueryInput().meta,
+    }),
 )
 // Warm only the current surface once its controls and canvas are available.
 $effect(() => {

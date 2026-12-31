@@ -49,6 +49,7 @@ function getPropertyFilterMap(
  * @param omni - Route-owned search/map presentation context.
  * @param zoomToVisible - Fits the map after filter changes.
  * @param isOpen - Whether classifier groups are visible and need hydration.
+ * @param readOptions - Route-owned reader for options used across the selected layers.
  * @returns Filter panel data and callbacks for controlled Bits patterns.
  */
 export function useFilterPanelModel(
@@ -56,11 +57,71 @@ export function useFilterPanelModel(
   omni: OmniCtx,
   zoomToVisible: () => void,
   isOpen: () => boolean,
+  readOptions?: (
+    layers: Id[],
+  ) => Promise<Array<{ propertyId: string; valueId: string }>>,
 ) {
   let searchTerm = $state('')
   let groups = $state<ClassifierGroup[]>([])
   const sections = $derived(categoryGroups(groups))
   let categoriesSettled = $state(false)
+
+  /** Carry a shared choice to newly selected editions and drop options that no longer exist. */
+  function reconcileChoices(rows: ClassifierGroup[]): void {
+    const filters = getPropertyFilterMap(app)
+    if (!filters) return
+    for (const section of categoryGroups(rows)) {
+      for (const property of section.properties) {
+        if (property.component === 'RangeField' || isRangeProperty(property)) continue
+        const layers = section.targets.get(property.id) ?? []
+        const selected = sharedSelection(property.id, layers)
+        if (!Array.isArray(selected)) continue
+        const next = selected.filter(id =>
+          property.values?.some(value => value.id === id),
+        )
+        for (const layer of layers) {
+          const current = filters[layer]?.[property.id]
+          if (
+            Array.isArray(current) &&
+            current.length === next.length &&
+            next.every(id => current.includes(id))
+          )
+            continue
+          if (next.length)
+            setCategoricalPropertyFilter(app, layer, property.id, [...next])
+          else resetCategoricalPropertyFilter(app, layer, property.id)
+        }
+      }
+    }
+  }
+
+  /** Keep range domains intact and filter localised options without mutating the shared catalogue. */
+  async function loadGroups(): Promise<ClassifierGroup[]> {
+    const layers = [...new Set(app.scope.getPrism(FirstClassResource.layer))]
+    if (!layers.length) return []
+    if (!readOptions) return getGroupedClassifierProperties(app)
+    const [rows, options] = await Promise.all([
+      getGroupedClassifierProperties(app),
+      readOptions(layers),
+    ])
+    const used = new Map<Id, Set<Id>>()
+    for (const { propertyId, valueId } of options) {
+      const ids = used.get(propertyId) ?? new Set<Id>()
+      ids.add(valueId)
+      used.set(propertyId, ids)
+    }
+    return rows.map(row => ({
+      ...row,
+      properties: row.properties.map(property => {
+        if (property.component === 'RangeField' || isRangeProperty(property))
+          return property
+        const values = property.values?.filter(option =>
+          used.get(property.id)?.has(option.id),
+        )
+        return { ...property, values: values ?? [] }
+      }),
+    }))
+  }
 
   // Invalidate speculative data lazily, without fetching again while closed.
   const inputs = $derived.by(() => {
@@ -68,18 +129,20 @@ export function useFilterPanelModel(
     // SvelteMap reads must happen before the async boundary to track hydration.
     Array.from(app.cache.property.values())
     app.getUserPreferences()
-    return { prismSignature }
+    return { prismSignature, role: app.getRoleScopeQueryKey?.() }
   })
   let warmed:
     | { key: typeof inputs; expires: number; result: Promise<ClassifierGroup[]> }
     | undefined
   let opened = false
+  let lastSignature = ''
+  let settledSignature = ''
 
   /** Prime the first open only. Never start a second fetch after early interaction. */
   async function preload(): Promise<void> {
     if (opened || warmed || isOpen()) return
     const key = inputs
-    const result = getGroupedClassifierProperties(app)
+    const result = loadGroups()
     warmed = { key, result, expires: Date.now() + 60000 }
     try {
       await result
@@ -90,10 +153,23 @@ export function useFilterPanelModel(
 
   // Refresh after definitions arrive as well as when the active selection changes.
   $effect(() => {
-    if (!isOpen()) {
+    const visible = isOpen()
+    if (!visible) {
       groups = []
       categoriesSettled = false
-      return
+      // Selections can outlive the panel. Reconcile them on map changes without
+      // hydrating a never-opened panel or fetching on every toggle.
+      if (
+        !opened ||
+        !readOptions ||
+        inputs.prismSignature === settledSignature ||
+        !untrack(() =>
+          Object.values(getPropertyFilterMap(app) ?? {}).some(row =>
+            Object.values(row).some(value => Array.isArray(value) && value.length),
+          ),
+        )
+      )
+        return
     }
     opened = true
     const current = inputs
@@ -103,19 +179,35 @@ export function useFilterPanelModel(
     warmed = undefined
     let cancelled = false
     untrack(() => {
-      groups = groups.filter(group =>
-        app.scope.getPrism(FirstClassResource.layer).includes(group.hierarchy.layerId),
-      )
-      void (
-        cached?.catch(() => getGroupedClassifierProperties(app)) ??
-        getGroupedClassifierProperties(app)
-      )
+      // A partial old group cannot safely accept clicks on behalf of a new selection.
+      if (lastSignature !== prismSignature) {
+        lastSignature = prismSignature
+        groups = []
+        categoriesSettled = false
+      }
+      void (cached?.catch(() => loadGroups()) ?? loadGroups())
         .then(nextGroups => {
           if (
             !cancelled &&
             prismSignature === app.scope.getPrism(FirstClassResource.layer).join('|')
-          )
-            groups = nextGroups
+          ) {
+            settledSignature = prismSignature
+            if (readOptions) reconcileChoices(nextGroups)
+            if (!visible) return
+            groups = readOptions
+              ? nextGroups
+                  .map(group => ({
+                    ...group,
+                    properties: group.properties.filter(
+                      property =>
+                        property.component === 'RangeField' ||
+                        isRangeProperty(property) ||
+                        property.values?.length,
+                    ),
+                  }))
+                  .filter(group => group.properties.length)
+              : nextGroups
+          }
         })
         .catch(error => {
           if (!cancelled)

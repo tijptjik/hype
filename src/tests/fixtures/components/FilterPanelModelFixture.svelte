@@ -6,8 +6,10 @@ import type { OmniCtx } from '#lib/context/omni.svelte.js'
 let {
   app,
   onModel,
+  readOptions,
   open = true,
 }: {
+  readOptions?: Parameters<typeof useFilterPanelModel>[4]
   open?: boolean
   app: ResourceViewCtx
   onModel: (model: ReturnType<typeof useFilterPanelModel>) => void
@@ -19,6 +21,7 @@ untrack(() =>
       {} as OmniCtx,
       () => {},
       () => open,
+      readOptions,
     ),
   ),
 )

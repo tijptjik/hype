@@ -15,8 +15,10 @@ import { toQueryConditions, toRequestedListState } from '#lib/api/services/featu
 // DB
 import {
   buildFeaturePrismConditions,
+  buildFeatureQueryConditions,
   featureQuerySignature,
   queryFeaturePage,
+  queryCategoryOptions,
 } from '#lib/db/services/featureQuery.js'
 // TYPES
 import type {
@@ -183,5 +185,53 @@ export const getFeaturePage = guardedBatchQuery(
       // The public cursor binds the original input, before trusted user-list ownership enrichment.
       if (result.nextCursor) result.nextCursor.signature = signature
       return result
+    },
+)
+
+/**
+ * Resolve available options without inheriting viewport, paging or selected filters.
+ * @param input - Active layer IDs and publication context.
+ * @returns Distinct value identities used by visible Features.
+ */
+export const getMapCategoryOptions = guardedBatchQuery(
+  z.object({ layers: strings.min(1), meta: inputSchema.shape.meta }),
+  async (_inputs, ctx) =>
+    async ({ layers, meta }) => {
+      const { db, user, userRoles, event } = ctx
+      const hub = event.locals.hub
+      const requested = { isPublished: true, isArchived: false, isDraft: false }
+      const decision = authorizeFeatureListForContext({
+        user,
+        userRoles,
+        requestedListState: toRequestedListState(requested),
+        resourceHubId: hub.id ?? null,
+      })
+      if (!decision.allowed)
+        throw error(403, toAuthMessage(decision.code ?? 'INSUFFICIENT_ROLE'))
+      if (!hub.isCore && !hub.code && !hub.domain) throw error(403, 'HUB_REQUIRED')
+      const { conditions } = meta.publicationPreview
+        ? await publicationPreviewConditions(ctx, meta.publicationPreview, 'feature')
+        : toQueryConditions(
+            db,
+            user,
+            false,
+            requested,
+            userRoles,
+            undefined,
+            hub.id ?? null,
+          )
+
+      // Only layer membership defines the choices. A parent project must not add sibling editions.
+      const prisms = { layer: layers }
+      conditions.push(...buildFeaturePrismConditions(db, prisms))
+      return queryCategoryOptions(
+        db,
+        buildFeatureQueryConditions(
+          db,
+          { prisms, meta: { ...meta, isAdminRequest: false } },
+          conditions,
+          hub,
+        ),
+      )
     },
 )
