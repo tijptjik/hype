@@ -16,7 +16,7 @@ export function contentPadding(
   left: number,
   right: number,
   stackRadius = 0,
-): PaddingOptions {
+): Required<PaddingOptions> {
   const available = Math.max(0, width - left - right)
   const gutter = Math.min(
     96,
