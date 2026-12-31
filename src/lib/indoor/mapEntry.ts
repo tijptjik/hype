@@ -10,3 +10,10 @@ export function indoorEntryNavigationKey(href: string): string {
   }
   return url.href
 }
+
+// The review belongs to the development route only, never the published map registry.
+export const wyndhamReview = {
+  code: 'WYNDHAM-DRAFT',
+  path: '/indoor/33-wyndham-street',
+  name: 'Wyndham Social',
+} as const

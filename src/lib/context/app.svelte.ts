@@ -133,14 +133,32 @@ export class AppCtx {
   }
 
   /** Project policies follow selected layers; any enabled project may expose stations. */
-  mtrProjectFlags = $derived.by(() => {
+  indoorProjectIds = $derived.by(() => {
     const ids = new Set<string>()
     for (const layer of this.view.scope.selectionLayers) {
       if (this.view.scope.prisms.layer.includes(layer.id)) ids.add(layer.projectId)
     }
     if (!ids.size) for (const id of this.view.scope.prisms.project) ids.add(id)
-    return [...ids].map(id => this.view.cache.project.get(id)?.flags)
+    return [...ids]
   })
+  mtrProjectFlags = $derived(
+    this.indoorProjectIds.map(id => this.view.cache.project.get(id)?.flags),
+  )
+  // Only authorized, selected ELN layers opt into the local venue review.
+  showWyndhamReview = $derived(
+    import.meta.env.DEV &&
+      this.indoorProjectIds.some(id => {
+        const project = this.view.cache.project.get(id)
+        return (
+          project?.code === 'eln' &&
+          project.flags?.showBuildingInteriorMaps !== false &&
+          this.view.scope.selectionLayers.some(
+            layer =>
+              layer.projectId === id && this.view.scope.prisms.layer.includes(layer.id),
+          )
+        )
+      }),
+  )
   showMtrStations = $derived(
     !this.mtrProjectFlags.length ||
       this.mtrProjectFlags.some(flags => flags?.showMtrStations !== false),

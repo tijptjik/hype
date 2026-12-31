@@ -14,7 +14,7 @@ import { getLocale, getI18n, m } from '#lib/i18n.js'
 import { fade } from 'svelte/transition'
 import { cubicInOut } from 'svelte/easing'
 import { bounds as indoorBounds } from '#lib/indoor/model.js'
-import { indoorEntryNavigationKey } from '#lib/indoor/mapEntry.js'
+import { indoorEntryNavigationKey, wyndhamReview } from '#lib/indoor/mapEntry.js'
 import { prefersReducedMotion } from 'svelte/motion'
 // BITS COMPONENTS
 import { bridgeNativeTooltips } from '#lib/bits/core/tooltip/bridgeNativeTooltips.js'
@@ -564,6 +564,11 @@ const setupMap = (map: MaplibreMap): void => {
       : undefined
     if (typeof indoorFeature?.properties?.stationCode === 'string') {
       const code = indoorFeature.properties.stationCode
+      // A local review has no published bundle to prefetch. Keep the pre-entry camera intact.
+      if (import.meta.env.DEV && code === wyndhamReview.code) {
+        if (appCtx.showWyndhamReview) void goto(wyndhamReview.path)
+        return
+      }
       const revision = ++indoorEntryRevision
       const originUrl = indoorEntryNavigationKey(window.location.href)
       pendingIndoorEntry = revision
@@ -1195,6 +1200,7 @@ $effect(() => {
       appCtx.showBuildingInteriorMaps}
       <StationFootprintLayer
         map={activeMapInstance}
+        showWyndhamReview={appCtx.showWyndhamReview}
         showMtrStations={appCtx.showMtrStations}
         showComplexInteriorMaps={appCtx.showComplexInteriorMaps}
         showBuildingInteriorMaps={appCtx.showBuildingInteriorMaps}

@@ -17,6 +17,17 @@ geographic corners register each image to the moving floor. The images come from
 development server only. The preview does not register a published premises map, assign
 Features to Areas or write to Location records.
 
+## General map discovery
+
+On a development server, activate an authorized European Literature Night edition and
+enable building interiors on ELN. When the viewport includes 33 Wyndham Street,
+[the outdoor map](http://hype.localhost/?mapTracking=true&lng=114.15513&lat=22.28044&zoom=18&pitch=0&bearing=0)
+offers a Wyndham Social indoor link. At close zoom the dashed footprint also opens the
+viewer. Book markers keep their normal action even when covering the entrance. Removing
+the last selected ELN layer removes the review link. No organisation publication or
+Location permission changes are necessary. This preview is independent of the published
+catalogue. Schematic plans without a geographic footprint cannot supply a map outline.
+
 ## Registration
 
 The venue brochure pages 3 and 9 give the room outlines and door evidence. The reference
