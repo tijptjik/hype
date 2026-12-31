@@ -64,6 +64,7 @@ export function createMarkerStacks(
     )
     const { translate, zIndex } = node.style
     node.style.translate = id === selected ? 'none' : `${member.x}% ${member.y}%`
+    node.dataset.stacked = ''
     if (id === selected) node.style.zIndex = '12'
     node.setAttribute('role', 'button')
     node.setAttribute('aria-label', label(member.rows.length))
@@ -79,6 +80,7 @@ export function createMarkerStacks(
     node.addEventListener('keydown', keydown)
     restore.set(id, () => {
       node.removeEventListener('keydown', keydown)
+      delete node.dataset.stacked
       node.style.translate = translate
       node.style.zIndex = zIndex
       for (const [key, value] of attrs) {
@@ -111,4 +113,123 @@ export function createMarkerStacks(
       }
     },
   }
+}
+
+/** Distinguish a short, quick throw from tap jitter and deliberate map drags.
+ * @param distance Displacement in CSS pixels.
+ * @param elapsed Gesture duration in milliseconds.
+ * @returns Whether the marker should move behind its peers.
+ */
+export function isMarkerFlick(distance: number, elapsed: number): boolean {
+  return distance >= 12 && elapsed <= 300 && distance >= elapsed * 0.25
+}
+
+/** Track the original hit across pointer travel and consume its compatibility click.
+ * @param root Public map container.
+ * @param stacks Current native stack controller.
+ * @param select Direct feature activation.
+ * @returns Listener cleanup.
+ */
+export function listenToStacks(
+  root: HTMLElement,
+  stacks: ReturnType<typeof createMarkerStacks>,
+  select: (id: string, node: HTMLElement) => void,
+): () => void {
+  const controller = new AbortController()
+  const options = { capture: true, signal: controller.signal }
+  let drag:
+    | { start: PointerEvent; node: HTMLElement; id: string; moved: boolean }
+    | undefined
+  let consume = false
+  root.addEventListener(
+    'pointerdown',
+    event => {
+      drag = undefined
+      consume = false
+      if (!event.isPrimary || event.button !== 0) return
+      // Touch targeting can snap to a neighbouring button on very narrow exposed rims.
+      const node = document
+        .elementFromPoint(event.clientX, event.clientY)
+        ?.closest<HTMLElement>('[data-stacked][data-feature-id]')
+      const id = node?.dataset.featureId
+      if (!node || !id || !root.contains(node)) return
+      drag = { start: event, node, id, moved: false }
+      node.setPointerCapture(event.pointerId)
+    },
+    options,
+  )
+  // Reserve single-finger throws for the marker. Leave pinch and background pan to MapLibre.
+  root.addEventListener(
+    'mousedown',
+    event => {
+      if (drag) event.stopPropagation()
+    },
+    options,
+  )
+  root.addEventListener(
+    'touchmove',
+    event => {
+      if (
+        drag &&
+        event.touches.length === 1 &&
+        event.timeStamp - drag.start.timeStamp <= 300
+      ) {
+        event.preventDefault()
+        event.stopPropagation()
+      }
+    },
+    { ...options, passive: false },
+  )
+  const distance = (a: PointerEvent, b: PointerEvent) =>
+    Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)
+  root.addEventListener(
+    'pointermove',
+    event => {
+      if (drag && distance(event, drag.start) > 6) drag.moved = true
+    },
+    options,
+  )
+  root.addEventListener(
+    'pointercancel',
+    () => {
+      drag = undefined
+    },
+    options,
+  )
+  root.addEventListener(
+    'pointerup',
+    event => {
+      if (!drag || event.pointerId !== drag.start.pointerId) return
+      const { start, node, id, moved } = drag
+      drag = undefined
+      consume = true
+      const peers = stacks.get(id)
+      if (!peers) return
+      const travel = distance(event, start)
+      if (isMarkerFlick(travel, event.timeStamp - start.timeStamp)) {
+        // Equal-depth markers paint in DOM order. Keep the canvas below every marker.
+        const ids = new Set(peers.map(row => row.id))
+        const siblings = node.parentElement?.querySelectorAll<HTMLElement>(
+          ':scope > [data-stacked]',
+        )
+        const back = Array.from(siblings ?? []).find(el =>
+          ids.has(el.dataset.featureId ?? ''),
+        )
+        node.style.zIndex = ''
+        if (back && back !== node) back.before(node)
+      } else if (!moved && travel <= 6) select(id, node)
+    },
+    options,
+  )
+  root.addEventListener(
+    'click',
+    event => {
+      if (!consume || !event.detail) return
+      consume = false
+      event.preventDefault()
+      event.stopPropagation()
+    },
+    options,
+  )
+  return () => controller.abort()
 }

@@ -469,3 +469,13 @@
   .marker-dot {
   fill: var(--marker-separator);
 }
+
+/* Let exposed rear edges receive hits through the transparent corners of a stack. */
+.marker-container[data-stacked] {
+  pointer-events: none;
+}
+
+.marker-container[data-stacked] > .marker-inner {
+  pointer-events: auto;
+  border-radius: 50%;
+}

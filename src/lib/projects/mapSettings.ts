@@ -8,7 +8,7 @@ import {
   type ContentLocaleSettings,
 } from '#lib/content-locales/settings.js'
 
-export const DEFAULT_MARKER_SPACING = 12
+export const DEFAULT_MARKER_SPACING = 16
 export const MAX_MARKER_SPACING = 50
 const spacing = z.number().int().min(0).max(MAX_MARKER_SPACING)
 const patch = ContentLocaleSettingsPatchSchema.extend({

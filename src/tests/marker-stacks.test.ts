@@ -1,7 +1,7 @@
 // TESTS
 import { expect, it } from 'vitest'
 // MAP
-import { markerStacks } from '#lib/map/markerStacks.js'
+import { isMarkerFlick, markerStacks } from '#lib/map/markerStacks.js'
 import {
   applyProjectSettings,
   projectSettingsForm,
@@ -21,8 +21,8 @@ it('keeps single and nearby anchors intact and orders exact matches independentl
     b = row('b')
   const members = markerStacks([b, row('near', 114.0000001), a], new Map())
   expect([...members.keys()]).toEqual(['a', 'b'])
-  expect(members.get('a')).toMatchObject({ x: -12, y: 0 })
-  expect(members.get('b')).toMatchObject({ x: 12, y: 0 })
+  expect(members.get('a')).toMatchObject({ x: -16, y: 0 })
+  expect(members.get('b')).toMatchObject({ x: 16, y: 0 })
   expect(a.geometry).toEqual({ type: 'Point', coordinates: [114, 22] })
   expect(markerStacks([a, b], new Map([['a', 0]])).size).toBe(0)
 })
@@ -36,7 +36,7 @@ it('keeps a larger mixed-project group inside its configured radii', () => {
   )
   expect(group.size).toBe(3)
   for (const [id, { x, y }] of group)
-    expect(Math.hypot(x, y)).toBeCloseTo(id === 'c' ? 12 : 20)
+    expect(Math.hypot(x, y)).toBeCloseTo(id === 'c' ? 16 : 20)
 })
 it('round trips zero alongside locale changes without exposing unrelated settings for editing', () => {
   const next = applyProjectSettings(
@@ -54,4 +54,11 @@ it('round trips zero alongside locale changes without exposing unrelated setting
     expect(ProjectSettingsFormSchema.safeParse({ markerSpacingPercent }).success).toBe(
       false,
     )
+})
+
+it('distinguishes flicks from tap jitter and slow pans', () => {
+  expect(isMarkerFlick(4, 10)).toBe(false)
+  expect(isMarkerFlick(36, 100)).toBe(true)
+  expect(isMarkerFlick(36, 240)).toBe(false)
+  expect(isMarkerFlick(160, 500)).toBe(false)
 })

@@ -39,7 +39,7 @@ import {
 import { getFeatureViewportQuery } from '#lib/map/featureSpatial.js'
 import { installLocationHeading } from '#lib/map/locationHeading.js'
 import { installLocationTracking } from '#lib/map/locationTracking.js'
-import { createMarkerStacks } from '#lib/map/markerStacks.js'
+import { createMarkerStacks, listenToStacks } from '#lib/map/markerStacks.js'
 import {
   DEFAULT_MARKER_SPACING,
   MAX_MARKER_SPACING,
@@ -552,9 +552,7 @@ const setupMap = (map: MaplibreMap): void => {
     const featureId =
       markerElement?.dataset.featureId ?? markerRenderer?.getFeatureIdAt?.(event.point)
     if (featureId) {
-      const group = stacks.get(featureId)
-      if (group) openGroup(group)
-      else selectMarker(featureId, markerElement)
+      selectMarker(featureId, markerElement)
       return
     }
     const indoorLayers = [
@@ -772,7 +770,11 @@ $effect(() => {
 $effect(() => {
   const map = activeMapInstance
   if (map) setupMap(map)
+  const detachStacks = map
+    ? listenToStacks(map.getContainer(), stacks, selectMarker)
+    : undefined
   return () => {
+    detachStacks?.()
     if (map && mapListenersAttached) {
       mapListenersAttached = false
       if (mapClickHandler) map.off('click', mapClickHandler)
