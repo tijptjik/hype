@@ -75,3 +75,7 @@ spec/breadline/Breadline v4 - Scope of Work.pdf
 # Managed validation harness generated outside the application source.
 /.dotjik-runner/
 /project.inlang/cache/paraglide-js/
+
+# Private sheets for the local indoor review only
+/src/routes/(public)/(app)/indoor/33-wyndham-street/ground.png
+/src/routes/(public)/(app)/indoor/33-wyndham-street/studio.png

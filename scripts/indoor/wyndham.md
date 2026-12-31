@@ -14,8 +14,9 @@ zoomed in. Drag to pan a single floor, right-drag to orbit and scroll to zoom. O
 touchscreens pinch and twist. In All, drag to orbit or Shift-drag to pan. The Brochure
 overlay switch and opacity slider operate on the sheet for each visible level. Three
 geographic corners register each image to the moving floor. The images come from the
-development server only. The preview does not register a published premises map, assign
-Features to Areas or write to Location records.
+development server only. Keep the privately supplied ground.png and studio.png beside
+the review component and outside Git. The preview does not register a published premises
+map, assign Features to Areas or write to Location records.
 
 ## General map discovery
 
