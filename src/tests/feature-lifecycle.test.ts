@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { readFileSync } from 'node:fs'
 import { afterEach, describe, it, expect } from 'vitest'
 import { sql } from 'drizzle-orm'
 import { lifecycleFixture } from './fixtures/featureLifecycle'
@@ -1599,6 +1600,50 @@ it('resolves accepted history actors from current profiles and retains missing-u
 })
 
 describe('accepted editing windows', () => {
+  it('preserves separate snapshots when closing and reopening during an edit window', async () => {
+    const f = await fixture()
+    f.sqlite.exec(`INSERT INTO layer VALUES('history','org','project',1,0,'layer');
+      UPDATE project SET flags='{"showHistoricalLayers":true}'`)
+    const migration = readFileSync('migrations/0169_audit_column_order.sql', 'utf8')
+    f.sqlite.exec(
+      migration.slice(
+        migration.indexOf('CREATE TRIGGER historical_feature_update'),
+        migration.indexOf('CREATE TRIGGER historical_layer_delete'),
+      ),
+    )
+    for (const [index, closed] of [false, true, false].entries()) {
+      const before = (await readCurrentFeatureRevision(f.db, command))!
+      const id = await saveFeatureEdit(f.db, {
+        ...command,
+        expectedRevisionId: before.revisionId,
+        expectedVersion: before.version,
+        derive: content => {
+          content.translations.en.title.value = 'Edited'
+          content.profile.isIntangible = closed
+          return content
+        },
+      })
+      expect(id).not.toBe(before.revisionId)
+      expect(await readCurrentFeatureRevision(f.db, command)).toMatchObject({
+        revisionId: id,
+        version: index + 1,
+        state: { layerId: closed ? 'history' : 'layer' },
+        content: { profile: { isIntangible: closed } },
+      })
+    }
+    expect(
+      f.sqlite
+        .prepare(`SELECT json_extract(recordState,'$.layerId') layer,
+        json_extract(content,'$.profile.isIntangible') closed, c.actorId
+        FROM featureRevision r JOIN revisionChangeSet c ON c.id=r.changeSetId
+        WHERE sequence>0 ORDER BY sequence`)
+        .all(),
+    ).toEqual([
+      { layer: 'layer', closed: 0, actorId: 'editor' },
+      { layer: 'history', closed: 1, actorId: 'editor' },
+      { layer: 'layer', closed: 0, actorId: 'editor' },
+    ])
+  })
   it('keeps one snapshot through successive edits while advancing the concurrency version', async () => {
     const f = await fixture()
     const save = async (title: string) => {
