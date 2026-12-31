@@ -330,7 +330,9 @@ beforeNavigate(({ from, to, shallow }) => {
   // Snapshot the live map before its route-driven defaults replace the camera.
   if (import.meta.env.DEV && to.url.pathname.startsWith('/indoor/')) {
     appCtx.station.reviewOrigin =
-      from.url.pathname === '/' ? (appCtx.mapController?.getCamera() ?? null) : null
+      from.url.pathname === '/'
+        ? (appCtx.station.reviewApproach ?? appCtx.mapController?.getCamera() ?? null)
+        : null
   }
   const fromIsAdmin = from.route.id?.startsWith('/admin')
   const toIsAdmin = to.route.id?.startsWith('/admin')
@@ -676,7 +678,9 @@ $effect(() => {
         load={() => import('#lib/bits/patterns/station/StationSurface.svelte')}
       >
         {#snippet pending()}
-          <MapLoading />
+          {#if !hasPaintedMap}
+            <MapLoading />
+          {/if}
         {/snippet}
         {#snippet children(StationSurface)}
           <StationSurface />

@@ -132,7 +132,14 @@ test('Surroundings returns a direct mobile visitor to Wyndham without following 
   await page.locator('[data-station-legend=levels] summary').first().click()
   await page.getByRole('button', { name: '27/F', exact: true }).click()
   await page.getByRole('button', { name: 'Surroundings' }).click()
-  await expect(page).toHaveURL(/\/?\?mapTracking=true&lng=114.15512\d*&lat=22.2804\d*/)
+  // Tracking normalizes coordinates to five decimals after the first outdoor render.
+  await expect(page).toHaveURL(
+    url => url.pathname === '/' && url.searchParams.get('mapTracking') === 'true',
+    { timeout: 30000 },
+  )
+  const location = new URL(page.url())
+  expect(Number(location.searchParams.get('lng'))).toBeCloseTo(114.15512617, 5)
+  expect(Number(location.searchParams.get('lat'))).toBeCloseTo(22.280439, 5)
   await expect(page.locator('canvas.maplibregl-canvas').first()).toBeVisible({
     timeout: 15000,
   })

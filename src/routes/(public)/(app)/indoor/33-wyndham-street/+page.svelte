@@ -53,7 +53,8 @@ function change(mode: string) {
 onMount(() => {
   const query = page.url.searchParams
   const name = { name: 'Wyndham Social', nameZh: '' }
-  const camera = station.reviewOrigin ?? {
+  const origin = station.reviewOrigin
+  const camera = origin ?? {
     center: registration.origin,
     bearing: 0,
     pitch: 0,
@@ -74,23 +75,15 @@ onMount(() => {
       details,
       controls,
       bearing: registration.bearing,
-      exit: () => {
-        const params = new URLSearchParams({
-          mapTracking: 'true',
-          lng: String(camera.center[0]),
-          lat: String(camera.center[1]),
-          zoom: String(camera.zoom),
-          pitch: String(camera.pitch),
-          bearing: String(camera.bearing),
-        })
-        app.mapController?.jumpTo(camera)
-        void goto(`/?${params}`, { replace: true })
-      },
+      origin: camera,
     },
   )
   const place = station.entries.find(p => p.id === query.get('area'))
   station.floor = place?.levelId ?? (query.get('floor') === '27' ? '27' : 'G')
-  change(query.get('view') ?? '3d')
+  if (origin && !query.has('view')) {
+    station.bearing = -origin.bearing
+    station.planTilt = origin.pitch
+  } else change(query.get('view') ?? '3d')
   if (place && !station.exploded && !site) station.selected = place
   if (query.get('overlay') === '1') station.artworkOpacity = opacity
   ready = true

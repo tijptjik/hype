@@ -86,13 +86,14 @@ export class StationState {
   returnFading = $state(false)
   reviewOrigin: ReturnType<import('../map/controller').MapController['getCamera']> =
     null
+  reviewApproach: StationState['reviewOrigin'] = null
   /** Route-owned unpublished review. Never resolve its contents from the public catalogue. */
   review = $state.raw<{
     plans: Record<string, RegisteredPlan>
     details: Snippet<[string, StationProjection, number]>
     controls: Snippet
     bearing: number
-    exit: () => void
+    origin: NonNullable<StationState['reviewOrigin']>
   } | null>(null)
   active = $state(false)
   code = $state('')
@@ -401,12 +402,20 @@ export class StationState {
   /** Restores the outdoor map. @param navigation Whether to navigate. @returns Nothing. */
   close(navigation = true): void {
     if (navigation) {
-      if (this.review) {
-        this.review.exit()
-        return
-      }
       if (this.returningToMap) return
       if (this.worldView && this.data) {
+        // Return to the review's original framing with the current indoor heading.
+        if (this.review) {
+          const { center, zoom } = this.review.origin
+          this.worldView = {
+            ...this.worldView,
+            center,
+            zoom,
+            metresPerPixel:
+              (40075016.686 * Math.cos((center[1] * Math.PI) / 180)) /
+              (512 * 2 ** zoom),
+          }
+        }
         this.returnSceneReady = false
         this.returnMapReady = false
         this.returnFading = false

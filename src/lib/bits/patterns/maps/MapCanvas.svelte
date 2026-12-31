@@ -565,11 +565,9 @@ const setupMap = (map: MaplibreMap): void => {
       : undefined
     if (typeof indoorFeature?.properties?.stationCode === 'string') {
       const code = indoorFeature.properties.stationCode
-      // A local review has no published bundle to prefetch. Keep the pre-entry camera intact.
-      if (import.meta.env.DEV && code === wyndhamReview.code) {
-        if (appCtx.showWyndhamReview) void goto(wyndhamReview.path)
-        return
-      }
+      const review = import.meta.env.DEV && code === wyndhamReview.code
+      if (review && !appCtx.showWyndhamReview) return
+      const origin = review ? appCtx.mapController?.getCamera() : null
       const revision = ++indoorEntryRevision
       const originUrl = indoorEntryNavigationKey(window.location.href)
       pendingIndoorEntry = revision
@@ -578,7 +576,9 @@ const setupMap = (map: MaplibreMap): void => {
       const entryPitch = map.getPitch()
       const duration = prefersReducedMotion.current ? 0 : 1500
       // Load in parallel with the approach; retain the outdoor map until both are ready.
-      const ready = appCtx.station.prepareFromMap(code)
+      const ready = review
+        ? import('#lib/indoor/wyndham.js')
+        : appCtx.station.prepareFromMap(code)
       contentFit = null
       map.fitBounds(
         [
@@ -595,6 +595,7 @@ const setupMap = (map: MaplibreMap): void => {
       )
       void Promise.all([
         ready,
+        import('#lib/bits/patterns/station/StationSurface.svelte'),
         new Promise(resolve => setTimeout(resolve, duration)),
         ...pendingMapUrlWrites,
       ])
@@ -607,6 +608,16 @@ const setupMap = (map: MaplibreMap): void => {
             return
           // End any remaining animation frame while camera URL writes are still suspended.
           map.stop()
+          if (review) {
+            if (!appCtx.showWyndhamReview) return
+            // Preserve framing before the approach and the actual orientation at handoff.
+            appCtx.station.reviewApproach = origin
+              ? { ...origin, bearing: map.getBearing(), pitch: map.getPitch() }
+              : null
+            return goto(wyndhamReview.path).finally(() => {
+              appCtx.station.reviewApproach = null
+            })
+          }
           // SVG rotates source coordinates; MapLibre rotates the camera in the opposite direction.
           appCtx.station.entryPose = {
             bearing: -map.getBearing(),
@@ -617,6 +628,7 @@ const setupMap = (map: MaplibreMap): void => {
         })
         .catch(async error => {
           console.error('Could not prepare indoor map', error)
+          if (review) return
           // Failed preparation must also wait for older camera writes before navigating.
           await Promise.all(pendingMapUrlWrites)
           // Fall back to the normal indoor loading/error UI so a failed prefetch is retryable.
@@ -1137,6 +1149,16 @@ $effect(() => {
     }
   })
 })
+// Keep the last outdoor frame underneath the incoming indoor fade.
+const cameraView = $derived.by(() => {
+  if (/^\/(?:indoor|premises|buildings)\//.test(page.url.pathname)) {
+    const frame = untrack(() => appCtx.mapController?.getCamera())
+    if (frame) return frame
+  }
+  return isMapTrackingEnabled(page.url)
+    ? getTrackedMapViewFromUrl(page.url)
+    : DEFAULT_MAP_VIEW
+})
 </script>
 <dialog
   bind:this={picker}
@@ -1237,22 +1259,10 @@ $effect(() => {
       bind:map={activeMapInstance}
       class="absolute inset-0"
       style={initialStyle}
-      center={(isMapTrackingEnabled(page.url)
-        ? getTrackedMapViewFromUrl(page.url)
-        : DEFAULT_MAP_VIEW
-      ).center}
-      bearing={(isMapTrackingEnabled(page.url)
-        ? getTrackedMapViewFromUrl(page.url)
-        : DEFAULT_MAP_VIEW
-      ).bearing}
-      zoom={(isMapTrackingEnabled(page.url)
-        ? getTrackedMapViewFromUrl(page.url)
-        : DEFAULT_MAP_VIEW
-      ).zoom}
-      pitch={(isMapTrackingEnabled(page.url)
-        ? getTrackedMapViewFromUrl(page.url)
-        : DEFAULT_MAP_VIEW
-      ).pitch}
+      center={cameraView.center}
+      bearing={cameraView.bearing}
+      zoom={cameraView.zoom}
+      pitch={cameraView.pitch}
       minZoom={MIN_MAP_ZOOM}
       maxPitch={75}
       hash={false}

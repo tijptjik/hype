@@ -272,7 +272,7 @@ $effect(() => {
               'text-max-width': 20,
               'text-anchor': 'bottom',
               // Leave room for the stacked book covers at the centre of this small venue.
-              'text-offset': local ? [0, -7] : [0, -1],
+              'text-offset': local ? [0, -9.5] : [0, -1],
               ...(local ? { 'text-size': 14, 'text-ignore-placement': true } : {}),
               'text-allow-overlap': local || contextOnly,
             },

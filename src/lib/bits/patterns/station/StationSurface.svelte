@@ -159,7 +159,7 @@ $effect(() => {
         bearing: String(view.bearing),
         pitch: String(view.pitch),
       })
-      void goto(`/?${query}`)
+      void goto(`/?${query}`, { replace: Boolean(station.review) })
     },
     prefersReducedMotion.current ? 0 : 420,
   )
@@ -168,7 +168,7 @@ $effect(() => {
 </script>
 {#if station.active || indoorMatch}
   <section
-    in:fade={{ duration: prefersReducedMotion.current ? 0 : 420 }}
+    in:fade|global={{ duration: prefersReducedMotion.current ? 0 : 420 }}
     class="absolute inset-0 z-10 overflow-hidden bg-[var(--station-canvas)] select-none [&_*]:select-none"
     aria-label={`${premisesLabel(station.metadata, getLocale()) || 'Premises'} indoor layout`}
     style:opacity={station.returnFading ? 0 : 1}
