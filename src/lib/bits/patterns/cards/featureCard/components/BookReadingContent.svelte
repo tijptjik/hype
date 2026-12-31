@@ -1,7 +1,10 @@
 <script lang="ts">
 // COMPONENTS
+import FeatureCardViewerContent from './FeatureCardViewerContent.svelte'
+import FeatureCardTitle from './FeatureCardTitle.svelte'
 import FeatureCardContentPortal from './content/FeatureCardContentPortal.svelte'
 // ICONS
+import Cart from 'virtual:icons/lucide/shopping-bag'
 import Book from 'virtual:icons/proicons/book-open'
 import Trophy from 'virtual:icons/proicons/trophy'
 import Clock from 'virtual:icons/lucide/clock'
@@ -17,6 +20,7 @@ import { countryFlagCodes } from '#lib/features/countryFlags.js'
 import {
   readingLink,
   readingDays,
+  readingMinutes,
   type ReadingCredit,
   type ReadingSlot,
 } from '#lib/features/bookReadings.js'
@@ -90,7 +94,41 @@ let failed = $state(false)
 let attempt = $state(0)
 let expanded = $state(false)
 let width = $state(0)
-const size = $derived(width >= 500 ? 174 : width < 365 ? 126 : 150)
+const wide = $derived(width >= 640)
+const size = $derived(wide ? 144 : width < 360 ? 108 : 124)
+const cover = $derived(wide ? 156 : width < 360 ? 96 : 112)
+// The portal moves when credits or the synopsis reflow without resizing the opening.
+let header = $state<HTMLDivElement>()
+$effect(() => {
+  const node = header
+  if (!node) return
+  const observer = new ResizeObserver(() =>
+    window.dispatchEvent(
+      new CustomEvent('FeatureCard.descriptionExpandedChange', {
+        detail: { expanded: fullText },
+      }),
+    ),
+  )
+  observer.observe(node)
+  return () => observer.disconnect()
+})
+let fullText = $state(false)
+let textElement = $state<HTMLParagraphElement>()
+let clipped = $state(false)
+$effect(() => {
+  const node = textElement
+  if (!node) return
+  const observer = new ResizeObserver(() => {
+    clipped = node.scrollHeight > node.clientHeight + 1
+  })
+  observer.observe(node)
+  return () => observer.disconnect()
+})
+$effect(() => {
+  void portrait
+  fullText = false
+})
+const minutes = $derived(readingMinutes(details?.slots ?? []))
 const days = $derived(readingDays(details?.slots ?? [], getLocale()))
 $effect(() => {
   void attempt
@@ -114,50 +152,131 @@ $effect(() => {
   }
 })
 </script>
-{#snippet programme()}
-  <div class="flex flex-col gap-2">
-    <!-- ELN confirms the spoken language independently of the printed edition. -->
-    {#if feature.projectId === 'vGBvWfSZNELM'}
-      <div
-        class="bg-primary/10 text-primary flex min-h-9 items-center justify-center gap-2 rounded-xl font-semibold"
+{#snippet description()}
+  {#if portrait?.bio || synopsis}
+    <div class="pointer-events-auto text-[0.9375rem] leading-[1.45]">
+      <p
+        bind:this={textElement}
+        data-reading-text
+        class={[
+          'whitespace-pre-line opacity-90',
+          !fullText && (wide ? 'line-clamp-4' : 'line-clamp-3'),
+        ]}
       >
-        <Microphone aria-hidden="true" />{m.reading_english()}
-      </div>
-    {/if}
-    {#if days.size}
-      <section class="space-y-2">
-        <h3 class="flex items-center gap-2 text-xs font-medium opacity-75">
-          <Clock aria-hidden="true" />{m.reading_times()}
-        </h3>
-        {#each [...days] as [day, slots] (day)}
-          <p class="font-semibold">{day}</p>
-          <div
-            class={width >= 825
-              ? 'grid grid-cols-3 gap-1.5'
-              : 'grid grid-cols-[repeat(auto-fit,minmax(6.1rem,1fr))] gap-1.5'}
-          >
-            {#each [...slots] as slot (slot)}
-              <span
-                data-reading-time
-                class="rounded-lg bg-white/8 px-1 py-1.5 text-center text-xs tabular-nums"
-                >{slot}</span
-              >
-            {/each}
-          </div>
-        {/each}
-      </section>
-    {/if}
-  </div>
+        {portrait?.bio || synopsis}
+      </p>
+      {#if clipped || fullText}
+        <button
+          type="button"
+          class="text-primary min-h-9 cursor-pointer text-sm font-medium"
+          aria-expanded={fullText}
+          onclick={() => (fullText = !fullText)}
+        >
+          {fullText ? m.common__read_less() : m.common__read_more()}
+        </button>
+      {/if}
+    </div>
+  {/if}
 {/snippet}
 <div
   data-card-content="book-readings"
   bind:clientWidth={width}
-  class="text-base-content pointer-events-auto text-sm"
+  class="text-base-content pointer-events-none text-sm"
 >
+  <div bind:this={header} class="pointer-events-auto bg-(--theme-panel) px-4">
+    <div
+      class="grid items-start gap-3"
+      style:grid-template-columns={`${cover}px minmax(0,1fr)`}
+    >
+      <div class="overflow-hidden rounded-lg">
+        <FeatureCardViewerContent
+          reading
+          {portrait}
+          onReturn={() => onSelect(null)}
+          scrollable
+          minHeightPx={cover * 1.5}
+          targetHeightPx={cover * 1.5}
+          paddingPx={0}
+          topPaddingPx={0}
+        />
+      </div>
+      <div class="flex min-w-0 flex-col gap-1.5">
+        <div style="--feature-card-breadcrumbs-padding: 0px;">
+          <FeatureCardTitle {feature} />
+        </div>
+        <div class={wide ? 'flex flex-wrap gap-x-6 gap-y-1' : 'flex flex-col gap-1'}>
+          {#if details}
+            {#each details.credits as person}
+              <button
+                type="button"
+                class="flex min-h-11 min-w-0 items-center gap-2 rounded-xl text-left enabled:cursor-pointer enabled:hover:bg-white/10"
+                disabled={!person.portrait && !person.bio}
+                aria-pressed={person === portrait}
+                onclick={() => onSelect(person === portrait ? null : person)}
+              >
+                {#if person.portrait}
+                  <img
+                    class="size-10 shrink-0 rounded-full object-cover"
+                    src={`/api/images/revisions/${encodeURIComponent(person.portrait)}?t=c_fill,h_256,w_256`}
+                    alt=""
+                  >
+                {/if}
+                <span class="min-w-0 wrap-anywhere"
+                  ><span class="block text-xs font-medium opacity-65"
+                    >{person.role === 'author'
+                      ? m.reading_author()
+                      : person.role === 'translator'
+                        ? m.reading_translator()
+                        : m.reading_performer()}</span
+                  ><span
+                    class={['font-semibold', portrait === person && 'text-primary']}
+                    >{person.name}</span
+                  ></span
+                >
+              </button>
+            {/each}
+          {:else if failed}
+            <p>{m.reading_unavailable()}</p>
+            <button
+              class="text-primary min-h-11 cursor-pointer text-left"
+              type="button"
+              onclick={() => attempt++}
+            >
+              {m.reading_retry()}
+            </button>
+          {:else}
+            <div class="skeleton h-12 rounded-xl"></div>
+            <div class="skeleton h-12 rounded-xl"></div>
+          {/if}
+        </div>
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs opacity-80">
+          {#if value('publisher')}
+            <span
+              >{[value('publisher'), details?.year].filter(Boolean).join(' · ')}</span
+            >
+          {/if}
+          {#if value('genre')}
+            <span class="flex items-center gap-1"
+              ><Book class="size-4" aria-hidden="true" /><span class="sr-only"
+                >{m.reading_genre()}</span
+              >{value('genre')}</span
+            >
+          {/if}
+        </div>
+        {#if wide}
+          {@render description()}
+        {/if}
+      </div>
+    </div>
+    {#if !wide}
+      <div class="pt-2">{@render description()}</div>
+    {/if}
+  </div>
+  <!-- Only the text column consumes pointer events. The clear circle passes through to the map. -->
   <div
-    class="relative isolate flex flex-col justify-center gap-2 py-3 pl-4"
-    style:padding-right={size + 24 + 'px'}
-    style:min-height={size + 16 + 'px'}
+    class="relative isolate flex flex-col justify-center pl-4"
+    style:padding-right={`${size + 24}px`}
+    style:min-height={`${size + 16}px`}
   >
     <div
       aria-hidden="true"
@@ -173,97 +292,39 @@ $effect(() => {
         roundedSurface
       />
     </div>
-    <div
-      class={width >= 825
-        ? 'grid grid-cols-[minmax(0,1fr)_minmax(21rem,1.35fr)] items-center gap-6 pr-4'
-        : ''}
-    >
-      <div class="flex flex-col gap-2">
-        {#if details}
-          {#each details.credits as person}
-            <button
-              type="button"
-              class="flex min-h-12 min-w-0 items-center gap-2 rounded-xl text-left enabled:cursor-pointer enabled:hover:bg-white/10"
-              disabled={!person.portrait && !person.bio}
-              aria-pressed={person === portrait}
-              onclick={() => onSelect(person === portrait ? null : person)}
-            >
-              {#if person.portrait}
-                <img
-                  class="size-11 shrink-0 rounded-full object-cover"
-                  src={`/api/images/revisions/${encodeURIComponent(person.portrait)}?t=c_fill,h_256,w_256`}
-                  alt=""
-                >
-              {/if}
-              <span class="min-w-0 wrap-anywhere"
-                ><span class="block text-xs font-medium opacity-65"
-                  >{person.role === 'author'
-                    ? m.reading_author()
-                    : person.role === 'translator'
-                      ? m.reading_translator()
-                      : m.reading_performer()}</span
-                ><span class={['font-semibold', portrait === person && 'text-primary']}
-                  >{person.name}</span
-                ></span
-              >
-            </button>
-          {/each}
-          {#if value('publisher')}
-            <p class="text-xs leading-relaxed opacity-75">
-              {[value('publisher'), details.year].filter(Boolean).join(' · ')}
-            </p>
-          {/if}
-        {:else if failed}
-          <p>{m.reading_unavailable()}</p>
-          <button
-            class="text-primary min-h-11 cursor-pointer text-left"
-            type="button"
-            onclick={() => attempt++}
+    <div class="pointer-events-auto flex flex-col gap-1.5 py-2">
+      <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
+        <!-- ELN confirms the spoken language independently of the printed edition. -->
+        {#if feature.projectId === 'vGBvWfSZNELM'}
+          <span class="text-primary flex items-center gap-1.5 font-semibold"
+            ><Microphone aria-hidden="true" />{m.reading_english()}</span
           >
-            {m.reading_retry()}
-          </button>
-        {:else}
-          <div class="skeleton h-12 rounded-xl"></div>
-          <div class="skeleton h-12 rounded-xl"></div>
+        {/if}
+        {#if days.size}
+          <h3 class="flex items-center gap-1.5 text-xs font-medium opacity-80">
+            <Clock class="shrink-0" aria-hidden="true" /><span class="text-balance"
+              >{[m.reading_times(), minutes ? m.reading_duration({ minutes }) : null]
+                .filter(Boolean)
+                .join(' · ')}</span
+            >
+          </h3>
         {/if}
       </div>
-      {#if width >= 825}
-        {@render programme()}
-      {/if}
+      {#each [...days] as [day, slots] (day)}
+        <p class="font-semibold">{day}</p>
+        <div class="grid grid-cols-[repeat(auto-fit,minmax(3.25rem,1fr))] gap-1">
+          {#each [...slots] as slot (slot)}
+            <span
+              data-reading-time
+              class="rounded-md bg-white/8 py-1 text-center text-xs tabular-nums"
+              >{slot}</span
+            >
+          {/each}
+        </div>
+      {/each}
     </div>
   </div>
-  <div class="flex flex-col gap-4 bg-(--theme-panel) px-4 pb-5">
-    {#if width < 825 && !portrait}
-      {@render programme()}
-    {/if}
-    {#if portrait}
-      <div class="flex flex-wrap items-center justify-between gap-x-3">
-        <h3 class="font-bold">{portrait.name}</h3>
-        <button
-          type="button"
-          class="text-primary min-h-11 cursor-pointer font-medium"
-          onclick={() => onSelect(null)}
-        >
-          ← {m.reading_back()}
-        </button>
-      </div>
-    {/if}
-    <p
-      data-reading-text
-      class="max-w-prose self-center text-base leading-relaxed whitespace-pre-line opacity-90"
-    >
-      {portrait?.bio || synopsis}
-    </p>
-    {#if width < 825 && portrait}
-      {@render programme()}
-    {/if}
-    {#if value('genre')}
-      <div class="flex items-center gap-2">
-        <Book class="text-primary size-5" aria-hidden="true" /><span class="sr-only"
-          >{m.reading_genre()}</span
-        >{value('genre')}
-      </div>
-    {/if}
+  <div class="pointer-events-auto flex flex-col gap-1 bg-(--theme-panel) px-4 pb-2">
     {#if awards.length}
       <section>
         <h3 class="flex items-center gap-2 font-semibold">
@@ -289,23 +350,25 @@ $effect(() => {
         {/if}
       </section>
     {/if}
-    <div class="flex flex-wrap gap-2 font-semibold">
+
+    <div class="flex flex-wrap items-center gap-x-3 text-xs font-semibold">
       {#if link('bookazine')}
         <a
-          class="flex min-h-11 grow items-center justify-center rounded-full bg-white px-4 text-black"
+          class="flex min-h-11 items-center gap-1.5 hover:underline"
           href={link('bookazine')}
           target="_blank"
           rel="noopener noreferrer"
-          >{m.reading_buy()} ↗</a
+          ><Cart class="size-4" aria-hidden="true" />{m.reading_buy()} ↗</a
         >
       {/if}
       {#if link('hardcover')}
+        <!-- Official Hardcover organisation icon, https://github.com/hardcoverapp -->
         <a
-          class="flex min-h-11 grow items-center justify-center rounded-full border border-white/25 px-4"
+          class="flex min-h-11 items-center gap-1.5 hover:underline"
           href={link('hardcover')}
           target="_blank"
           rel="noopener noreferrer"
-          >Hardcover ↗</a
+          ><img class="size-5 rounded" src="/brands/hardcover.png" alt="">Hardcover ↗</a
         >
       {/if}
     </div>

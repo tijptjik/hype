@@ -70,6 +70,10 @@ $effect(() => {
   void readingId
   portrait = null
 })
+// A reading has a side-by-side gallery. The full-width viewer still owns share and contribution modes.
+const readingLayout = $derived(
+  isReading && cardCtx.isDisplayMode && !cardCtx.shareTarget,
+)
 const mode = $derived(cardCtx.state.mode)
 const isPortalBand = $derived(cardType === 'portal-band' && cardCtx.isDisplayMode)
 const responsiveWidth = $derived(
@@ -89,9 +93,7 @@ const layout = $derived(
 const preferredViewerMinHeightPx = $derived(
   cardCtx.isDisplayMode && responsiveWidth < 768 && !cardCtx.shareTarget
     ? Math.min(layout.viewerMinHeightPx, 200)
-    : isReading && !cardCtx.shareTarget
-      ? Math.min(layout.viewerMinHeightPx, 260)
-      : layout.viewerMinHeightPx,
+    : layout.viewerMinHeightPx,
 )
 let viewerFitReductionPx = $state(0)
 const viewerMinHeightPx = $derived(preferredViewerMinHeightPx - viewerFitReductionPx)
@@ -416,103 +418,111 @@ $effect(() => {
 
 <FeatureCardRoot onContentVisibilityChange={handleRootContentVisibilityChange}>
   <div class="group/feature-card pointer-events-none flex min-h-0 flex-1 flex-col">
-    <FeatureCardContainer bind:viewport scrollable={containerScrollable}>
-      <div
-        bind:this={viewerShellElement}
-        bind:clientWidth={cardContentWidth}
-        style={isPortalBand
-          ? `mask-image: radial-gradient(circle at calc(100% - ${bandPortalSize / 2 + 12}px) calc(100% + ${bandPortalCenterY}px), transparent ${bandPortalSize * 0.48}px, black ${bandPortalSize * 0.48 + 0.5}px);`
-          : undefined}
-        class="pointer-events-none flex min-h-0 w-full shrink-0 flex-col items-stretch"
-      >
-        <FeatureCardViewerContent
-          reading={isReading}
-          portrait={isReading ? portrait : null}
-          onReturn={() => (portrait = null)}
-          showImagePips={isPortalBand}
-          scrollable={containerScrollable}
-          minHeightPx={viewerMinHeightPx}
-          paddingPx={layout.viewerPaddingPx}
-          topPaddingPx={layout.viewerTopPaddingPx}
-          targetHeightPx={viewerTargetHeightPx}
-          onOverlayHeightChange={height => {
-            overlayContentHeight = height
-          }}
-        />
-      </div>
-      <div
-        class={containerScrollable
-          ? 'pointer-events-none flex shrink-0 flex-col'
-          : 'pointer-events-none flex min-h-0 shrink-0 flex-col'}
-      >
-        {#if isPortalBand}
-          <div bind:this={contentShellElement} bind:clientHeight={portalBandHeight}>
-            <FeatureCardPortalBand
+    <FeatureCardContainer
+      bind:viewport
+      scrollable={readingLayout || containerScrollable}
+    >
+      {#if readingLayout}
+        <div class="shrink-0">
+          <FeatureCardBreadcrumbs {feature} showShare={false} />
+          {#key feature.id}
+            <BookReadingContent
               {feature}
-              portalSize={bandPortalSize}
-              portalCenterY={bandPortalCenterY}
+              {portrait}
+              onSelect={credit => {
+                portrait = credit
+                viewport?.scrollTo({ top: 0, behavior: 'instant' })
+              }}
             />
-          </div>
-        {:else if cardCtx.isDisplayMode || cardCtx.isSubmissionSuccessMode}
-          <div bind:this={breadcrumbsElement}>
-            <FeatureCardBreadcrumbs {feature} showShare={!cardCtx.isDisplayMode} />
-          </div>
-          <div
-            bind:this={titleElement}
-            class="relative z-40 transition-[margin-bottom] motion-reduce:transition-none"
-            style={`transition-duration: ${VIEWER_TRANSITION_MS}ms; transition-timing-function: ${VIEWER_TRANSITION_EASING}; margin-bottom: -${committedTitleOverlapPx}px; ${titleOverlapPx > 0 ? `width: ${titleSpaceWidthPx}px;` : ''}`}
-          >
-            <FeatureCardTitle {feature} />
-            <!-- The title narrows before its shared-row spacing finishes moving.
+          {/key}
+        </div>
+      {:else}
+        <div
+          bind:this={viewerShellElement}
+          bind:clientWidth={cardContentWidth}
+          style={isPortalBand
+            ? `mask-image: radial-gradient(circle at calc(100% - ${bandPortalSize / 2 + 12}px) calc(100% + ${bandPortalCenterY}px), transparent ${bandPortalSize * 0.48}px, black ${bandPortalSize * 0.48 + 0.5}px);`
+            : undefined}
+          class="pointer-events-none flex min-h-0 w-full shrink-0 flex-col items-stretch"
+        >
+          <FeatureCardViewerContent
+            reading={isReading}
+            portrait={isReading ? portrait : null}
+            onReturn={() => (portrait = null)}
+            showImagePips={isPortalBand}
+            scrollable={containerScrollable}
+            minHeightPx={viewerMinHeightPx}
+            paddingPx={layout.viewerPaddingPx}
+            topPaddingPx={layout.viewerTopPaddingPx}
+            targetHeightPx={viewerTargetHeightPx}
+            onOverlayHeightChange={height => {
+              overlayContentHeight = height
+            }}
+          />
+        </div>
+        <div
+          class={containerScrollable
+            ? 'pointer-events-none flex shrink-0 flex-col'
+            : 'pointer-events-none flex min-h-0 shrink-0 flex-col'}
+        >
+          {#if isPortalBand}
+            <div bind:this={contentShellElement} bind:clientHeight={portalBandHeight}>
+              <FeatureCardPortalBand
+                {feature}
+                portalSize={bandPortalSize}
+                portalCenterY={bandPortalCenterY}
+              />
+            </div>
+          {:else if cardCtx.isDisplayMode || cardCtx.isSubmissionSuccessMode}
+            <div bind:this={breadcrumbsElement}>
+              <FeatureCardBreadcrumbs {feature} showShare={!cardCtx.isDisplayMode} />
+            </div>
+            <div
+              bind:this={titleElement}
+              class="relative z-40 transition-[margin-bottom] motion-reduce:transition-none"
+              style={`transition-duration: ${VIEWER_TRANSITION_MS}ms; transition-timing-function: ${VIEWER_TRANSITION_EASING}; margin-bottom: -${committedTitleOverlapPx}px; ${titleOverlapPx > 0 ? `width: ${titleSpaceWidthPx}px;` : ''}`}
+            >
+              <FeatureCardTitle {feature} />
+              <!-- The title narrows before its shared-row spacing finishes moving.
                  Fill the full-width strip above the incoming portal throughout
                  that motion, with 1px of overlap to cover fractional rounding
                  without painting over the circular map opening. -->
-            <div
-              aria-hidden="true"
-              data-feature-card-title-surface
-              class="pointer-events-none absolute top-0 left-0 -z-10 bg-(--theme-panel) transition-[height] motion-reduce:transition-none"
-              style={`width: ${cardContentWidth}px; height: calc(100% - ${committedTitleOverlapPx}px + 1px); transition-duration: ${VIEWER_TRANSITION_MS}ms; transition-timing-function: ${VIEWER_TRANSITION_EASING};`}
-            ></div>
-          </div>
-          <div bind:this={contentShellElement}>
-            {#if isReading}
-              {#key feature.id}
-                <BookReadingContent
+              <div
+                aria-hidden="true"
+                data-feature-card-title-surface
+                class="pointer-events-none absolute top-0 left-0 -z-10 bg-(--theme-panel) transition-[height] motion-reduce:transition-none"
+                style={`width: ${cardContentWidth}px; height: calc(100% - ${committedTitleOverlapPx}px + 1px); transition-duration: ${VIEWER_TRANSITION_MS}ms; transition-timing-function: ${VIEWER_TRANSITION_EASING};`}
+              ></div>
+            </div>
+            <div bind:this={contentShellElement}>
+              {#if cardType === 'breadline'}
+                <BreadlineCardContent {feature} run={breadlineRun} />
+              {:else}
+                <FeatureCardContent
                   {feature}
-                  {portrait}
-                  onSelect={credit => {
-                    portrait = credit
-                    viewport?.scrollTo({ top: 0, behavior: 'instant' })
+                  titleInsetPx={titleOverlapPx}
+                  onTitleSpaceChange={width => {
+                    titleSpaceWidthPx = width
                   }}
+                  onLayoutReadyChange={ready => {
+                    contentLayoutReady = ready
+                  }}
+                  expanded={isDescriptionExpanded}
+                  onToggle={handleDescriptionToggle}
                 />
-              {/key}
-            {:else if cardType === 'breadline'}
-              <BreadlineCardContent {feature} run={breadlineRun} />
-            {:else}
-              <FeatureCardContent
-                {feature}
-                titleInsetPx={titleOverlapPx}
-                onTitleSpaceChange={width => {
-                  titleSpaceWidthPx = width
-                }}
-                onLayoutReadyChange={ready => {
-                  contentLayoutReady = ready
-                }}
-                expanded={isDescriptionExpanded}
-                onToggle={handleDescriptionToggle}
-              />
-            {/if}
-          </div>
-        {:else if viewport}
-          <div bind:this={contentShellElement}>
-            {#if cardCtx.isMissingMode}
-              <FeatureCardMissingReportBody {viewport} />
-            {:else if cardCtx.isAddPhotoMode}
-              <FeatureCardAddPhotoBody {viewport} />
-            {/if}
-          </div>
-        {/if}
-      </div>
+              {/if}
+            </div>
+          {:else if viewport}
+            <div bind:this={contentShellElement}>
+              {#if cardCtx.isMissingMode}
+                <FeatureCardMissingReportBody {viewport} />
+              {:else if cardCtx.isAddPhotoMode}
+                <FeatureCardAddPhotoBody {viewport} />
+              {/if}
+            </div>
+          {/if}
+        </div>
+      {/if}
     </FeatureCardContainer>
     <div bind:this={actionsElement}>
       <FeatureCardActions

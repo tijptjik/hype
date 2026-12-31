@@ -1,7 +1,12 @@
 // TESTS
 import { it, expect } from 'vitest'
 // PRESENTATION
-import { readingDays, readingCredit, readingLink } from '#lib/features/bookReadings.js'
+import {
+  readingMinutes,
+  readingDays,
+  readingCredit,
+  readingLink,
+} from '#lib/features/bookReadings.js'
 import { resolveFeatureCardType } from '#lib/features/cardType.js'
 
 const person = {
@@ -53,15 +58,15 @@ it('requires public credit and profile, portrait grant and bio for translator', 
     ),
   ).toBeNull()
 })
-it('uses Hong Kong days, preserves each interval and removes duplicates', () => {
+it('uses Hong Kong days, shows only starts and removes duplicates', () => {
   const t = Date.parse('2027-02-20T16:30:00Z') / 1000
   const days = readingDays(
     [t, t - 3600, t, t - 1800].map(start => ({ start, end: start + 600 })),
     'en',
   )
   expect([...days].map(([day, slots]) => [day, ...slots])).toEqual([
-    ['February 20, 2027', '23:30–23:40'],
-    ['February 21, 2027', '00:00–00:10', '00:30–00:40'],
+    ['February 20, 2027', '23:30'],
+    ['February 21, 2027', '00:00', '00:30'],
   ])
 })
 it('does not invent missing links or accept lookalike destinations', () => {
@@ -82,4 +87,14 @@ it('resolves translated bios with the same language tags as credit names', () =>
   expect(
     readingCredit({ ...row, person: JSON.stringify(author) }, 'zh-Hant')?.bio,
   ).toBe('簡介')
+})
+
+it('only reports a common positive whole-minute duration', () => {
+  const first = { start: 0, end: 900 }
+  expect(readingMinutes([first, { start: 3600, end: 4500 }])).toBe(15)
+  expect(readingMinutes([])).toBeNull()
+  for (const end of [0, -600, 601, 600]) {
+    expect(readingMinutes([first, { start: 0, end }])).toBeNull()
+    if (end !== 600) expect(readingMinutes([{ start: 0, end }])).toBeNull()
+  }
 })

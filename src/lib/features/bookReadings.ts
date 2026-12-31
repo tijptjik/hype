@@ -34,10 +34,25 @@ export function readingCredit(
   return { role: row.role, name, bio, portrait }
 }
 
-/** Format real, distinct event intervals in programme order.
+/** Identify a common reading length without rounding or assuming a default.
+ * @param slots Published sessions in epoch seconds.
+ * @returns Whole minutes, or null for missing, invalid or inconsistent durations.
+ */
+export function readingMinutes(slots: ReadingSlot[]): number | null {
+  const first = slots[0]
+  if (!first) return null
+  const seconds = first.end - first.start
+  return seconds > 0 &&
+    Number.isInteger(seconds / 60) &&
+    slots.every(({ start, end }) => end - start === seconds)
+    ? seconds / 60
+    : null
+}
+
+/** Format real, distinct event starts in programme order.
  * @param slots Public instants in epoch seconds.
  * @param locale UI locale for date headings.
- * @returns Hong Kong dates with ordered time ranges.
+ * @returns Hong Kong dates with ordered start times.
  */
 export function readingDays(
   slots: ReadingSlot[],
@@ -52,10 +67,10 @@ export function readingDays(
     hourCycle: 'h23',
   })
   const days = new Map<string, Set<string>>()
-  for (const { start, end } of [...slots].sort((a, b) => a.start - b.start)) {
+  for (const { start } of [...slots].sort((a, b) => a.start - b.start)) {
     const date = day.format(start * 1000)
     if (!days.has(date)) days.set(date, new Set())
-    days.get(date)?.add(clock.format(start * 1000) + '–' + clock.format(end * 1000))
+    days.get(date)?.add(clock.format(start * 1000))
   }
   return days
 }

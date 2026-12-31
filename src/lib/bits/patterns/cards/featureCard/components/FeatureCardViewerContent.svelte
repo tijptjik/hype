@@ -292,7 +292,7 @@ const viewerStyle = $derived.by(() => {
       >
       <button
         type="button"
-        class="absolute bottom-2 left-3 min-h-11 cursor-pointer rounded-full bg-black/85 px-4 text-sm font-semibold text-white"
+        class="absolute inset-x-0 bottom-0 min-h-11 cursor-pointer bg-black/85 px-1 text-xs font-semibold text-white"
         onclick={onReturn}
       >
         ← {m.reading_back()}
