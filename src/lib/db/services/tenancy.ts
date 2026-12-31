@@ -10,6 +10,7 @@ import { emptyFeatureAddress } from '#lib/addresses/featureAddress.js'
 import { readLocationFacts } from '#lib/locations/factsSnapshot.js'
 import { VenueLevel } from '#lib/locations/venueLevel.js'
 // SERVICES
+import { readSharedLocationCorrection } from './locationShared'
 import { readBuildingStreets } from './buildingStreetAddresses'
 import { relationshipScopeSql } from './locationRelationships'
 import { currentLocationFacts } from './locationReadProjection'
@@ -82,21 +83,28 @@ export async function mappedParts(
  */
 export async function tenancy(db: Database, venue: string, scope: string | null) {
   const rows = await db.all<
-    PhysicalRow & { lease: string; root: string; owner: string | null; custom: number }
+    PhysicalRow & {
+      lease: string
+      root: string
+      owner: string | null
+      custom: number
+      recordedAt: string
+    }
   >(sql`SELECT ${snapshot},r.id lease,r.relationshipId root,r.scopeOrganisationId owner,
- ((json_extract(s.corrections,'$.location.choice.mode')='override' AND json_extract(s.corrections,'$.location.editedAt')>r.recordedAt)
- OR (v.state='manual' AND (SELECT json_extract(facts,'$.common.location.address') FROM locationRevision WHERE locationId=v.id ORDER BY version DESC LIMIT 1)
- IS NOT (SELECT json_extract(facts,'$.common.location.address') FROM locationRevision WHERE locationId=v.id AND createdAt<=r.recordedAt ORDER BY version DESC LIMIT 1))) custom
+ r.recordedAt,(v.state='manual' AND (SELECT json_extract(facts,'$.common.location.address') FROM locationRevision WHERE locationId=v.id ORDER BY version DESC LIMIT 1)
+ IS NOT (SELECT json_extract(facts,'$.common.location.address') FROM locationRevision WHERE locationId=v.id AND createdAt<=r.recordedAt ORDER BY version DESC LIMIT 1)) custom
  FROM locationOccupancyHead r JOIN location v ON v.id=r.establishmentLocationId
  JOIN location p ON p.id=r.containerLocationId ${latest}
- LEFT JOIN locationSharedHead s ON s.locationId=v.id
  WHERE r.establishmentLocationId=${venue} AND p.class='building' AND p.state!='redirect'
  AND (p.ownerOrganisationId IS NULL OR p.ownerOrganisationId=${scope})
  AND r.assertionState='asserted' AND r.occupancyState='current' AND ${relationshipScopeSql('locationOccupancy', scope)}
  AND (r.effectiveFrom IS NULL OR r.effectiveFrom<=date('now')) AND (r.effectiveTo IS NULL OR r.effectiveTo>date('now'))
  AND json_extract(r.provenance,'$.process') IN ('wyndham-indoor','building-tenancy') LIMIT 2`)
   if (rows.length !== 1) return null
-  const { facts, custom, unitId: _unit, ...host } = rows[0]
+  const { facts, custom, recordedAt, unitId: _unit, ...host } = rows[0]
+  // A correction predating the lease remains historical evidence, not an override of the new host.
+  const correction = await readSharedLocationCorrection(db, venue)
+  const edited = correction ? JSON.parse(correction.corrections).location : null
   const effective = await currentLocationFacts(
     db,
     host.id,
@@ -119,6 +127,8 @@ export async function tenancy(db: Database, venue: string, scope: string | null)
     ...host,
     name: effective.names.en || host.name,
     position: effective.location,
-    custom: Boolean(custom),
+    custom: Boolean(
+      custom || (edited?.choice?.mode === 'override' && edited.editedAt > recordedAt),
+    ),
   }
 }
