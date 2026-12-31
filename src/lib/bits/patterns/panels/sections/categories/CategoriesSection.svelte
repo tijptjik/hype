@@ -14,14 +14,14 @@ import CategorySection from '#lib/bits/patterns/panels/sections/categorySection/
 import CategoryFilter from '#lib/bits/patterns/panels/components/controls/CategoryFilter.svelte'
 import RangeFilter from '#lib/bits/patterns/panels/components/controls/RangeFilter.svelte'
 // ADAPTERS
-import type { useFilterPanelModel } from '#lib/adapters/panels/useFilterPanelModel.svelte.js'
+import type { FilterPanelModel } from '#lib/adapters/panels/useFilterPanelModel.svelte.js'
 // TYPES
 import type { PanelProps } from '#lib/bits/patterns/panels/panel.types.js'
 let {
   model,
   ...panelProps
 }: PanelProps & {
-  model: ReturnType<typeof useFilterPanelModel>
+  model: FilterPanelModel
 } = $props()
 </script>
 

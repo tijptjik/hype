@@ -301,3 +301,6 @@ export function useFilterPanelModel(
     },
   }
 }
+
+// Embeds provide their own data. Only the public route schedules a preload.
+export type FilterPanelModel = Omit<ReturnType<typeof useFilterPanelModel>, 'preload'>
