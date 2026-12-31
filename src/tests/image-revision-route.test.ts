@@ -146,6 +146,44 @@ describe('immutable image HTTP delivery', () => {
       expect(getObject).toHaveBeenCalledTimes(1)
     },
   )
+  it('recovers mirrored Feature gallery originals on a development transformer outage', async () => {
+    const pin = {
+      ...(await readPin()),
+      storageKey: 'h/features/feature/photo',
+      storageNamespace: 'production',
+      metadata: { version: 1782042564043 },
+    }
+    readPin.mockResolvedValue(pin)
+    const url = new URL(
+      'https://example.test/api/images/revisions/r1?t=h_2048,w_2048&gravity=auto&quality=auto&format=auto',
+    )
+    const event = {
+      params: { revision: 'r1' },
+      locals: {
+        platform: {
+          env: {
+            ASSET_TRANSFORMER: {
+              fetch: async () => new Response(null, { status: 503 }),
+            },
+          },
+        },
+      },
+      url,
+      request: new Request(url, { headers: { 'sec-fetch-dest': 'image' } }),
+    }
+    const response = await GET(event as never)
+    expect(response.status).toBe(307)
+    expect(response.headers.get('location')).toBe(url.pathname)
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    await expect(
+      GET({ ...event, request: new Request(url) } as never),
+    ).rejects.toMatchObject({ status: 503 })
+    readPin.mockResolvedValue({
+      ...pin,
+      metadata: { ...pin.metadata, renderRotation: 90 },
+    })
+    await expect(GET(event as never)).rejects.toMatchObject({ status: 503 })
+  })
   it('recovers a local task gallery image only for default unrotated display requests', async () => {
     const pin = {
       ...(await readPin()),

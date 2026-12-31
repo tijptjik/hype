@@ -131,13 +131,17 @@ export const GET: RequestHandler = async ({ params, locals, url, request }) => {
   } catch (cause) {
     // Recorder and local task gallery elements can display the verified original if the local Worker
     // is offline or the transformer's full-resolution decode exhausts Worker memory.
+    // Local mirrors retain the source namespace even when the private service isn't connected.
+    const developmentFeatureUnavailable =
+      dev && isHttpError(cause, 503) && pin.storageKey.startsWith('h/features/')
     const localUnavailable =
       dev && pin.storageNamespace === 'local' && isHttpError(cause, 503)
     const exceededMemory =
       cause instanceof Error && cause.message.includes('Worker exceeded memory limit')
     if (
-      (localUnavailable || exceededMemory) &&
-      (pin.storageKey.includes('/recorder/') ||
+      (localUnavailable || developmentFeatureUnavailable || exceededMemory) &&
+      (developmentFeatureUnavailable ||
+        pin.storageKey.includes('/recorder/') ||
         (localUnavailable && pin.storageKey.startsWith('h/tasks/')) ||
         (dev &&
           pin.storageNamespace === 'local' &&
