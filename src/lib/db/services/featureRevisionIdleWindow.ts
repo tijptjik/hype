@@ -45,7 +45,14 @@ export async function prepareFeatureIdleRevision(
   write: BatchItem<'sqlite'>[]
   finish: BatchItem<'sqlite'>[]
 }> {
-  input = { ...input, boundary: input.boundary || input.revisionBoundary }
+  // Both form captures and direct edits can route closures to another layer in immutable recordState.
+  input = {
+    ...input,
+    boundary:
+      input.boundary ||
+      input.revisionBoundary ||
+      input.previous.profile.isIntangible !== input.content.profile.isIntangible,
+  }
   const installed = await hasRevisionEditWindows(db, 'feature')
   const noop =
     installed && !input.boundary && equalRevisionValue(input.previous, input.content)

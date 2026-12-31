@@ -268,11 +268,7 @@ export async function prepareFeatureEdit(
     previousRevisionId: current.revisionId,
     previous: current.content,
     content,
-    // Closing or reopening can route the Feature to another layer in immutable recordState.
-    boundary:
-      input.state !== undefined ||
-      Boolean(input.identity) ||
-      current.content.profile.isIntangible !== content.profile.isIntangible,
+    boundary: input.state !== undefined || Boolean(input.identity),
     lifecycle: {
       sequence: current.version + 1,
       recordState: featureRevisionRecordState(input.featureId),

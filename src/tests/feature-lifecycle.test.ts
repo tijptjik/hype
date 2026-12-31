@@ -738,9 +738,32 @@ describe('immutable image files in accepted lifecycle history', () => {
 
 import { prepareFeatureAcceptedCapture } from '#lib/db/services/featureAcceptedCapture.js'
 import { routeFeatureRevisionPublication } from '#lib/db/services/featureRevisionPublication.js'
-import { featureI18n } from '#lib/db/schema/feature.js'
+import { feature, featureI18n } from '#lib/db/schema/feature.js'
 import { and, eq } from 'drizzle-orm'
 describe('existing editor adapters after lifecycle cutover', () => {
+  it('seals the admin form revision on reopening even within the same edit window', async () => {
+    const f = await fixture()
+    for (const closed of [true, false]) {
+      const before = await readCurrentFeatureRevision(f.db, command)
+      const capture = await prepareFeatureAcceptedCapture(f.db, {
+        ...command,
+        derive: content => {
+          content.profile.isIntangible = closed
+          return content
+        },
+      })
+      expect(capture.revisionId).not.toBe(before?.revisionId)
+      expect(
+        await executeRevisionBatch(f.db, sql`1`, [
+          ...capture.before,
+          f.db.update(feature).set({ isIntangible: closed }).where(eq(feature.id, 'f')),
+          ...capture.after,
+        ]),
+      ).toBeTruthy()
+    }
+    expect((await readCurrentFeatureRevision(f.db, command))?.version).toBe(2)
+  })
+
   it('routes ordinary content capture and publication controls to the sole accepted history', async () => {
     const f = await fixture(false)
     const capture = await prepareFeatureAcceptedCapture(f.db, {
