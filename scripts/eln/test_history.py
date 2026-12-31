@@ -37,6 +37,24 @@ def verify(db):
         (2027, 9, 9),
     ]:
         key = f"eln-{year}"
+        bounds = {
+            2024: ("2024-11-16T15:30", "2024-11-16T18:30"),
+            2025: ("2025-09-17T18:00", "2025-09-17T22:30"),
+            2026: ("2026-02-27T18:00", "2026-02-27T22:40"),
+            2027: ("2027-02-20T18:00", "2027-02-20T22:10"),
+        }[year]
+        require(
+            db.execute("SELECT start,end FROM event WHERE id=?", (key,)).fetchone()
+            == bounds,
+            "Programme span changed: " + key,
+        )
+        starts = db.execute(
+            "SELECT DISTINCT unixepoch(start)-unixepoch(?) FROM event WHERE parentId=? ORDER BY 1",
+            (bounds[0], key),
+        ).fetchall()
+        require(
+            starts == [(i * 1800,) for i in range(slots)], "Unexpected starts: " + key
+        )
         result = db.execute(
             """SELECT count(*),count(DISTINCT s.featureId),count(DISTINCT e.start)
             FROM programmeStop s JOIN timedFeature f ON f.id=s.featureId
@@ -44,7 +62,7 @@ def verify(db):
             JOIN eventFeature ef ON ef.eventId=e.id AND ef.featureId=f.id
             JOIN eventPublic p ON p.id=e.id JOIN eventInstant i ON i.id=e.id
             WHERE s.programmeId=? AND e.projectId=? AND i.startUtc=unixepoch(e.start||'+08:00')
-            AND i.endUtc=unixepoch(e.end||'+08:00')""",
+            AND i.endUtc=unixepoch(e.end||'+08:00') AND i.endUtc-i.startUtc=600""",
             (key, PROJECT),
         ).fetchone()
         require(result == (stops * slots, stops, slots), f"{key}: {result}")

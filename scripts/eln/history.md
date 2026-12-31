@@ -11,8 +11,12 @@ competing annual programme or schedule requires review.
 ## Schedule evidence
 
 The archive uses the historical sessions below in Asia/Hong_Kong. The old editorial
-nine-start convention in [the legacy import](README.md) differs in 2024 and 2026.
-Session lengths describe published slots, not measurements of actual performances.
+nine-start convention in [the legacy import](README.md) differs in 2024 and 2026. Each
+reading lasts ten minutes by editorial instruction. In 2024 the published half-hour
+sessions determine the starts, with twenty minutes left between readings. Programme
+opening and closing times remain independent of reading duration. The migration checks
+all 332 readings, including the 81 existing 2027 readings, and stops for review if any
+duration differs from 600 seconds.
 
 | Edition           | Evidence and decision                                                                                                                                                                                                                                                                                                                                                                                                   | Stops × sessions |
 | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |

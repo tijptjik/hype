@@ -10,8 +10,12 @@ from editions import EDITIONS, PROJECT
 
 CHANGE = "eln-history-v1"
 ZONE = "Asia/Hong_Kong"
-# First local start, count, session minutes. See history.md for the source discrepancies.
-WINDOWS = {2024: ("15:30", 6, 30), 2025: ("18:00", 9, 10), 2026: ("18:00", 10, 10)}
+# First local start, count and programme closing time. See history.md for the source discrepancies.
+WINDOWS = {
+    2024: ("15:30", 6, "18:30"),
+    2025: ("18:00", 9, "22:30"),
+    2026: ("18:00", 10, "22:40"),
+}
 # Reuse only a reviewed pin at the same venue, never the other Feature's overrides or Area.
 LINKS = {
     "eln2024Spot003": (
@@ -85,7 +89,7 @@ def append(db, key, data, kind="event"):
 def archive(db, year):
     layer, day = EDITIONS[year]
     programme = f"eln-{year}"
-    first, count, duration = WINDOWS[year]
+    first, count, closing = WINDOWS[year]
     start = datetime.fromisoformat(day + "T" + first)
     stops = db.execute(
         """SELECT f.id,i.title FROM feature f JOIN featureI18n i
@@ -181,12 +185,7 @@ def archive(db, year):
             micrositeTemplate="books",
             translations={"en": {"title": f"European Literature Night {year}"}},
             start=starts[0]["start"],
-            end=(
-                start
-                + timedelta(
-                    minutes=30 * (count - 1) + (30 if year == 2025 else duration)
-                )
-            ).isoformat(timespec="minutes"),
+            end=day + "T" + closing,
         ),
     )
     for fid, title in stops:
@@ -218,7 +217,7 @@ def archive(db, year):
             source = dict(
                 scheduleId=schedule, revisionId=revision, day=day, key=slot["key"]
             )
-            end = datetime.fromisoformat(slot["start"]) + timedelta(minutes=duration)
+            end = datetime.fromisoformat(slot["start"]) + timedelta(minutes=10)
             append(
                 db,
                 fid + "-" + slot["key"],
@@ -334,6 +333,21 @@ def link(db, fid, reference, venue, address):
     )
 
 
+def verify_durations(db):
+    """Reject incomplete or non-ten-minute editions without rewriting editorial heads."""
+    for year, expected in ((2024, 24), (2025, 117), (2026, 110), (2027, 81)):
+        counts = db.execute(
+            """SELECT count(*), sum(i.endUtc-i.startUtc=600 AND unixepoch(e.end)-unixepoch(e.start)=600)
+            FROM event e LEFT JOIN eventInstant i ON i.id=e.id
+            WHERE e.projectId=? AND e.parentId=?""",
+            (PROJECT, f"eln-{year}"),
+        ).fetchone()
+        require(
+            counts == (expected, expected),
+            f"Review reading durations for {year}: {counts}",
+        )
+
+
 def migrate(db):
     """Apply one atomic content migration on a dedicated connection."""
     require(not db.in_transaction, "Use a dedicated connection")
@@ -344,6 +358,7 @@ def migrate(db):
             "SELECT 1 FROM revisionChangeSet WHERE id=? AND origin='migration' AND actorId='eln-import'",
             (CHANGE,),
         ).fetchone():
+            verify_durations(db)
             return False
         db.execute(
             """INSERT INTO revisionChangeSet(id,actorId,origin,reason,createdAt)
@@ -354,6 +369,7 @@ def migrate(db):
             archive(db, year)
         for fid, record in LINKS.items():
             link(db, fid, *record)
+        verify_durations(db)
         require(
             not db.execute("PRAGMA foreign_key_check").fetchone(),
             "Foreign key violation",
