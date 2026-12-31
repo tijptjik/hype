@@ -716,6 +716,11 @@ const projectFlags = $derived(
   ProjectFlagsSchema.parse(formCtx.form.fields.value().data?.flags ?? {}),
 )
 
+const historicalStatus = $derived(m.project_permanently_closed())
+const [beforeStatus, afterStatus] = $derived(
+  m.project_show_historical_layers().split(historicalStatus),
+)
+
 /**
  * Updates one project flag while retaining other evolving preferences.
  * @param checked Whether Feature editors should offer 3D address units.
@@ -3511,7 +3516,7 @@ $effect(() => {
                 for="project-historical-layers"
                 class="flex min-w-0 flex-1 items-center px-5 py-3 text-sm font-semibold"
               >
-                {m.project_show_historical_layers()}
+                <span>{beforeStatus}<em>{historicalStatus}</em>{afterStatus}</span>
               </label>
               {@render settingHelp(
                 m.project_show_historical_layers(),
