@@ -59,6 +59,32 @@ export function useFilterPanelModel(
   let groups = $state<ClassifierGroup[]>([])
   let categoriesSettled = $state(false)
 
+  // Invalidate speculative data lazily, without fetching again while closed.
+  const inputs = $derived.by(() => {
+    const prismSignature = app.scope.getPrism(FirstClassResource.layer).join('|')
+    // SvelteMap reads must happen before the async boundary to track hydration.
+    Array.from(app.cache.property.values())
+    app.getUserPreferences()
+    return { prismSignature }
+  })
+  let warmed:
+    | { key: typeof inputs; expires: number; result: Promise<ClassifierGroup[]> }
+    | undefined
+  let opened = false
+
+  /** Prime the first open only. Never start a second fetch after early interaction. */
+  async function preload(): Promise<void> {
+    if (opened || warmed || isOpen()) return
+    const key = inputs
+    const result = getGroupedClassifierProperties(app)
+    warmed = { key, result, expires: Date.now() + 60000 }
+    try {
+      await result
+    } catch {
+      if (warmed?.result === result) warmed = undefined
+    }
+  }
+
   // Refresh after definitions arrive as well as when the active selection changes.
   $effect(() => {
     if (!isOpen()) {
@@ -66,16 +92,21 @@ export function useFilterPanelModel(
       categoriesSettled = false
       return
     }
-    const prismSignature = app.scope.getPrism(FirstClassResource.layer).join('|')
-    // SvelteMap reads must happen before the async boundary to track hydration.
-    Array.from(app.cache.property.values())
-    app.getUserPreferences()
+    opened = true
+    const current = inputs
+    const { prismSignature } = current
+    const cached =
+      warmed?.key === current && warmed.expires > Date.now() ? warmed.result : undefined
+    warmed = undefined
     let cancelled = false
     untrack(() => {
       groups = groups.filter(group =>
         app.scope.getPrism(FirstClassResource.layer).includes(group.hierarchy.layerId),
       )
-      void getGroupedClassifierProperties(app)
+      void (
+        cached?.catch(() => getGroupedClassifierProperties(app)) ??
+        getGroupedClassifierProperties(app)
+      )
         .then(nextGroups => {
           if (
             !cancelled &&
@@ -161,6 +192,7 @@ export function useFilterPanelModel(
   }
 
   return {
+    preload,
     get divisionClasses() {
       return [
         ...new Set(

@@ -66,7 +66,10 @@ import Omnibar from '#lib/bits/patterns/bars/omnibar/Omnibar.svelte'
 // ENUMS
 import { PageState } from '#lib/enums.js'
 // BITS COMPONENTS
-import { publicPanelModules } from '#lib/bits/patterns/panels/publicPanelModules.js'
+import {
+  publicPanelModules,
+  schedulePanelPreloads,
+} from '#lib/bits/patterns/panels/publicPanelModules.js'
 // TYPES
 import type { LayoutData, LayoutProps } from '../(app)/$types'
 
@@ -208,6 +211,27 @@ const filtersModel = useFilterPanelModel(
   appCtx.zoomToFilteredFeatures,
   () => dataReady && filtersShell.open,
 )
+// Warm only the current surface once its controls and canvas are available.
+$effect(() => {
+  if (!controlsReady || !dataReady) return
+  const panels = publicPanelModules
+  const station = appCtx.station
+  if (isIndoorRoute || station.active) {
+    if (!station.active || !station.data || station.loading || station.error) return
+    return schedulePanelPreloads([panels.station, panels.settings])
+  }
+  if (!hasPaintedMap) return
+  return schedulePanelPreloads([
+    hub?.isCore ? panels.prisms : panels.hub,
+    panels.filters,
+    panels.stars,
+    panels.settings,
+    filtersModel.preload,
+    panels.navigation,
+    panels.profile,
+  ])
+})
+
 const prismsModel = useResourcePanelModel(appCtx.view, 'prisms', undefined, omniCtx)
 const omnibarModel = useOmnibarModel(
   appCtx,
@@ -685,7 +709,7 @@ $effect(() => {
       <DeferredPanel
         active={navigationShell.open}
         ready={dataReady}
-        load={() => import('#lib/bits/patterns/navigationPanel/NavigationPanel.svelte')}
+        load={publicPanelModules.navigation}
       >
         {#snippet children(NavigationPanel)}
           <NavigationPanel shell={navigationShell} model={navigationModel} />
@@ -706,7 +730,7 @@ $effect(() => {
       <DeferredPanel
         active={profileShell.open && Boolean(profileModel.username)}
         ready={dataReady}
-        load={() => import('#lib/bits/patterns/profilePanel/ProfilePanel.svelte')}
+        load={publicPanelModules.profile}
       >
         {#snippet children(ProfilePanel)}
           <ProfilePanel
