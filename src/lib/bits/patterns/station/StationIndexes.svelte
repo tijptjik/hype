@@ -44,11 +44,11 @@ let {
   buildingSelector?: Snippet
 } = $props()
 const responsive = getResponsiveCtx()
-const reviewedBuilding = $derived(legend?.data.sourceDataset?.startsWith('gbp:'))
+const reviewedBuilding = $derived(
+  Boolean(station.review) || legend?.data.sourceDataset?.startsWith('gbp:'),
+)
 const indexedAreas = $derived(
-  legend &&
-    !legend.exploded &&
-    (embedded || legend.data.sourceDataset?.startsWith('gbp:'))
+  legend && !legend.exploded && (embedded || reviewedBuilding)
     ? legend.data.unit_polygon.features.filter(
         f =>
           f.properties.level_id === legend?.floor &&
@@ -85,7 +85,11 @@ function animateEntriesHeight(node: HTMLDivElement): { destroy: () => void } {
         embedded
           ? 'col-start-1 row-start-1 overflow-y-auto lg:my-auto lg:max-h-full'
           : 'absolute top-1/2 left-3 max-h-[calc(100%-15rem)] w-64 max-w-[45vw] -translate-y-1/2 sm:left-5 sm:w-72 sm:max-w-[calc(100vw-2rem)]',
-        !embedded && reviewedBuilding && 'max-sm:top-36 max-sm:translate-y-0',
+        !embedded &&
+          reviewedBuilding &&
+          (station.review
+            ? 'max-sm:top-44 max-sm:translate-y-0'
+            : 'max-sm:top-36 max-sm:translate-y-0'),
       ]}
     >
       {@render buildingSelector?.()}
@@ -158,11 +162,12 @@ function animateEntriesHeight(node: HTMLDivElement): { destroy: () => void } {
             aria-hidden="true"
           />
         </summary>
-        <div class="mt-3 px-2">
+        <div class="mt-3 rounded-lg bg-[var(--station-canvas)] px-2">
           {#if compareControls}
             {@render compareControls()}
           {:else}
-            <StationCameraControls {station} />
+            {@render station.review?.controls()}
+            <StationCameraControls {station} planBearing={station.review?.bearing} />
           {/if}
         </div>
       </details>
@@ -177,7 +182,11 @@ function animateEntriesHeight(node: HTMLDivElement): { destroy: () => void } {
       embedded
         ? 'col-start-2 row-start-1 lg:col-start-3 lg:my-auto lg:max-h-full'
         : 'absolute top-1/2 right-3 max-h-[calc(100%-15rem)] w-48 max-w-[45vw] -translate-y-1/2 sm:right-5 sm:w-52',
-      !embedded && reviewedBuilding && 'max-sm:top-36 max-sm:translate-y-0',
+      !embedded &&
+        reviewedBuilding &&
+        (station.review
+          ? 'max-sm:top-44 max-sm:translate-y-0'
+          : 'max-sm:top-36 max-sm:translate-y-0'),
     ]}
   >
     {#if indexedAreas.length}

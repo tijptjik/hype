@@ -1,16 +1,21 @@
 # 33 Wyndham Street · local indoor review
 
 Open [Wyndham Social](http://hype.localhost/indoor/33-wyndham-street) on the Hype
-development server. Use Plan, 3D, Both floors or Site. Selecting a coloured room updates
-the shareable query, for example
+development server. Choose All under Levels for both floors or open Controls for Plan,
+3D and Site. Selecting a coloured room updates the shareable query, for example
 [27/F Studio](http://hype.localhost/indoor/33-wyndham-street?area=social-studio&view=3d).
-The route loads a draft into the same StationScene and StationCameraControls used by MTR
-and TKO Plaza. Drag to pan a single floor, right-drag to orbit and scroll to zoom. On
-touchscreens pinch and twist. In Both floors, drag to orbit or Shift-drag to pan. The
-Brochure overlay switch and opacity slider operate on the sheet for each visible level.
-Three geographic corners register each image to the moving floor. The images come from
-the development server only. The preview does not register a published premises map,
-assign Features to Areas or write to Location records.
+The route mounts the shared public app, StationSurface, StationIndexes, StationPanel,
+StationIdentity and StationScene used by MTR and building maps. Surroundings restores
+the previous live map camera on in-app entry from the general map. A direct visit
+returns to Wyndham at zoom 18. No external return URL is accepted. Settings controls the
+same theme and typography as other maps. Source sheet lettering stays rasterized and
+cannot follow the interface font. Smaller screens show abbreviated room names until
+zoomed in. Drag to pan a single floor, right-drag to orbit and scroll to zoom. On
+touchscreens pinch and twist. In All, drag to orbit or Shift-drag to pan. The Brochure
+overlay switch and opacity slider operate on the sheet for each visible level. Three
+geographic corners register each image to the moving floor. The images come from the
+development server only. The preview does not register a published premises map, assign
+Features to Areas or write to Location records.
 
 ## Registration
 

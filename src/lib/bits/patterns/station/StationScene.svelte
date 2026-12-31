@@ -40,7 +40,7 @@ let {
   galleryCamera,
 }: {
   plans?: Record<string, RegisteredPlan>
-  details?: Snippet<[string, StationProjection]>
+  details?: Snippet<[string, StationProjection, number]>
   station: StationState
   data: IndoorData
   onSelect: () => void
@@ -133,7 +133,8 @@ const box = $derived(targetProjection.box(focused))
 const labelGutter = $derived(station.exploded ? Math.max(60, box[2] * 0.35) : 18)
 const fittedView = $derived.by(() => {
   if (plans) {
-    const pad = station.selected ? 6 : 3,
+    // Keep the upper floor clear of the public omnibar in the exploded view.
+    const pad = station.selected || station.exploded ? 6 : 3,
       left = station.exploded ? 10 : pad
     return [box[0] - left, box[1] - pad, box[2] + left + pad, box[3] + 2 * pad]
   }
@@ -902,7 +903,7 @@ function chooseFloor(id: string): void {
             onSelect()
           }}
         />
-        {@render details?.(id, projection)}
+        {@render details?.(id, projection, textScale)}
       </g>
     {/each}
     <g opacity={1 - station.arrival}>
@@ -1120,7 +1121,7 @@ function chooseFloor(id: string): void {
       data-heading={compassHeading}
       role="img"
       aria-label={`Map compass, looking ${compassDirection}, ${compassHeading} degrees. North is indicated by the pointed needle.`}
-      class="pointer-events-none absolute top-24 left-5 z-30 flex flex-col items-center gap-1 text-[color-mix(in_srgb,var(--station-ink)_70%,var(--station-canvas))] sm:top-6 sm:left-7"
+      class="pointer-events-none absolute top-24 left-5 z-30 flex flex-col items-center gap-1 text-[color-mix(in_srgb,var(--station-legend-ink)_85%,var(--station-canvas))] sm:top-6 sm:left-7"
     >
       <svg viewBox="0 0 64 64" class="size-14 sm:size-16" aria-hidden="true">
         <circle

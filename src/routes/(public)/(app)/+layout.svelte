@@ -133,9 +133,10 @@ const responsiveCtx = getResponsiveCtx()
 const surfaceLayout = appCtx.view.layout
 // Decide from the URL before the asynchronous indoor catalogue resolves.
 const isIndoorRoute = $derived(
-  /^\/(?:premises|buildings)\/[a-z0-9-]+(?:\/places\/[^/]+)?\/?$/.test(
-    page.url.pathname,
-  ),
+  (import.meta.env.DEV && page.url.pathname.startsWith('/indoor/')) ||
+    /^\/(?:premises|buildings)\/[a-z0-9-]+(?:\/places\/[^/]+)?\/?$/.test(
+      page.url.pathname,
+    ),
 )
 let hasRequestedOverworld = $state(false)
 // Retain the outdoor camera after its first use, including subsequent indoor visits.
@@ -326,6 +327,11 @@ beforeNavigate(({ from, to, shallow }) => {
   if (shallow) return
   if (!from || !to) return
 
+  // Snapshot the live map before its route-driven defaults replace the camera.
+  if (import.meta.env.DEV && to.url.pathname.startsWith('/indoor/')) {
+    appCtx.station.reviewOrigin =
+      from.url.pathname === '/' ? (appCtx.mapController?.getCamera() ?? null) : null
+  }
   const fromIsAdmin = from.route.id?.startsWith('/admin')
   const toIsAdmin = to.route.id?.startsWith('/admin')
 
