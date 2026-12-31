@@ -20,7 +20,7 @@ const origin: DraftLocationSearchResult = {
 <main class="bg-panel mx-auto flex min-h-dvh max-w-5xl flex-col p-4">
   <Picker
     {origin}
-    allowedLocationKinds={['service_point']}
+    allowedLocationKinds={location.search === '?all' ? undefined : ['service_point']}
     createNew={true}
     search={async () => ({ candidates: [], incomplete: false })}
     onAccept={value => (accepted = value)}

@@ -19,23 +19,30 @@ let {
   disabled = false,
   allowPartCreation = false,
   allowedKinds,
+  exactKinds = false,
   onChange,
 }: {
   value: LocationKind
   disabled?: boolean
   allowPartCreation?: boolean
+  exactKinds?: boolean
   allowedKinds?: readonly string[]
   onChange: (value: LocationKind) => void
 } = $props()
 const uid = $props.id()
 const taxonomy = $derived(locationTaxonomy(value))
+const permitted = $derived(
+  allowedKinds && !exactKinds
+    ? expandLocationMatchingTypes(allowedKinds)
+    : allowedKinds,
+)
 const available = $derived(
   LOCATION_KINDS.filter(
     type =>
       type !== 'infrastructure' &&
       (type !== 'area' || value === 'area') &&
       (type !== 'building_part' || allowPartCreation || value === 'building_part') &&
-      (!allowedKinds || expandLocationMatchingTypes(allowedKinds).includes(type)),
+      (!permitted || permitted.includes(type)),
   ),
 )
 const families = $derived(
