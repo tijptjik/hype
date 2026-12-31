@@ -1,5 +1,5 @@
 // NAVIGATION
-import { getAdminMapHref } from '#lib/navigation/adminMapLink.js'
+import { appendMapPrisms } from '#lib/navigation/adminMapLink.js'
 // TYPES
 import type { Prisms } from '#lib/types.js'
 
@@ -10,9 +10,10 @@ import type { Prisms } from '#lib/types.js'
  * @returns Absolute map link, or null because a transfer without layers activates defaults.
  */
 export function mapSelectionLink(origin: string, selection: Prisms): string | null {
-  return selection.layer.length
-    ? new URL(getAdminMapHref(selection, false, false), origin).href
-    : null
+  if (!selection.layer.length) return null
+  const url = new URL('/', origin)
+  appendMapPrisms(url.searchParams, selection)
+  return url.href
 }
 
 /**

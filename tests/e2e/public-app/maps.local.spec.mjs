@@ -7,7 +7,13 @@ async function open(page, href) {
     'hype-local-agent-user',
   )
   await expect
-    .poll(() => new URL(page.url()).searchParams.has('mapPrisms'), { timeout: 60000 })
+    .poll(
+      () =>
+        ['mapPrisms', 'prismOrganisation', 'prismProject', 'prismLayer'].some(key =>
+          new URL(page.url()).searchParams.has(key),
+        ),
+      { timeout: 60000 },
+    )
     .toBe(false)
   await page.getByRole('button', { name: 'Maps', exact: true }).first().click()
   const footer = page.locator('[data-map-selection]')
@@ -25,6 +31,7 @@ test('desktop copies ordered active maps and restores them in a new tab', async 
   await footer.getByRole('button').click()
   await expect(footer).toContainText('Link copied')
   const link = await page.evaluate(() => navigator.clipboard.readText())
+  expect(new URL(link).searchParams.has('mapPrisms')).toBe(false)
   expect(new URL(link).searchParams.getAll('prismLayer')).toEqual(layers)
   const next = await context.newPage()
   const restored = await open(next, link)
@@ -64,6 +71,7 @@ test('mobile shares one map, respects cancellation and falls back to copy', asyn
   await button.click()
   await expect(footer).toContainText('Link shared')
   const link = await page.evaluate(() => window.shares[1])
+  expect(new URL(link).searchParams.has('mapPrisms')).toBe(false)
   expect(new URL(link).searchParams.getAll('prismLayer')).toEqual([layers[0]])
   await page.evaluate(() =>
     Object.defineProperty(navigator, 'share', { value: undefined }),

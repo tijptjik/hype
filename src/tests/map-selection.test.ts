@@ -12,6 +12,7 @@ it('restores the active hierarchy in order without carrying feature or account s
   )
   expect(link.origin).toBe(origin)
   expect(link.pathname).toBe('/')
+  expect(link.searchParams.has('mapPrisms')).toBe(false)
   expect(link.hash).toBe('')
   expect(link.searchParams.has('panel')).toBe(false)
   expect(getMapPrisms(link.searchParams)).toEqual(selection)
@@ -38,4 +39,25 @@ it('uses clipboard directly on desktop even when native sharing is available', a
   await expect(shareMapSelection(origin, false, device)).resolves.toBe('copied')
   expect(device.share).not.toHaveBeenCalled()
   expect(writeText).toHaveBeenCalledWith(origin)
+})
+
+it.each([
+  ['prismOrganisation', 'organisation'],
+  ['prismProject', 'project'],
+  ['prismLayer', 'layer'],
+] as const)('recognizes %s alone without a transfer flag', (param, key) => {
+  const params = new URLSearchParams({ [param]: 'one' })
+  params.append(param, 'two')
+  expect(getMapPrisms(params)?.[key]).toEqual(['one', 'two'])
+  params.set('mapPrisms', '1')
+  expect(getMapPrisms(params)?.[key]).toEqual(['one', 'two'])
+})
+
+it('ignores blank pins and unrelated map parameters but retains explicit empty transfers', () => {
+  const params = new URLSearchParams(
+    'project=other&layerId=ordinary&prismLayer=&prismProject=+',
+  )
+  expect(getMapPrisms(params)).toBeNull()
+  params.set('mapPrisms', '1')
+  expect(getMapPrisms(params)).toEqual({ organisation: [], project: [], layer: [] })
 })

@@ -11,6 +11,20 @@ export const MAP_PRISM_PARAMS = [
 ] as const
 
 /**
+ * Appends the ordered hierarchy without adding an admin transfer marker.
+ * @param params Destination query parameters.
+ * @param selection Selected pins in map display order.
+ * @returns Nothing.
+ */
+export function appendMapPrisms(params: URLSearchParams, selection: Prisms): void {
+  for (const [index, key] of (
+    ['organisation', 'project', 'layer'] as const
+  ).entries()) {
+    for (const ref of selection[key]) params.append(MAP_PRISM_PARAMS[index], ref)
+  }
+}
+
+/**
  * Builds the public map destination for the current admin selection.
  * @param prisms Explicit hierarchy selections in the admin panel.
  * @param resourceType Current admin resource type.
@@ -45,11 +59,7 @@ export function getAdminMapHref(
     if (!selection[resourceType].includes(resourceRef))
       selection[resourceType].push(resourceRef)
   }
-  for (const [index, key] of (
-    ['organisation', 'project', 'layer'] as const
-  ).entries()) {
-    for (const ref of selection[key]) params.append(MAP_PRISM_PARAMS[index], ref)
-  }
+  appendMapPrisms(params, selection)
   const featureId = hasResource
     ? resourceType === 'feature'
       ? resourceRef
@@ -87,17 +97,22 @@ export function getAdminMapHref(
 }
 
 /**
- * Reads an explicit admin-to-map hierarchy transfer, including empty selections.
+ * Reads public map selections and explicit admin transfers, including flagged empty selections.
  * @param params Incoming URL parameters.
  * @returns Transferred prisms, or null for an ordinary map visit.
  */
 export function getMapPrisms(
   params: Pick<URLSearchParams, 'get' | 'getAll'>,
 ): Prisms | null {
-  if (params.get('mapPrisms') !== '1') return null
-  return {
-    organisation: params.getAll(MAP_PRISM_PARAMS[0]),
-    project: params.getAll(MAP_PRISM_PARAMS[1]),
-    layer: params.getAll(MAP_PRISM_PARAMS[2]),
+  const ids = (key: string): string[] =>
+    params.getAll(key).filter(id => id.trim().length > 0)
+  const selection = {
+    organisation: ids(MAP_PRISM_PARAMS[0]),
+    project: ids(MAP_PRISM_PARAMS[1]),
+    layer: ids(MAP_PRISM_PARAMS[2]),
   }
+  return params.get('mapPrisms') === '1' ||
+    Object.values(selection).some(values => values.length)
+    ? selection
+    : null
 }
