@@ -43,6 +43,7 @@ import {
 } from '#lib/locations/buildingSource.js'
 // OWNERSHIP
 import { type AreaTarget, areaAddress, commonLevel } from '#lib/locations/venueLevel.js'
+import { tenancy } from './tenancy'
 import { venueAreas } from '#lib/db/services/venueArea.js'
 import { locationOwnerForProject, readProjectLocationOwner } from './locationScope'
 // TYPES
@@ -370,7 +371,35 @@ export async function getAcceptedFeatureLocation(
       ).filter(a => areaIds?.includes(a.id))
     : []
   const position = effective.location
-  if (position && areaIds?.length)
+  const override = acceptedOverrides.location
+  const inheritAddress =
+    !row.addressRevisionId &&
+    !acceptedOverrides.address &&
+    (!override ||
+      override.mode === 'inherit' ||
+      (override.mode === 'override' && override.scope === 'geometry'))
+  const inheritPin =
+    !row.acceptedGeometry &&
+    (!override ||
+      override.mode === 'inherit' ||
+      (override.mode === 'override' && override.scope === 'address'))
+  if (
+    position &&
+    (row.kind === 'establishment' || row.kind === 'service_point') &&
+    !row.occupancyRevisionId
+  ) {
+    const host = await tenancy(
+      db,
+      row.locationId,
+      await readProjectLocationOwner(db, projectId),
+    )
+    if (host && !host.custom && inheritAddress) position.address = host.position.address
+    if (host && inheritPin) position.geometry = host.position.geometry
+  }
+  const target = areaIds.length === 1 ? targets[0] : undefined
+  if (position && inheritPin && target?.partId && target.geometry?.type === 'Point')
+    position.geometry = target.geometry
+  if (position && areaIds?.length && (!target?.partId || inheritAddress))
     position.address = areaAddress(
       {
         version: 1,
@@ -380,6 +409,7 @@ export async function getAcceptedFeatureLocation(
         overrides: {},
       },
       commonLevel(targets, areaIds),
+      target?.unit,
     ).source
   return {
     ...identity,

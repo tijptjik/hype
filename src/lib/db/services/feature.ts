@@ -41,7 +41,7 @@ import {
   acceptedLocationKindSQL,
 } from './locationNameProjection'
 import { featureLocationLifecycleSQL } from './locationLifecycleProjection'
-import { featureIndoorUnitSQL } from './featureIndoorProjection'
+import { featureIndoorUnitSQL, projectMappedMarkers } from './featureIndoorProjection'
 import { validateFeaturePhoneProperties } from './feature-property-validation'
 // MAP
 import { createFeatureSpatialIndex } from '#lib/map/featureSpatial.js'
@@ -477,6 +477,7 @@ export const listFeatures = async <TRow extends Record<string, unknown> = Featur
       orderBy,
     }),
   )) as unknown as TRow[]
+  await projectMappedMarkers(db, pageRows)
   const data = await applyFeatureGalleryPins(
     db,
     pageLimit === undefined ? pageRows : pageRows.slice(0, pageLimit),
@@ -549,6 +550,7 @@ export const getFeature = async <TRow extends Record<string, unknown> = FeatureD
       where: allConditions.length > 0 ? and(...allConditions) : undefined,
     }),
   )) as unknown as TRow | undefined
+  if (row) await projectMappedMarkers(db, [row])
   return row
     ? (
         await applyFeatureGalleryPins(db, [row], {

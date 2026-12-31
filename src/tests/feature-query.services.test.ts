@@ -104,6 +104,7 @@ function setup(withOrphan = false) {
     ALTER TABLE featureLocation RENAME COLUMN placeId TO locationId;
     ALTER TABLE featureLocation RENAME COLUMN overrides TO acceptedOverrides;
     ALTER TABLE featureLocation ADD COLUMN acceptancePolicy TEXT NOT NULL DEFAULT '{}';
+    ALTER TABLE featureLocation ADD COLUMN acceptedGeometry TEXT;
     ALTER TABLE featurePlaceHistory RENAME TO featureLocationHistory;
     ALTER TABLE featureLocationHistory RENAME COLUMN placeId TO locationId;
     ALTER TABLE feature RENAME COLUMN localPlaceBrands TO localLocationBrands;

@@ -38,7 +38,7 @@ import {
   acceptedLocationKindSQL,
 } from './locationNameProjection'
 import { featureLocationLifecycleSQL } from './locationLifecycleProjection'
-import { featureIndoorUnitSQL } from './featureIndoorProjection'
+import { featureIndoorUnitSQL, projectMappedMarkers } from './featureIndoorProjection'
 import { getFeatureHubFilter } from './hub'
 import { retryBusyRead } from './sqlite'
 import { getFeatureQueryCounts } from './featureCounts'
@@ -584,6 +584,7 @@ export async function queryFeaturePage(
         }),
       )
     : []
+  await projectMappedMarkers(db, raw)
   // Collection previews must use the same accepted image revisions as detail cards.
   // Otherwise route hydration replaces a mutable preview with another source and fades twice.
   const pinned = await applyFeatureGalleryPins(db, raw, {
