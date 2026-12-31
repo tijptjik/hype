@@ -127,6 +127,47 @@ async function edit(
 
 describe.each(['project', 'layer'] as const)('%s pre-event history', resource => {
   it.each([false, true])(
+    'accepts escaped Unicode only when the projection matches (drift %s)',
+    async drift => {
+      const { sqlite } = fixture
+      sqlite.exec(`UPDATE ${resource} SET organisationId='香港'`)
+      const row = await db.get<{ content: string }>(
+        sql`SELECT ${adminResourceSnapshot(resource)} content FROM ${resource === 'project' ? schema.project : schema.layer}`,
+      )
+      if (!row) throw new Error('Missing fixture snapshot')
+      // Imported snapshots can differ in both object ordering and Unicode escaping.
+      const reversed = Object.fromEntries(
+        Object.entries(JSON.parse(row.content)).reverse(),
+      )
+      const escaped = JSON.stringify(reversed).replace('香港', '\\u9999\\u6e2f')
+      expect(escaped).not.toBe(row.content)
+      if (drift) sqlite.exec(`UPDATE ${resource} SET organisationId='香港島'`)
+      sqlite.exec(
+        "INSERT INTO revisionChangeSet VALUES('base','author','user',NULL,'old')",
+      )
+      sqlite
+        .prepare(`INSERT INTO ${resource}Revision VALUES('legacy',?,NULL,'base',?,1)`)
+        .run(ids[resource], escaped)
+      sqlite
+        .prepare(`INSERT INTO ${resource}RevisionHead VALUES(?,'legacy',0)`)
+        .run(ids[resource])
+      if (drift)
+        await expect(edit(resource, 'changed')).rejects.toThrow(/HYPE_STALE_REVISION/)
+      else {
+        if (resource === 'project') {
+          await edit(resource, 'project')
+          expect(
+            sqlite.prepare('SELECT count(*) n FROM projectRevision').get()?.n,
+          ).toBe(1)
+        }
+        await edit(resource, 'changed')
+      }
+      expect(
+        sqlite.prepare(`SELECT count(*) n FROM ${resource}Revision`).get()?.n,
+      ).toBe(drift ? 1 : 2)
+    },
+  )
+  it.each([false, true])(
     'checks migration defaults before accepting edits (drift %s)',
     async drift => {
       const { sqlite } = fixture
